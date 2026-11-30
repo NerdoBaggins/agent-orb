@@ -72,7 +72,7 @@ uv run --project "<ORB_ROOT>" python -m orb panel show releases
 - **One-off:** write the page as `index.html` in a new folder of its own (under the temp folder, never in it) with
   any files it needs beside it, and show it; the panel is named after that folder unless you give `--name` and
   `--title`. A page with another name is served alone, and one that shares its folder with other files, or an
-  `index.html` with other files beside it directly in the temp folder, `/tmp`, home or the root, is refused. Any other folder is served
+  `index.html` with other files beside it directly in the temp folder, `/tmp`, home or the root of any drive, is refused. Any other folder is served
   two levels deep, so never point it at one that holds anything private.
 - **Saved for reuse:** write `<name>/index.html` and `panel.json` holding
   `{"title": "...", "description": "what this panel shows, so you know when to reuse it"}` in one of three places,
