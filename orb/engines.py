@@ -398,6 +398,10 @@ class EngineProcess:
             pass
 
     def kill(self) -> None:
+        self.end()
+        self.reap(time.monotonic() + REAP_WAIT_S)
+
+    def end(self) -> None:
         """Ends the engine pid its load reply named, if any, and the launcher's whole process group, since a launcher
         such as `uv run` leaves its child running when it is killed alone."""
         pid = self.loaded.get("pid")
@@ -415,7 +419,10 @@ class EngineProcess:
                 pass
         self.process.kill()
         self.process.wait()
-        if killable(pid) and not wait_gone(pid, REAP_WAIT_S):
+
+    def reap(self, deadline: float) -> None:
+        pid = self.loaded.get("pid")
+        if killable(pid) and not wait_gone(pid, deadline - time.monotonic()):
             log.warning("%s reported pid %s, which was still alive %.0f s after it was killed", self.label, pid, REAP_WAIT_S)
 
     def close(self) -> bool:

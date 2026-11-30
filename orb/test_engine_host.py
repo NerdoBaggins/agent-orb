@@ -31,12 +31,13 @@ class FakeLauncher:
 
 class FakeProcess:
     """An engine whose launcher leaves when its input closes, unless it is `stubborn`."""
+    steps: list = []
 
     def __init__(self, pid, stubborn=False):
         self.process = FakeLauncher(pid)
         self.loaded, self.alive, self.closed, self.calls, self.fail = {"ok": True, "pid": pid + 5000}, True, False, [], None
         self.pieces: list[dict] = []
-        self.stubborn, self.killed = stubborn, False
+        self.stubborn, self.killed, self.steps = stubborn, False, FakeProcess.steps
         self.label = f"fake engine {pid}"
 
     def call(self, request, timeout, sent_at=None):
@@ -58,7 +59,14 @@ class FakeProcess:
             self.alive, self.process.code = False, 0
 
     def kill(self):
+        self.end()
+
+    def end(self):
         self.killed, self.alive, self.process.code = True, False, -9
+        self.steps.append(("end", self.process.pid))
+
+    def reap(self, deadline):
+        self.steps.append(("reap", self.process.pid, deadline))
 
     def close(self):
         self.close_input()
@@ -718,6 +726,15 @@ def test_the_engines_closed_together_share_one_wait_and_each_survivor_is_killed_
     assert 0.3 <= time.monotonic() - began < 0.6
     assert all(p.closed and p.killed for p in stubborn)
     assert [r.getMessage() for r in caplog.records] == [f"fake engine {pid} did not exit within 0 s of its input closing and was killed" for pid in (1, 2, 3)]
+
+
+def test_the_engines_closed_together_are_all_killed_before_any_is_waited_on_and_share_one_reaping_deadline(monkeypatch):
+    monkeypatch.setattr(engine_host, "EXIT_WAIT_S", 0.05)
+    monkeypatch.setattr(FakeProcess, "steps", [])
+    engine_host.close_together([FakeProcess(pid, stubborn=True) for pid in (1, 2, 3)])
+    ends, reaps = FakeProcess.steps[:3], FakeProcess.steps[3:]
+    assert ends == [("end", 1), ("end", 2), ("end", 3)]
+    assert [r[:2] for r in reaps] == [("reap", 1), ("reap", 2), ("reap", 3)] and len({r[2] for r in reaps}) == 1
 
 
 def test_an_engine_that_leaves_within_the_wait_is_not_killed_and_one_that_already_left_is_not_closed(monkeypatch):
