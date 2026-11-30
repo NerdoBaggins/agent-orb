@@ -97,6 +97,24 @@ def test_a_skin_on_a_retina_window_is_given_the_capped_pixel_ratio_and_the_panes
 
 
 @pytest.mark.timeout(60)
+def test_a_skin_s_frame_carries_the_canvas_s_pixel_ratio(tmp_path):
+    seen = {}
+
+    async def act(page):
+        seen.update(await page.evaluate("""() => new Promise((done) => {
+          const paint = window.paintFrame;
+          window.paintFrame = (ctx, args) => {
+            window.paintFrame = paint;
+            done({ frameDpr: args.frame.dpr, canvas: document.getElementById('orb').width, width: args.frame.width });
+            return paint(ctx, args);
+          };
+        })"""))
+
+    asyncio.run(run_page(tmp_path, [], act, device_scale=2))
+    assert seen["frameDpr"] < 2 and abs(seen["width"] * seen["frameDpr"] - seen["canvas"]) < 1
+
+
+@pytest.mark.timeout(60)
 def test_new_render_settings_on_a_reconnect_resize_the_canvas_to_them(tmp_path):
     seen = {}
     server = make(tmp_path, voice=True)
