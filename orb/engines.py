@@ -24,7 +24,7 @@ from orb import PLUGIN_ROOT
 from orb.audio import SAMPLE_RATE
 from orb.finite import is_finite
 from orb.pages import plain_name
-from orb.state import PID_LIMIT, kill_pid
+from orb.state import PID_LIMIT, kill_pid, pid_alive
 
 log = logging.getLogger("orb")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -40,6 +40,7 @@ STREAM_SILENCE_S = 30.0
 CALL_TIMEOUT_S = 120.0
 FRAME_TIMEOUT_S = 5.0
 EXIT_WAIT_S = 5.0
+REAP_WAIT_S = 2.0
 STICKY_AFTER_FAILURES = 3
 QUIET_SEARCH_S = 5.0
 PROTOCOL = 2
@@ -414,6 +415,8 @@ class EngineProcess:
                 pass
         self.process.kill()
         self.process.wait()
+        if killable(pid):
+            wait_gone(pid, REAP_WAIT_S)
 
     def close(self) -> bool:
         """Closes the input and waits EXIT_WAIT_S. True when the process left on its own; otherwise it is killed, a
@@ -426,6 +429,12 @@ class EngineProcess:
             log.warning("%s did not exit within %.0f s of its input closing and was killed", self.label, EXIT_WAIT_S)
             return False
         return True
+
+
+def wait_gone(pid: int, within_s: float) -> None:
+    deadline = time.monotonic() + within_s
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 def names_one_process(pid: object) -> bool:
