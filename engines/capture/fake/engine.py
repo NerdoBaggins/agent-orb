@@ -37,12 +37,13 @@ def watch_stdin() -> None:
 
 threading.Thread(target=watch_stdin, daemon=True).start()
 pcm = base64.b64encode(struct.pack("<1280f", *[settings.get("value", 0.3)] * 1280)).decode("ascii")
-for _ in range(settings.get("frames", 0)):
+start = time.monotonic()
+for i in range(settings.get("frames", 0)):
     if closed.is_set():
         break
     sys.stdout.write(json.dumps({"pcm": pcm, "level": settings.get("value", 0.3)}) + "\n")
     sys.stdout.flush()
-    time.sleep(settings.get("every", 0.01))
+    time.sleep(max(0.0, start + (i + 1) * settings.get("every", 0.01) - time.monotonic()))
 while settings.get("notice") and not closed.wait(settings.get("every", 0.01)):
     sys.stdout.write(json.dumps({"notice": settings["notice"]}) + "\n")
     sys.stdout.flush()
