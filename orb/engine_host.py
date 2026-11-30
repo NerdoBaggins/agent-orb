@@ -21,7 +21,7 @@ from pathlib import Path
 
 from orb import PLUGIN_ROOT, engine_wire, engines, logs, loopback
 from orb.engine_registry import GRACE_S, HOST_IDLE_S, Key, Registry, make_key
-from orb.engines import CALL_TIMEOUT_S, EXIT_WAIT_S, EngineError, EngineExited, EngineQueueTimeout, EngineTimeout
+from orb.engines import CALL_TIMEOUT_S, EXIT_WAIT_S, REAP_WAIT_S, EngineError, EngineExited, EngineQueueTimeout, EngineTimeout
 
 log = logging.getLogger("orb")
 SHARED_KINDS = ("stt", "tts")
@@ -323,12 +323,17 @@ def close_together(processes: list[engines.EngineProcess]) -> None:
     for process in running:
         process.close_input()
     deadline = time.monotonic() + EXIT_WAIT_S
+    ended = []
     for process in running:
         try:
             process.process.wait(timeout=max(deadline - time.monotonic(), 0.0))
         except subprocess.TimeoutExpired:
-            process.kill()
+            process.end()
+            ended.append(process)
             log.warning("%s did not exit within %.0f s of its input closing and was killed", process.label, EXIT_WAIT_S)
+    reaped_by = time.monotonic() + REAP_WAIT_S
+    for process in ended:
+        process.reap(reaped_by)
 
 
 def first_line(conn: socket.socket, reader, within_s: float, max_bytes: int) -> bytes:
