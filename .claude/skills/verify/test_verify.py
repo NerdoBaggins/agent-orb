@@ -211,12 +211,16 @@ def test_a_hook_failure_is_reported_on_the_flow_it_happened_in_and_only_there(tm
     assert tried.failures == ["a plugin hook failed: Stop: exited 3"] and session.hook_failures == []
 
 
-def started_session_into(session, tmp_path, command):
+async def start(session, tmp_path, command):
     (tmp_path / "hooks").mkdir()
     (tmp_path / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [{"command": command}]}]}}))
     from orb import state
-    asyncio.run(session.start(types.SimpleNamespace(state=state)))
+    await session.start(types.SimpleNamespace(state=state))
     return session
+
+
+def started_session_into(session, tmp_path, command):
+    return asyncio.run(start(session, tmp_path, command))
 
 
 def started_session(tmp_path, command):
@@ -229,7 +233,9 @@ def test_a_hook_failing_at_session_start_stops_the_run(tmp_path):
 
 
 def test_a_clean_session_start_lets_the_run_go_on(tmp_path):
-    asyncio.run(started_session(tmp_path, "true").stop())
+    async def start_then_stop():
+        await (await start(verify.FakeSession(tmp_path, tmp_path, tmp_path), tmp_path, "true")).stop()
+    asyncio.run(start_then_stop())
 
 
 def test_a_hook_exiting_non_zero_is_recorded(tmp_path):
