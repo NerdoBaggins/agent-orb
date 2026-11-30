@@ -42,6 +42,7 @@ def test_releasing_the_size_slider_away_from_the_toolbar_closes_it_with_no_contr
     seen = {}
 
     async def act(page):
+        seen["closed"] = (await page.evaluate(BOX, ".bar"))["w"]
         await open_bar(page)
         size = await page.evaluate(BOX, "#size")
         await page.mouse.move(size["x"] + size["w"] / 2, size["y"] + size["h"] / 2)
@@ -57,7 +58,7 @@ def test_releasing_the_size_slider_away_from_the_toolbar_closes_it_with_no_contr
         seen["invisible"] = await page.evaluate(INVISIBLE_BUT_SHOWN)
 
     asyncio.run(run_page(tmp_path, [], act))
-    assert seen["focus"] == "" and seen["classes"] == "bar" and seen["width"] < 190 and seen["invisible"] == []
+    assert seen["focus"] == "" and seen["classes"] == "bar" and seen["width"] == seen["closed"] and seen["invisible"] == []
 
 
 @pytest.mark.timeout(60)
