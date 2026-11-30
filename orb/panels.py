@@ -91,14 +91,15 @@ def find_saved(name: str, repo_root: Path, home: Path) -> SavedPanel | None:
 OWN_FOLDER = "put the page in a folder of its own as index.html, with only the files it needs beside it"
 
 
-def shared_folders(home: Path) -> set[Path]:
-    return {Path(p).resolve() for p in (home, tempfile.gettempdir(), "/tmp", Path(home).anchor or "/")}
+def is_shared(folder: Path, home: Path) -> bool:
+    folder = folder.resolve()
+    return folder.parent == folder or folder in {Path(p).resolve() for p in (home, tempfile.gettempdir(), "/tmp")}
 
 
 def one_off_files(path: Path, home: Path) -> dict[str, bytes]:
     folder = path.parent
     beside = [rel for rel, _ in pages.files(folder) if rel != Path(path.name)]
-    if folder.resolve() in shared_folders(home) and beside:
+    if is_shared(folder, home) and beside:
         raise PageError(f"{folder} is a shared folder; {OWN_FOLDER}")
     if path.name != "index.html" and beside:
         raise PageError(f"{path.name} shares {folder} with other files; {OWN_FOLDER}")
