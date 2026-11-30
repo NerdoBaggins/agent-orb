@@ -415,8 +415,8 @@ class EngineProcess:
                 pass
         self.process.kill()
         self.process.wait()
-        if killable(pid):
-            wait_gone(pid, REAP_WAIT_S)
+        if killable(pid) and not wait_gone(pid, REAP_WAIT_S):
+            log.warning("%s reported pid %s, which was still alive %.0f s after it was killed", self.label, pid, REAP_WAIT_S)
 
     def close(self) -> bool:
         """Closes the input and waits EXIT_WAIT_S. True when the process left on its own; otherwise it is killed, a
@@ -431,10 +431,13 @@ class EngineProcess:
         return True
 
 
-def wait_gone(pid: int, within_s: float) -> None:
+def wait_gone(pid: int, within_s: float) -> bool:
     deadline = time.monotonic() + within_s
-    while pid_alive(pid) and time.monotonic() < deadline:
+    while pid_alive(pid):
+        if time.monotonic() >= deadline:
+            return False
         time.sleep(0.01)
+    return True
 
 
 def names_one_process(pid: object) -> bool:

@@ -1009,6 +1009,19 @@ def test_killing_an_engine_returns_only_once_the_pid_it_reported_has_been_reaped
         kill_pid(engine_pid)
 
 
+def test_killing_an_engine_whose_pid_outlives_the_reap_wait_says_so(tmp_path, monkeypatch, caplog):
+    process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
+    engine_pid = process.loaded["pid"]
+    monkeypatch.setattr(engines, "REAP_WAIT_S", 0.05)
+    monkeypatch.setattr(engines, "pid_alive", lambda pid: True)
+    try:
+        with caplog.at_level("WARNING", logger="orb"):
+            process.kill()
+        assert [r.getMessage() for r in caplog.records] == [f"{process.label} reported pid {engine_pid}, which was still alive 0 s after it was killed"]
+    finally:
+        kill_pid(engine_pid)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX; Windows uses CREATE_NEW_PROCESS_GROUP")
 def test_an_engines_launcher_leads_a_process_group_of_its_own(tmp_path):
     process = start("tts", {"engine": "fake"}, tmp_path)
