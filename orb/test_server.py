@@ -108,9 +108,11 @@ def make(tmp_path, voice=False, stt_text="open the orb", waker=None, wake_off=No
 
 class FakeCapture:
     name, device, tail_s = "fake", "Fake Mic", 0.2
+    made = []
 
     def __init__(self):
         self.events, self.closed = queue.Queue(), False
+        FakeCapture.made.append(self)
 
     def next_event(self):
         return self.events.get()
@@ -124,7 +126,13 @@ class FakeCapture:
 
 
 def run(coro):
-    return asyncio.run(coro)
+    async def releasing_the_captures():
+        try:
+            return await coro
+        finally:
+            while FakeCapture.made:
+                FakeCapture.made.pop().events.put(Ended("test over"))
+    return asyncio.run(releasing_the_captures())
 
 
 async def client_for(server):
