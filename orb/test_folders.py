@@ -111,8 +111,8 @@ def test_a_kind_sent_as_a_list_or_an_object_is_a_page_error(kind):
         folders.kind_named(kind)
 
 
-def test_a_folder_typed_with_spaces_around_it_is_kept_without_them():
-    assert folders.written_form("  /Users/a/panels \t") == "/Users/a/panels"
+def test_a_folder_typed_with_spaces_around_it_is_kept_without_them(tmp_path):
+    assert folders.written_form(f"  {tmp_path} \t") == str(tmp_path)
 
 
 def test_the_config_names_a_folder_list_for_every_kind_of_folder():
