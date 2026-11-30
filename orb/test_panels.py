@@ -166,10 +166,13 @@ def test_a_subfolder_that_cannot_be_listed_is_left_out_rather_than_failing(tmp_p
     assert [rel.as_posix() for rel, _ in files(folder)] == ["data.json", "index.html"]
 
 
-def test_the_shared_folders_are_home_the_temp_folders_and_the_root(tmp_path):
+def test_the_shared_folders_are_home_the_temp_folders_and_every_root(tmp_path):
+    import tempfile
     from pathlib import Path
-    from orb.panels import shared_folders
-    assert {Path("/tmp").resolve(), Path("/").resolve(), (tmp_path / "home").resolve()} <= shared_folders(tmp_path / "home")
+    from orb.panels import is_shared
+    home = tmp_path / "home"
+    shared = [home, Path(tempfile.gettempdir()), Path("/tmp"), Path(tmp_path.anchor), Path(Path.cwd().anchor)]
+    assert all(is_shared(folder, home) for folder in shared) and not is_shared(tmp_path, home)
 
 
 def test_an_index_html_alone_directly_in_home_is_served(tmp_path):
