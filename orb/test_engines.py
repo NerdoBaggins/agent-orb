@@ -1023,6 +1023,19 @@ def test_killing_an_engine_whose_pid_outlives_the_reap_wait_says_so(tmp_path, mo
         kill_pid(engine_pid)
 
 
+def test_reaping_an_ended_engine_gives_up_at_the_deadline_it_was_given(tmp_path, monkeypatch):
+    process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
+    engine_pid = process.loaded["pid"]
+    try:
+        process.end()
+        monkeypatch.setattr(engines, "pid_alive", lambda pid: True)
+        began = time.monotonic()
+        process.reap(began + 0.1)
+        assert time.monotonic() - began < engines.REAP_WAIT_S / 2
+    finally:
+        kill_pid(engine_pid)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX; Windows uses CREATE_NEW_PROCESS_GROUP")
 def test_an_engines_launcher_leads_a_process_group_of_its_own(tmp_path):
     process = start("tts", {"engine": "fake"}, tmp_path)
