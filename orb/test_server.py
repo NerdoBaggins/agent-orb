@@ -662,6 +662,19 @@ def test_a_release_whose_recording_was_replaced_during_the_tail_transcribes_noth
     run(go())
 
 
+@pytest.mark.timeout(20)
+def test_a_capture_test_that_fails_before_finishing_reports_its_failure_and_returns(tmp_path):
+    async def go():
+        await captured_server(tmp_path)
+        await asyncio.sleep(0.1)
+        raise AssertionError("failed before finish")
+    outcome = []
+    attempt = threading.Thread(target=lambda: outcome.append(pytest.raises(AssertionError, run, go())), daemon=True)
+    attempt.start()
+    attempt.join(5)
+    assert outcome and "failed before finish" in str(outcome[0].value)
+
+
 def test_a_captured_recording_starts_with_the_last_four_frames_before_the_press(tmp_path):
     async def go():
         server, capture, pump = await captured_server(tmp_path)
