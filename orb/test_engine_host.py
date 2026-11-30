@@ -715,7 +715,7 @@ def test_the_engines_closed_together_share_one_wait_and_each_survivor_is_killed_
     began = time.perf_counter()
     with caplog.at_level("WARNING", logger="orb"):
         engine_host.close_together(stubborn)
-    assert 0.3 <= time.perf_counter() - began < 0.6
+    assert 0.3 - time.get_clock_info("monotonic").resolution <= time.perf_counter() - began < 0.6
     assert all(p.closed and p.killed for p in stubborn)
     assert [r.getMessage() for r in caplog.records] == [f"fake engine {pid} did not exit within 0 s of its input closing and was killed" for pid in (1, 2, 3)]
 
