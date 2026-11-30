@@ -61,9 +61,9 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
-- A WebGL skin draws centred and steady again on a Retina screen. The frame a skin is given now carries `dpr`, the
-  canvas's pixels per CSS pixel, which the render cap can set below the screen's own; a skin that sized itself by
-  `devicePixelRatio` fought the orb over the canvas size, drawing off-centre and blinking.
+- A skin's frame now carries `dpr`, the canvas's pixels per CSS pixel, which the render cap can set below the
+  screen's own. A WebGL skin that sizes itself by `devicePixelRatio` fights the orb over the canvas size on a Retina
+  screen, drawing off-centre and blinking; sizing by `frame.dpr` draws it steady.
 - Under Copilot, the orb now speaks the answer rather than a note about it. When Copilot ended a turn with
   `task_complete`, the orb spoke its summary, which was often a one-line description of what Copilot had done
   ("Findings panel shown.") while the answer sat unspoken in the same message. The orb now speaks that message's

@@ -77,7 +77,7 @@ def test_a_retina_window_draws_the_orb_canvas_within_the_pixel_budget_rather_tha
 
 
 @pytest.mark.timeout(60)
-def test_a_skin_on_a_retina_window_is_given_the_capped_pixel_ratio_and_the_panes_css_size(tmp_path):
+def test_a_skin_on_a_retina_window_is_given_the_capped_pixel_ratio_in_its_frame_and_the_panes_css_size(tmp_path):
     seen = {}
 
     async def act(page):
@@ -86,32 +86,14 @@ def test_a_skin_on_a_retina_window_is_given_the_capped_pixel_ratio_and_the_panes
           window.paintFrame = (ctx, args) => {
             window.paintFrame = paint;
             const c = document.getElementById('orb');
-            done({ dpr: args.dpr, width: args.frame.width, canvas: c.width, css: c.parentElement.getBoundingClientRect().width });
+            done({ dpr: args.dpr, frameDpr: args.frame.dpr, width: args.frame.width, canvas: c.width, css: c.parentElement.getBoundingClientRect().width });
             return paint(ctx, args);
           };
         })"""))
 
     asyncio.run(run_page(tmp_path, [], act, device_scale=2))
-    assert seen["dpr"] < 2
+    assert seen["dpr"] < 2 and seen["frameDpr"] == seen["dpr"]
     assert abs(seen["width"] - seen["css"]) < 1 and abs(seen["width"] * seen["dpr"] - seen["canvas"]) < 1
-
-
-@pytest.mark.timeout(60)
-def test_a_skin_s_frame_carries_the_canvas_s_pixel_ratio(tmp_path):
-    seen = {}
-
-    async def act(page):
-        seen.update(await page.evaluate("""() => new Promise((done) => {
-          const paint = window.paintFrame;
-          window.paintFrame = (ctx, args) => {
-            window.paintFrame = paint;
-            done({ frameDpr: args.frame.dpr, canvas: document.getElementById('orb').width, width: args.frame.width });
-            return paint(ctx, args);
-          };
-        })"""))
-
-    asyncio.run(run_page(tmp_path, [], act, device_scale=2))
-    assert seen["frameDpr"] < 2 and abs(seen["width"] * seen["frameDpr"] - seen["canvas"]) < 1
 
 
 @pytest.mark.timeout(60)
