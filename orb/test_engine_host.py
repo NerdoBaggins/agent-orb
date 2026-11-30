@@ -712,10 +712,10 @@ def test_a_load_ended_by_close_all_is_a_failed_slot_and_logs_no_error(host, anno
 def test_the_engines_closed_together_share_one_wait_and_each_survivor_is_killed_and_named(monkeypatch, caplog):
     monkeypatch.setattr(engine_host, "EXIT_WAIT_S", 0.3)
     stubborn = [FakeProcess(pid, stubborn=True) for pid in (1, 2, 3)]
-    began = time.monotonic()
+    began = time.perf_counter()
     with caplog.at_level("WARNING", logger="orb"):
         engine_host.close_together(stubborn)
-    assert 0.3 <= time.monotonic() - began < 0.6
+    assert 0.3 <= time.perf_counter() - began < 0.6
     assert all(p.closed and p.killed for p in stubborn)
     assert [r.getMessage() for r in caplog.records] == [f"fake engine {pid} did not exit within 0 s of its input closing and was killed" for pid in (1, 2, 3)]
 
