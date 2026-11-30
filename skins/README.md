@@ -38,6 +38,7 @@ frame = {
   time:    ms       // monotonic, from performance.now()
   width:   px       // canvas size in CSS pixels
   height:  px
+  dpr:     number   // canvas pixels per CSS pixel; a WebGL skin sizes its drawing buffer by this, not devicePixelRatio
   scale:   0.5..2   // the size the user picked from the bar; 1 is the skin's own fit, larger may crop
   options: { background: "nebula", ... }   // the current choice per option
 }

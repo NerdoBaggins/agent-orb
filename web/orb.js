@@ -2110,7 +2110,7 @@
     if (paneResized) { paneResized = false; resize(); }
     orb.level = orb.state === "listening" ? Math.min(1, ptt.micLevel * 6) : orb.state === "speaking" ? player.level() : 0;
     const dpr = canvasDpr;
-    const f = { state: skin.shown(shownState()), level: orb.level, time: t, width: canvas.width / dpr, height: canvas.height / dpr, scale: orb.size, options: skin.values };
+    const f = { state: skin.shown(shownState()), level: orb.level, time: t, width: canvas.width / dpr, height: canvas.height / dpr, dpr, scale: orb.size, options: skin.values };
     try {
       paintFrame(ctx, { skin, dpr, frame: f });
     } catch (err) {
