@@ -997,14 +997,15 @@ def test_closing_an_engine_that_ignores_its_input_kills_the_pid_it_reported_and_
         kill_pid(engine_pid)
 
 
-def test_killing_an_engine_returns_only_once_the_pid_it_reported_has_been_reaped(tmp_path, monkeypatch):
+def test_killing_an_engine_returns_only_once_the_pid_it_reported_has_been_reaped(tmp_path, monkeypatch, caplog):
     process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
     engine_pid = process.loaded["pid"]
     asked = []
     monkeypatch.setattr(engines, "pid_alive", lambda pid: asked.append(pid) or len(asked) < 4)
     try:
-        process.kill()
-        assert asked == [engine_pid] * 4
+        with caplog.at_level("WARNING", logger="orb"):
+            process.kill()
+        assert asked == [engine_pid] * 4 and caplog.records == []
     finally:
         kill_pid(engine_pid)
 
