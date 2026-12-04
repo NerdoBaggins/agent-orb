@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "description": "How many agents the attached session is running in the background, and how long each has run; hover for each agent's description. Its data comes from the orb itself, so it needs no feed.",
+  "size": {"width": 150, "height": 40},
+  "corner": "top-right"
+}

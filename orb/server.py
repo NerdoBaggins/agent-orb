@@ -262,6 +262,13 @@ class Request:
         return replace(self, text=f"{self.text}\n{later.text}", woken=self.woken or later.woken)
 
 
+
+BUILTIN_AGENTS_WIDGET = "agents"
+
+
+def is_builtin(page: dict) -> bool:
+    return isinstance(page["source"], widgets.Widget) and page["source"].scope == widgets.BUILTIN_SCOPE
+
 class OrbServer:
     def __init__(self, repo_root: Path, agent: str, port: int, token: str, home: Path, link, stt=None, tts=None,
                  waker=None, wake_off: str | None = None, capture=None, capture_off: str | None = None, launch=start,
@@ -559,7 +566,8 @@ class OrbServer:
                             if pages.settled(previous.get((kind, name)), now, page["signature"]):
                                 await self.reload_page(kind, name, page, now)
                             previous[(kind, name)] = now
-                        await self.tend_feed(kind, name, page)
+                        if not is_builtin(page):
+                            await self.tend_feed(kind, name, page)
                     except Exception as e:
                         log.exception("%s %s", kind, name)
                         await self.feed_status(kind, name, page, f"stopped: {e!r}")
@@ -806,6 +814,8 @@ class OrbServer:
             return str(e)
         self.drop_page(self.widgets, name)
         self.widgets[name] = self.page_entry(files, widget)
+        if is_builtin(self.widgets[name]):
+            self.widgets[name]["data"], self.widgets[name]["data_at"] = self.builtin_widget_data(name), time.time()
         await self.broadcast(self.widget_message(name))
         return None
 
@@ -1387,6 +1397,18 @@ class OrbServer:
         if not same(tasks, self.background):
             self.background = tasks
             await self.broadcast({"type": "background", "tasks": tasks})
+            await self.hand_builtin_widgets_data()
+
+    def builtin_widget_data(self, name: str) -> dict | None:
+        if name != BUILTIN_AGENTS_WIDGET:
+            return None
+        return {"agents": [t for t in self.background if t["kind"] == "agent"]}
+
+    async def hand_builtin_widgets_data(self) -> None:
+        for name, page in list(self.widgets.items()):
+            if is_builtin(page):
+                page["data"], page["data_at"] = self.builtin_widget_data(name), time.time()
+                await self.broadcast({"type": "widget_data", "name": name, "data": page["data"], "at": page["data_at"]})
 
     async def announce_attachment(self) -> None:
         text = self.link.describe(self.attached)

@@ -179,3 +179,24 @@ def test_a_stray_file_or_a_link_to_one_beside_the_widgets_is_not_a_problem(tmp_p
     (root / "notes.txt").symlink_to(root / ".DS_Store")
     widgets, problems = list_installed(repo, home)
     assert ([w.name for w in widgets], problems) == (["team"], [])
+
+
+def test_the_plugins_own_widgets_list_last_as_built_in_so_a_users_widget_of_that_name_wins(tmp_path, monkeypatch):
+    builtin = tmp_path / "plugin-widgets"
+    installed(builtin, "agents")
+    installed(builtin, "shipped-only")
+    monkeypatch.setattr("orb.widgets.BUILTIN_DIR", builtin)
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    repo.mkdir()
+    users = installed(home / ".config" / "orb" / "widgets", "agents")
+    widgets, problems = list_installed(repo, home)
+    assert problems == []
+    assert [(w.name, w.scope) for w in widgets] == [("agents", "user"), ("agents", "built-in"), ("shipped-only", "built-in")]
+    assert find("agents", repo, home).path == users
+
+
+def test_the_plugin_ships_the_agents_widget(builtin_widgets, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    shipped = find("agents", repo, tmp_path / "home")
+    assert shipped is not None and shipped.scope == "built-in"

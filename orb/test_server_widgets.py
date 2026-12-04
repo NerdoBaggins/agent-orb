@@ -775,3 +775,50 @@ def test_a_place_naming_only_one_side_of_its_pane_is_not_saved(tmp_path):
             await asyncio.sleep(0.1)
             assert saved(server)["widgets"]["context"] == {"on": True}
     run(go())
+
+
+AGENT = {"kind": "agent", "description": "Phase 1 review", "startedAt": "2026-12-04T19:40:26Z"}
+SHELL = {"kind": "shell", "description": "npm test", "startedAt": "2026-12-04T19:41:00Z"}
+
+
+def test_the_built_in_agents_widget_is_handed_the_sessions_running_agents_without_its_shells(tmp_path, builtin_widgets):
+    async def go():
+        server = make(tmp_path)
+        server.attached, server.link.tasks = True, [AGENT, SHELL]
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            await server.announce_tasks()
+            await turn(c, "agents", True)
+            msg = await next_json(ws, of_type("widget"))
+            assert msg["data"] == {"agents": [AGENT]}
+    run(go())
+
+
+def test_an_agent_starting_reaches_the_shown_built_in_widget_as_widget_data(tmp_path, builtin_widgets):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            await turn(c, "agents", True)
+            await next_json(ws, of_type("widget"))
+            server.attached, server.link.tasks = True, [AGENT]
+            await server.announce_tasks()
+            msg = await next_json(ws, of_type("widget_data"))
+            assert (msg["name"], msg["data"]) == ("agents", {"agents": [AGENT]})
+    run(go())
+
+
+def test_a_users_feed_of_the_built_in_widgets_name_does_not_run_for_it(tmp_path, monkeypatch, builtin_widgets):
+    async def go():
+        fast(monkeypatch)
+        server = make(tmp_path)
+        user_feed(server, WRITE_NUMBERED_DATA, name="agents", every=60)
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            task = watching(server)
+            await turn(c, "agents", True)
+            await next_json(ws, of_type("widget"))
+            await asyncio.sleep(0.5)
+            task.cancel()
+            assert "agents" not in server.feed_runs and server.widgets["agents"]["data"] == {"agents": []}
+    run(go())

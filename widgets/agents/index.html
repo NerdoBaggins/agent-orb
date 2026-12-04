@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agents</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; align-items: center; gap: 8px; padding: 0 10px; box-sizing: border-box;
+         font-family: var(--orb-font); color: var(--orb-fg); background: var(--orb-surface); white-space: nowrap; overflow: hidden; }
+  .count { font-family: var(--orb-mono); font-variant-numeric: tabular-nums; font-size: 16px; }
+  .label { color: var(--orb-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  body.busy .count { color: var(--orb-accent); }
+</style>
+</head>
+<body>
+<span class="count" id="count">0</span><span class="label" id="label">agents running</span>
+<script>
+  let agents = [];
+
+  function age(startedAt) {
+    const s = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
+    return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+  }
+
+  function draw() {
+    document.getElementById("count").textContent = String(agents.length);
+    document.getElementById("label").textContent = agents.length === 1 ? "agent running" : "agents running";
+    document.body.classList.toggle("busy", agents.length > 0);
+    document.body.title = agents.length
+      ? agents.map((a) => `${a.description}${a.startedAt ? ` · ${age(a.startedAt)}` : ""}`).join("\n")
+      : "No agents running in the background";
+  }
+
+  function take(data) {
+    agents = (data && data.agents) || [];
+    draw();
+  }
+
+  orb.on("data", take);
+  take(orb.data);
+  setInterval(draw, 1000);
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from orb import engines
+from orb import engines, widgets
 
 
 @pytest.fixture
@@ -46,3 +46,13 @@ NO_ENGINE = "no-default-engine-in-tests"
 @pytest.fixture(autouse=True)
 def no_default_engine(monkeypatch):
     monkeypatch.setattr(engines, "DEFAULT", dict.fromkeys(engines.DEFAULT, NO_ENGINE))
+
+
+@pytest.fixture(autouse=True)
+def no_builtin_widgets(monkeypatch, tmp_path_factory):
+    monkeypatch.setattr(widgets, "BUILTIN_DIR", tmp_path_factory.mktemp("no-builtin-widgets"))
+
+
+@pytest.fixture
+def builtin_widgets(monkeypatch):
+    monkeypatch.setattr(widgets, "BUILTIN_DIR", widgets.PLUGIN_ROOT / "widgets")
