@@ -19,6 +19,10 @@ def test_the_session_is_joined_with_the_read_aloud_rule_appended_to_its_system_m
     assert "read aloud" in system["content"]
 
 
+def test_the_rule_says_a_turn_ending_with_only_a_task_complete_summary_is_spoken_from_that_summary():
+    assert "task_complete summary when that message has no text" in join_options()["systemMessage"]["content"]
+
+
 def test_the_rule_names_the_mark_the_orb_puts_on_a_request():
     assert f"starts with {ORB_TAG} " in join_options()["systemMessage"]["content"]
 
