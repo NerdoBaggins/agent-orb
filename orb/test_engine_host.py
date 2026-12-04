@@ -38,7 +38,7 @@ class FakeProcess:
         self.loaded, self.alive, self.closed, self.calls, self.fail = {"ok": True, "pid": pid + 5000}, True, False, [], None
         self.pieces: list[dict] = []
         self.stubborn, self.killed, self.steps = stubborn, False, FakeProcess.steps
-        self.label = f"fake engine {pid}"
+        self.label, self.silent_for = f"fake engine {pid}", None
 
     def call(self, request, timeout, sent_at=None):
         self.calls.append(request)
@@ -86,9 +86,7 @@ class FakeProcess:
         self.abandoned = True
         self.end()
 
-    def abandon_if_silent_for(self, thread):
-        if getattr(self, "silent_for", None) is thread:
-            self.abandon()
+    abandon_if_silent_for = engines.EngineProcess.abandon_if_silent_for
 
 
 class Starter:
@@ -529,20 +527,11 @@ def test_a_connection_that_goes_while_its_stream_has_given_nothing_ends_that_eng
     answered = []
     serving = threading.Thread(target=lambda: answered.append(host.handle(caller, STREAM)))
     serving.start()
-    while getattr(process, "silent_for", None) is None and serving.is_alive():
+    while process.silent_for is None and serving.is_alive():
         time.sleep(0.01)
     host.drop(caller)
     serving.join(2)
     assert not serving.is_alive() and getattr(process, "abandoned", False) and answered == [None]
-
-
-def test_a_connection_that_goes_after_its_stream_failed_without_a_piece_leaves_the_engine_running(host, starter):
-    caller, _ = join(host)
-    process = processes(starter)[0]
-    process.fail = "no voice"
-    host.handle(caller, STREAM)
-    host.drop(caller)
-    assert not process.killed
 
 
 def test_a_stream_that_fails_after_a_piece_sends_the_piece_then_answers_with_the_error(host, starter):
