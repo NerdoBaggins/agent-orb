@@ -55,6 +55,7 @@ WAIT_POLL_S = 1
 WAIT_STEADY_POLLS = 3  # a step must outlast this many polls before the orb says it is waiting on it
 PLAYBACK_GRACE_S = 5
 STREAM_LEAD_S = 1.0
+SILENT_RENDER_S = 30.0
 WAKE_RETRY_S = 60.0
 RECAPTURE_FIRST_S = 5.0
 RECAPTURE_MAX_S = 30.0
@@ -86,6 +87,10 @@ COMMAND_CONFIRM_DEFAULT_S = 20
 ACTIONS_AT_ONCE = 4  # per panel; a panel that fires more waits for an answer first
 WINDOW_GRACE_S = float(os.environ.get("ORB_WINDOW_GRACE_S", 20))  # a server with no window this long exits: closing the window ends the orb; covers a reload
 log = logging.getLogger("orb")
+
+
+class SilentRender(Exception):
+    pass
 
 
 class ClaudeLink:
@@ -1943,6 +1948,9 @@ class OrbServer:
                 await asyncio.wait_for(self.played.wait(), seconds + PLAYBACK_GRACE_S)
             except asyncio.TimeoutError:
                 log.warning("page did not report playback done within %.0fs", seconds + PLAYBACK_GRACE_S)
+        except SilentRender as e:
+            await self.broadcast({"type": "speak_stop"})
+            await self.notify("error", f"speech: {e}")
         except asyncio.CancelledError:
             rendered = rendered if rendered is not None else time.monotonic() - started
             log.info("speech stopped: %.1fs of audio from %s%s rendered in %.2fs, %s", seconds, self.tts.name,
@@ -2000,10 +2008,15 @@ class OrbServer:
 
         threading.Thread(target=produce, daemon=True).start()
         try:
-            while (item := await arrived.get()) is not finished:
+            try:
+                item = await asyncio.wait_for(arrived.get(), SILENT_RENDER_S)
+            except asyncio.TimeoutError:
+                raise SilentRender(f"the {self.tts.name} engine gave no audio within {SILENT_RENDER_S:g} s; this reply was stopped")
+            while item is not finished:
                 if isinstance(item, Exception):
                     raise item
                 yield item
+                item = await arrived.get()
         finally:
             abandoned.set()
 

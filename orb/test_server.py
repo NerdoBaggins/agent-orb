@@ -3013,3 +3013,21 @@ def test_a_reply_after_one_stopped_mid_render_starts_without_waiting_for_the_sto
         server.tts.close()
     run(go())
 
+
+def test_a_sentence_that_gives_no_audio_in_time_ends_the_reply_with_a_notice_instead_of_speaking_in_silence(tmp_path, monkeypatch):
+    monkeypatch.setattr(server_module, "SILENT_RENDER_S", 0.3)
+
+    async def go():
+        server = streaming_server(tmp_path, pieces=2, delay_s=3)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            speaking = asyncio.create_task(server.speak("one two"))
+            seen = []
+            while not any(isinstance(m, dict) and m.get("type") == "notice" for m in seen):
+                seen.append(await next_message(ws))
+            await asyncio.wait_for(speaking, 5)
+            assert seen[-1]["text"] == "speech: the fake engine gave no audio within 0.3 s; this reply was stopped"
+            assert server.state != "speaking"
+        server.tts.close()
+    run(go())
