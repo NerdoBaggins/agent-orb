@@ -43,6 +43,9 @@ that has one adds it under Unreleased.
 
 ### Changed
 
+- Under Copilot, a request from the orb now starts with a short `[orb]` mark instead of a 190-character instruction, and
+  the rule that the last message is read aloud reaches the agent once, as part of its system message, so the
+  conversation shows the user's own words ([#383](https://github.com/NerdoBaggins/agent-orb/issues/383)).
 - Engines now speak protocol 2, with no way back: `engine.json` needs `"protocol": 2`, an engine's `load` reply carries
   its own `pid`, `render` takes `voice` and `lang` with each call, and `voices` lists the default voice first and no
   longer has `current` or a `voice` op. An engine without `"protocol": 2` is refused with a message naming its file; the
