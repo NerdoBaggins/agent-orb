@@ -23,6 +23,18 @@ def test_the_rule_names_the_mark_the_orb_puts_on_a_request():
     assert f"starts with {ORB_TAG} " in join_options()["systemMessage"]["content"]
 
 
+SDK_STUB = ("export async function joinSession(config) {"
+            " process.stdout.write(JSON.stringify(config)); process.exit(0); }")
+HOOKS = ("export async function resolve(specifier, context, next) {"
+         " if (specifier === '@github/copilot-sdk/extension')"
+         f" return {{ url: 'data:text/javascript,' + encodeURIComponent({json.dumps(SDK_STUB)}), shortCircuit: true }};"
+         " return next(specifier, context); }")
+REGISTER = ("import { register } from 'node:module';"
+            f" register('data:text/javascript,' + encodeURIComponent({json.dumps(HOOKS)}));")
+
+
 def test_the_extension_joins_with_those_options():
-    source = (HERE.parent / "extensions" / "orb" / "extension.mjs").read_text(encoding="utf-8")
-    assert "joinSession(joinOptions())" in source
+    extension = HERE.parent / "extensions" / "orb" / "extension.mjs"
+    out = subprocess.run(["node", "--import", "data:text/javascript," + REGISTER.replace("%", "%25").replace("#", "%23"), str(extension)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
+    assert json.loads(out.stdout) == join_options()
