@@ -13,30 +13,24 @@
 </head>
 <body>
 <span class="count" id="count">0</span><span class="label" id="label">agents running</span>
+<script src="agents.js"></script>
 <script>
-  let agents = [];
-
-  function age(startedAt) {
-    const s = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
-    return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
-  }
+  let data = null;
 
   function draw() {
-    document.getElementById("count").textContent = String(agents.length);
-    document.getElementById("label").textContent = agents.length === 1 ? "agent running" : "agents running";
-    document.body.classList.toggle("busy", agents.length > 0);
-    document.body.title = agents.length
-      ? agents.map((a) => `${a.description}${a.startedAt ? ` · ${age(a.startedAt)}` : ""}`).join("\n")
-      : "No agents running in the background";
+    const view = summary(data, Date.now());
+    document.getElementById("count").textContent = view.count;
+    document.getElementById("label").textContent = view.label;
+    document.body.classList.toggle("busy", view.busy);
+    document.body.title = view.hover;
   }
 
-  function take(data) {
-    agents = (data && data.agents) || [];
+  orb.on("data", (next) => {
+    data = next;
     draw();
-  }
-
-  orb.on("data", take);
-  take(orb.data);
+  });
+  data = orb.data;
+  draw();
   setInterval(draw, 1000);
 </script>
 </body>
