@@ -1920,6 +1920,8 @@ class OrbServer:
         await self.set_state("speaking", said)
         seconds, rendered, started, first, streamed = 0.0, None, time.monotonic(), None, self.streaming
         lead = StreamLead(streamed)
+        render = self.tts.render_stream if streamed else self.render_whole
+        limit = SILENT_RENDER_S if streamed else None
 
         async def send(frames: list[bytes]) -> None:
             nonlocal first
@@ -1931,7 +1933,7 @@ class OrbServer:
             async with self.streamed_render() if streamed else contextlib.nullcontext():
                 await self.broadcast({"type": "speak_start", "sentences": len(sentences)})
                 for sentence in sentences:
-                    async with contextlib.aclosing(self.rendered(sentence)) as pieces:
+                    async with contextlib.aclosing(self.rendered(sentence, render, limit)) as pieces:
                         async for samples, rate in pieces:
                             if not samples.size:
                                 continue
@@ -1978,14 +1980,10 @@ class OrbServer:
     def streaming(self) -> bool:
         return wants_stream(self.config["tts"]) and self.tts.streams
 
-    def renders(self, sentence: str, streaming: bool):
-        if streaming:
-            yield from self.tts.render_stream(sentence)
-        else:
-            yield self.tts.render(sentence)
+    def render_whole(self, sentence: str):
+        yield self.tts.render(sentence)
 
-    async def rendered(self, sentence: str):
-        streaming = self.streaming
+    async def rendered(self, sentence: str, render, limit: float | None):
         loop = asyncio.get_running_loop()
         arrived: asyncio.Queue = asyncio.Queue()
         finished = object()
@@ -1999,7 +1997,7 @@ class OrbServer:
 
         def produce() -> None:
             try:
-                for piece in self.renders(sentence, streaming):
+                for piece in render(sentence):
                     if abandoned.is_set():
                         return
                     deliver(piece)
@@ -2010,7 +2008,7 @@ class OrbServer:
         threading.Thread(target=produce, daemon=True).start()
         try:
             try:
-                item = await asyncio.wait_for(arrived.get(), SILENT_RENDER_S if streaming else None)
+                item = await asyncio.wait_for(arrived.get(), limit)
             except asyncio.TimeoutError:
                 self.tts.abandon()
                 raise SilentRender(f"the {self.tts.name} engine gave no audio within {SILENT_RENDER_S:g} s; this reply was stopped")
