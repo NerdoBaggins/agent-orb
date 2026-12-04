@@ -1,10 +1,14 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from orb.feed import ORB_TAG
 
 HERE = Path(__file__).parent
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 
 def join_options() -> dict:
