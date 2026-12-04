@@ -11,7 +11,7 @@ function agentsOf(data) {
 }
 
 function describeAgent(agent, now) {
-  return agent.startedAt ? `${agent.description} · ${age(agent.startedAt, now)}` : agent.description;
+  return Number.isNaN(Date.parse(agent.startedAt)) ? agent.description : `${agent.description} · ${age(agent.startedAt, now)}`;
 }
 
 function summary(data, now) {
