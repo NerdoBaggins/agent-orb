@@ -66,9 +66,9 @@ that has one adds it under Unreleased.
 
 - Stopping a reply mid-sentence no longer leaves the voice silent. The stopped sentence used to keep rendering,
   and every reply asked for meanwhile queued behind it, so the orb showed speaking with no sound until it was
-  reopened. A stopped sentence now has 15 s to finish in the background; one that runs on past that is ended by
-  restarting its engine. A streamed sentence that gives no audio within 30 s ends the reply with a notice saying
-  so, and its engine is restarted so the next reply does not wait behind it ([#387](https://github.com/NerdoBaggins/agent-orb/issues/387)).
+  reopened. A stopped sentence now gets a short time to finish in the background; one that runs on past that is
+  ended by restarting its engine. A streamed sentence that gives no audio in time ends the reply with a notice
+  saying so, and its engine is restarted so the next reply does not wait behind it ([#387](https://github.com/NerdoBaggins/agent-orb/issues/387)).
 - A `/compact` the orb typed that Claude Code did not take is reported after 10 seconds, not after 5 minutes. A
   `PreCompact` hook records when a manual compaction begins, since the transcript shows it only when it ends. While a
   typed command is unconfirmed, the orb says it is waiting on `/<name>` and that you can type it yourself, instead of

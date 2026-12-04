@@ -374,13 +374,10 @@ class EngineProcess:
         threading.Thread(target=self.close, daemon=True).start()
 
     def abandon(self) -> None:
-        """Kills the engine at once, so a request it holds without answering ends and the lock comes free."""
         self.abandoned = self.condemned = True
         threading.Thread(target=self.kill, daemon=True).start()
 
     def abandon_if_silent_for(self, thread: threading.Thread) -> None:
-        """Abandons the engine only if `thread`'s stream holds it and has had no piece yet; a stream still queued for
-        the engine, or one another thread holds, leaves it running."""
         if self.silent_for is thread:
             self.abandon()
 
