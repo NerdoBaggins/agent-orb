@@ -815,7 +815,7 @@ class OrbServer:
         self.drop_page(self.widgets, name)
         self.widgets[name] = self.page_entry(files, widget)
         if is_builtin(self.widgets[name]):
-            self.widgets[name]["data"], self.widgets[name]["data_at"] = self.builtin_widget_data(name), time.time()
+            self.hand_builtin_data(self.widgets[name])
         await self.broadcast(self.widget_message(name))
         return None
 
@@ -1395,15 +1395,13 @@ class OrbServer:
             await self.broadcast({"type": "background", "tasks": tasks})
             await self.hand_builtin_widgets_data()
 
-    def builtin_widget_data(self, name: str) -> dict | None:
-        if name != BUILTIN_AGENTS_WIDGET:
-            return None
-        return {"agents": [t for t in self.background if t["kind"] == "agent"]}
+    def hand_builtin_data(self, page: dict) -> None:
+        page["data"], page["data_at"] = {"agents": [t for t in self.background if t["kind"] == "agent"]}, time.time()
 
     async def hand_builtin_widgets_data(self) -> None:
         for name, page in list(self.widgets.items()):
             if is_builtin(page):
-                page["data"], page["data_at"] = self.builtin_widget_data(name), time.time()
+                self.hand_builtin_data(page)
                 await self.broadcast({"type": "widget_data", "name": name, "data": page["data"], "at": page["data_at"]})
 
     async def announce_attachment(self) -> None:
