@@ -8,8 +8,10 @@ that has one adds it under Unreleased.
 ### Added
 
 - A built-in `agents` widget: how many agents the attached session is running in the background, with each one's
-  description and how long it has run on hover. Tick it on in the bar's `widgets` menu. A widget of your own named
-  `agents` takes its place. [#390](https://github.com/NerdoBaggins/agent-orb/issues/390)
+  description and how long it has run on hover. Tick it on in the bar's `widgets` menu.
+  Widget names are unique: the built-in names are reserved, and of two widgets of one name the built-in, then this
+  repo's, then your `widget_dirs`, then every repo's is kept. Each one left out is reported by `orb widgets list`
+  and `orb doctor` with the folder to rename. [#390](https://github.com/NerdoBaggins/agent-orb/issues/390)
 - Streaming speech, off until you turn it on. An engine that says `"stream": true` in its `engine.json` can send a
   sentence's audio in pieces, and with `tts.stream` set (the bar's `stream speech (start sooner)` box) the orb starts
   playing once a short lead of audio is buffered instead of waiting for the whole sentence, so speech starts sooner

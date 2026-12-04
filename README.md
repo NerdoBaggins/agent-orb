@@ -272,7 +272,11 @@ optional extra folders you name in your config, for example a synced folder shar
 
 When the same name exists in more than one place, the first found wins:
 
-- **Panels and widgets:** this repo's folder, then your extra folders, then every repo's, then the built-in widgets.
+- **Panels:** this repo's folder, then your extra folders, then every repo's.
+- **Widgets:** a widget's name is unique, so nothing is replaced. The built-in widgets' names are reserved, and of
+  two widgets of one name the first found is kept: the built-in one, then this repo's folder, then your extra
+  folders, then every repo's. The others are left out, and `orb widgets list` and `orb doctor` name each one and the
+  folder to rename.
 - **Feeds and actions:** this repo's folder, then every repo's.
 - **Skins and themes:** your extra folders, then every repo's, then the built-in ones.
 - **Speech engines:** yours, then the built-in ones.

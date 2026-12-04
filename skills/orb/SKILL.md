@@ -83,8 +83,10 @@ uv run --project "<ORB_ROOT>" python -m orb panel show releases
   - the user's `panel_dirs` folder, when the user has named one (`orb panels list` prints each as `your panel_dirs
     folder`, marks its panels `[custom]`, and the first is where to save when the user asks for their own place);
   - `~/.config/orb/panels/` for a panel that is about nothing in particular and useful in every repo.
-  Where a name exists in more than one place, the narrowest wins: the user's for this repo, then the user's
-  `panel_dirs`, then the user's for every repo. Never save a panel or widget in the repo's own `.orb/` folder.
+  Where a panel name exists in more than one place, the narrowest wins: the user's for this repo, then the user's
+  `panel_dirs`, then the user's for every repo. A widget's name is unique: the built-in names (`agents`) are reserved
+  and a second widget of a taken name is left out, reported by `orb widgets list`, so pick another name. Never save a
+  panel or widget in the repo's own `.orb/` folder.
 - **A panel that should stay current gets a feed.** The panel is only a page: it draws `orb.data` with JavaScript
   (`orb.on("data", draw)`) and its `panel.json` description says what data it expects. The code that fetches the data
   is the user's, never the panel's: write it to `~/.config/orb/repos/<repo id>/feeds/<panel name>/` (this repo only)
