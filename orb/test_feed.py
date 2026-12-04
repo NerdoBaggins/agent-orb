@@ -191,7 +191,11 @@ def typed(text, mid="u1"):
     return {"type": "user.message", "timestamp": "t", "data": {"content": text, "messageId": mid}}
 
 
-@pytest.mark.parametrize("tag", [ORB_TAG, "[orb]"])
+LONG_TAG = ("[orb: the text of your last message is read aloud, or your task_complete summary when that message has "
+            "no text, so put the whole answer to the user there, never a description of what you did]")
+
+
+@pytest.mark.parametrize("tag", [ORB_TAG, LONG_TAG])
 def test_the_orbs_tag_is_not_shown_in_front_of_what_was_said(tag):
     assert [i["text"] for i in copilot_feed([typed(f"{tag} what time is it")])] == ["what time is it"]
 

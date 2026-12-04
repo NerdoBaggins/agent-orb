@@ -14,9 +14,8 @@ ECHO_START = "<command-"
 COMMAND_NAME = re.compile(r"<command-name>\s*(/?[^<\s]+)\s*</command-name>")
 INTERRUPTED = "[Request interrupted"
 NOTIFICATION_TURN_GRACE_S = 15.0
-ORB_TAG = ("[orb: the text of your last message is read aloud, or your task_complete summary when that message has "
-           "no text, so put the whole answer to the user there, never a description of what you did]")
-ORB_TAG_AT_START = re.compile(r"^\[orb[^\]]*\]\s*")  # this tag, and the shorter one earlier sessions carry
+ORB_TAG = "[orb]"
+ORB_TAG_AT_START = re.compile(r"^\[orb[^\]]*\]\s*")
 NOISE_PREFIXES = ("<local-command", "<system-reminder", "Base directory for this skill:", "<task-notification")
 
 
