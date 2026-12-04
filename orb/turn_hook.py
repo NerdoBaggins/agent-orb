@@ -19,7 +19,7 @@ def hooks_version(argv: list[str]) -> int:
     leaves it."""
     for flag, value in zip(argv, argv[1:]):
         if flag == "--hooks-version":
-            return int(value) if value.isdigit() else 0
+            return int(value) if value.isascii() and value.isdecimal() else 0
     return 0
 
 
