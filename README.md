@@ -241,7 +241,8 @@ the way Stop sends Escape, and then watches the session's transcript for the com
   when it begins. A `/compact` that has not begun within 10 seconds of being typed is reported as not started, and
   until it ran or was given up, anything you say to the orb is told that the orb is waiting on `/compact` and that
   you can type it yourself. The hook is loaded when the session starts or the plugin reloads (`/reload-plugins`); a
-  session whose last turn record carries no stamp from it is waited on in the transcript alone, up to 5 minutes.
+  session whose last turn record says its `hooks.json` predates the entry (the file passes `--hooks-version 1` to the
+  hook; an older one passes nothing) is waited on in the transcript alone, up to 5 minutes.
 - Under Copilot the plugin's extension compacts the session itself once the turn ends, through Copilot's history API,
   instead of typing anything. Only `/compact` runs there: it counts as run once the session's event log shows a
   successful manual compaction, and Copilot logs no trace of the others.

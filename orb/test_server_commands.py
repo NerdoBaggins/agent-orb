@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from orb import agents, commands, server as server_module, terminal
-from orb.state import record_turn, session_file, state_dir, turn_file, write_json
+from orb.state import COMPACTION_HOOKS_VERSION, record_turn, session_file, state_dir, turn_file, write_json
 from orb.test_server import TOKEN, FakeLink, client_for, make, run, wait_for
 from orb.test_feed import _echo
 from orb.test_server_side import next_json, of_type
@@ -499,9 +499,8 @@ def link_with_turn_record(tmp_path, stamped, session="s1"):
     link.refresh = lambda: None
     link.session_id = session
     record = {"hook_event_name": "UserPromptSubmit", "session_id": "s1"}
-    write_json(turn_file(link.state, "claude"), {"busy": True, "at": datetime.now(timezone.utc).isoformat(), "sessionId": "s1"})
-    if stamped:
-        record_turn(record, tmp_path / "repo", tmp_path / "home", datetime.now(timezone.utc), "claude")
+    version = COMPACTION_HOOKS_VERSION if stamped else 0
+    record_turn(record, tmp_path / "repo", tmp_path / "home", datetime.now(timezone.utc), "claude", version)
     return link
 
 
@@ -544,3 +543,13 @@ def test_a_request_made_while_the_agent_is_busy_and_a_command_is_unconfirmed_say
         server.typed_command = "compact"
         assert server.wait_notice() == "Fake Agent is busy; I'll send that when it finishes"
     run(go())
+
+
+def test_the_session_link_reads_the_session_before_deciding_whether_it_announces_a_start(tmp_path):
+    link = link_with_turn_record(tmp_path, stamped=True)
+    link.session_id = None
+
+    def refresh():
+        link.session_id = "s1"
+    link.refresh = refresh
+    assert link.announces_start("compact")
