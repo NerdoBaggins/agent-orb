@@ -37,6 +37,7 @@ CACHE_ENV = "ORB_ENGINE_CACHE"
 ENGINE_START_TIMEOUT_S = 300.0
 LOAD_SILENCE_S = 30.0
 STREAM_SILENCE_S = 30.0
+ABANDONED_STREAM_DRAIN_S = 15.0
 CALL_TIMEOUT_S = 120.0
 FRAME_TIMEOUT_S = 5.0
 EXIT_WAIT_S = 5.0
@@ -307,7 +308,7 @@ class EngineProcess:
                     return
         except GeneratorExit:
             if not ended:
-                ended = self._drain(deadline, timeout)
+                ended = self._drain(min(deadline, time.monotonic() + ABANDONED_STREAM_DRAIN_S), timeout)
             raise
         finally:
             self.lock.release()

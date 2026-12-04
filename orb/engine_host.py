@@ -213,6 +213,8 @@ class Host:
         def relay(process, request, timeout, received):
             final = None
             for line in process.stream(request, timeout, received):
+                if session.key is None:
+                    return None
                 if line.get("more"):
                     session.send({"piece": line})
                 else:

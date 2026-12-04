@@ -706,6 +706,19 @@ def test_a_streamed_render_given_up_on_is_read_to_its_end_so_the_next_request_ge
         process.close()
 
 
+def test_a_streamed_render_given_up_on_that_keeps_going_past_the_drain_limit_closes_the_engine_and_frees_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(engines, "ABANDONED_STREAM_DRAIN_S", 0.3)
+    process = engine_process(tmp_path, pieces=100, piece_delay_s=0.1)
+    pieces = streamed(process, stream=True)
+    try:
+        next(pieces)
+        given_up = time.monotonic()
+        pieces.close()
+        assert time.monotonic() - given_up < 2 and not process.alive and not process.lock.locked()
+    finally:
+        process.close()
+
+
 def test_a_streamed_render_waits_behind_another_and_gives_up_when_its_time_runs_out_queued(tmp_path):
     process = engine_process(tmp_path, pieces=2)
     first = streamed(process, stream=True)

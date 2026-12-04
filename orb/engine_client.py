@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from orb import PLUGIN_ROOT, engine_wire
+from orb import PLUGIN_ROOT, engine_wire, engines
 from orb.engine_wire import Link, WireBroken, WireError, WireTimeout
 from orb.state import kill_pid, pid_alive
 from orb.engines import CALL_TIMEOUT_S, EngineError, EngineTimeout, Manifest, load_settings, require_plugin_root, resolve, unreported
@@ -223,9 +223,12 @@ class RemoteEngine:
                     self._reattach(e, repeat or delivered)
 
     def _finish(self, lines: Iterator[dict]) -> None:
+        deadline = time.monotonic() + engines.ABANDONED_STREAM_DRAIN_S
         try:
             for _ in lines:
-                pass
+                if time.monotonic() >= deadline:
+                    self._release()
+                    return
         except WireError:
             self._release()
 

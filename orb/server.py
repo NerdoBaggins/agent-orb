@@ -1980,6 +1980,7 @@ class OrbServer:
         loop = asyncio.get_running_loop()
         arrived: asyncio.Queue = asyncio.Queue()
         finished = object()
+        abandoned = threading.Event()
 
         def deliver(item) -> None:
             try:
@@ -1990,16 +1991,21 @@ class OrbServer:
         def produce() -> None:
             try:
                 for piece in self.renders(sentence):
+                    if abandoned.is_set():
+                        return
                     deliver(piece)
             except Exception as e:
                 deliver(e)
             deliver(finished)
 
         threading.Thread(target=produce, daemon=True).start()
-        while (item := await arrived.get()) is not finished:
-            if isinstance(item, Exception):
-                raise item
-            yield item
+        try:
+            while (item := await arrived.get()) is not finished:
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            abandoned.set()
 
     async def report_tts_failure(self) -> None:
         failure = self.tts.failure
