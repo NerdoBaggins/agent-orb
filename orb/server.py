@@ -44,7 +44,7 @@ from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, same
 from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
 from orb.gate import custom_title, read_transcript_from
-from orb.state import compaction_began_since, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
+from orb.state import compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
 WEB = PLUGIN_ROOT / "web"
 SERVER_STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "speaking")
@@ -90,7 +90,6 @@ log = logging.getLogger("orb")
 
 class ClaudeLink:
     name = "Claude Code"
-    announces_start = frozenset({"compact"})
 
     def __init__(self, state: Path):
         self.state = state
@@ -185,6 +184,12 @@ class ClaudeLink:
     def not_started(self, name: str) -> str:
         return (f"/{name} was typed into the session's terminal, but Claude Code did not start it within "
                 f"{COMMAND_START_S} s; if its prompt already held text, the command was typed after that text")
+
+    def announces_start(self, name: str) -> bool:
+        """Whether the session will record `name` beginning: only a compaction, and only when its hooks carry the
+        PreCompact entry."""
+        self.refresh()
+        return name == "compact" and session_records_compaction(self.state, "claude", self.session_id)
 
     def command_started(self, name: str, sent: datetime) -> bool:
         self.refresh()
@@ -708,7 +713,8 @@ class OrbServer:
         log.info("command /%s sent to the session", command.name)
         typed_at = time.monotonic()
         confirm_until = typed_at + COMMAND_CONFIRM_S.get(command.name, COMMAND_CONFIRM_DEFAULT_S)
-        announced = command.name in getattr(self.link, "announces_start", ())
+        announces = getattr(self.link, "announces_start", None)
+        announced = announces is not None and await asyncio.to_thread(announces, command.name)
         started = not announced
         while time.monotonic() < confirm_until:
             await asyncio.sleep(COMMAND_POLL_S)
