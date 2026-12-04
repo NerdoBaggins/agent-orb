@@ -141,6 +141,12 @@ def test_every_widget_folder_that_is_not_a_widget_is_named_by_the_failing_check(
     assert not check.ok and str(Path("widgets/first/widget.json")) in check.detail and str(Path("widgets/second/widget.json")) in check.detail
 
 
+def test_a_widget_left_out_for_taking_the_built_in_names_is_named_by_the_failing_check(tmp_path, builtin_widgets):
+    users = widget(tmp_path / "home" / ".config" / "orb" / "widgets", "agents")
+    check = widgets_check(tmp_path)
+    assert not check.ok and f'{users}: the widget name "agents" is taken by the built-in widget' in check.detail
+
+
 def test_every_widget_on_but_not_installed_is_named_by_the_failing_check(tmp_path):
     user_config(tmp_path / "home", {"widgets": {"gone": {"on": True}, "also-gone": {"on": True}}})
     check = widgets_check(tmp_path)

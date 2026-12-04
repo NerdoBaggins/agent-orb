@@ -35,7 +35,7 @@ def widget_dirs(repo_root: Path, home: Path) -> list[tuple[str, Path]]:
         named = widget_dirs_for(repo_root, home)
     except ConfigError as e:
         raise PageError(str(e))
-    return [*scoped_dirs("widgets", repo_root, home, named), (BUILTIN_SCOPE, BUILTIN_DIR)]
+    return [(BUILTIN_SCOPE, BUILTIN_DIR), *scoped_dirs("widgets", repo_root, home, named)]
 
 
 def _size(data: dict, where: Path) -> tuple[int, int]:
@@ -68,7 +68,8 @@ def read_manifest(folder: Path, scope: str) -> Widget:
 
 
 def list_installed(repo_root: Path, home: Path) -> tuple[list[Widget], list[str]]:
-    widgets, problems = [], []
+    holders: dict[str, Widget] = {}
+    problems = []
     for scope, root in widget_dirs(repo_root, home):
         try:
             folders = pages.listing(root)
@@ -79,10 +80,16 @@ def list_installed(repo_root: Path, home: Path) -> tuple[list[Widget], list[str]
             try:
                 if not pages.readable_folder(folder):
                     continue
-                widgets.append(read_manifest(folder, scope))
+                widget = read_manifest(folder, scope)
+                holder = holders.get(widget.name)
+                if holder:
+                    problems.append(f'{folder}: the widget name "{widget.name}" is taken by the {holder.scope} widget at '
+                                    f"{holder.path}; rename this one")
+                    continue
+                holders[widget.name] = widget
             except PageError as e:
                 problems.append(str(e))
-    return widgets, problems
+    return list(holders.values()), problems
 
 
 def find(name: str, repo_root: Path, home: Path) -> Widget | None:
