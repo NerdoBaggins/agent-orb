@@ -262,10 +262,6 @@ class Request:
         return replace(self, text=f"{self.text}\n{later.text}", woken=self.woken or later.woken)
 
 
-
-BUILTIN_AGENTS_WIDGET = "agents"
-
-
 def is_builtin(page: dict) -> bool:
     return isinstance(page["source"], widgets.Widget) and page["source"].scope == widgets.BUILTIN_SCOPE
 
