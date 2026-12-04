@@ -169,6 +169,14 @@ class Link:
             raise WireBroken("the engine host answered with something that is not an object")
         return reply
 
+    def hang_up(self) -> None:
+        """Ends the connection at once, waking a read another thread is blocked in, then closes it."""
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.close()
+
     def close(self) -> None:
         for closing in (self.reader.close, self.sock.close):
             closing()

@@ -251,6 +251,7 @@ class EngineProcess:
         self.lock = threading.Lock()
         self.loaded: dict = {}
         self.condemned = False
+        self.abandoned = False
         threading.Thread(target=self._pump, daemon=True).start()
         self._stderr_pump = threading.Thread(target=self._pump_stderr, daemon=True)
         self._stderr_pump.start()
@@ -367,6 +368,11 @@ class EngineProcess:
     def _condemn(self) -> None:
         self.condemned = True
         threading.Thread(target=self.close, daemon=True).start()
+
+    def abandon(self) -> None:
+        """Kills the engine at once, so a request it holds without answering ends and the lock comes free."""
+        self.abandoned = self.condemned = True
+        threading.Thread(target=self.kill, daemon=True).start()
 
     def _reply(self, line: str | None) -> dict:
         reply = self._parse(line)
@@ -559,12 +565,14 @@ class Engine:
 
     def stream(self, request: Request, timeout: float = CALL_TIMEOUT_S) -> Iterator[dict]:
         self._running()
-        delivered = False
+        process, delivered = self.process, False
         try:
-            for reply in self.process.stream(build_request(request, self.name), timeout):
+            for reply in process.stream(build_request(request, self.name), timeout):
                 delivered = True
                 yield reply
         except EngineError as e:
+            if process.abandoned:
+                return
             if delivered:
                 self._record_failure(e, "the sentence was cut short")
             else:
@@ -594,6 +602,9 @@ class Engine:
             return stand_in.call(build_request(request, default), timeout)
         finally:
             stand_in.close()
+
+    def abandon(self) -> None:
+        self.process.abandon()
 
     def close(self) -> None:
         self.process.close()

@@ -166,6 +166,7 @@ class RemoteEngine:
         self.manifest = attachment.manifest
         self.lock = threading.Lock()
         self.closed = False
+        self.abandoned = False
 
     @property
     def label(self) -> str:
@@ -220,7 +221,7 @@ class RemoteEngine:
                     self._release()
                     raise EngineTimeout(f"{self.label}: {e}")
                 except WireBroken as e:
-                    self._reattach(e, repeat or delivered)
+                    self._reattach(e, repeat or delivered or self.abandoned)
 
     def _finish(self, lines: Iterator[dict]) -> None:
         deadline = time.monotonic() + engines.ABANDONED_STREAM_DRAIN_S
@@ -241,6 +242,13 @@ class RemoteEngine:
         if self.closed:
             self._release()
             raise EngineError(f"{self.label} is no longer attached to the engine host")
+
+    def abandon(self) -> None:
+        """Hangs up, so the host ends a stream that has given nothing yet and this attachment answers no more."""
+        self.abandoned = True
+        link, self.link = self.link, None
+        if link is not None:
+            link.hang_up()
 
     def close(self) -> None:
         self.closed = True

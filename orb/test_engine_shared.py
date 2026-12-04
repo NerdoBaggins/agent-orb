@@ -1,5 +1,6 @@
 """The engine host as real processes: a host daemon, the fake engines under engines/*/fake/, and servers attaching
 through engine_client. HOME and every config folder sit under tmp_path."""
+import contextlib
 import json
 import os
 import shutil
@@ -962,6 +963,44 @@ def test_a_streamed_render_given_up_on_that_keeps_going_past_the_drain_limit_let
     pieces.close()
     assert time.monotonic() - given_up < 2 and not engine.alive
     engine.close()
+
+
+def test_a_streamed_render_abandoned_before_its_first_piece_ends_at_once_without_attaching_again(home, tmp_path, monkeypatch):
+    engine = remote(home, pieces=2, hang_once=str(tmp_path / "hung"))
+    attaches = counting_attaches(monkeypatch)
+    ended = []
+
+    def render():
+        try:
+            list(engine.stream(STREAMED))
+        except EngineError as e:
+            ended.append(e)
+
+    rendering = threading.Thread(target=render)
+    rendering.start()
+    time.sleep(0.5)
+    engine.abandon()
+    rendering.join(3)
+    assert not rendering.is_alive() and len(ended) == 1 and attaches == [] and not engine.alive
+    engine.close()
+
+
+def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachment_renders_without_waiting(home, tmp_path):
+    marker = str(tmp_path / "hung")
+    stuck = remote(home, pieces=2, hang_once=marker)
+    def render():
+        with contextlib.suppress(EngineError):
+            list(stuck.stream(STREAMED))
+
+    threading.Thread(target=render, daemon=True).start()
+    time.sleep(0.5)
+    stuck.abandon()
+    other = remote(home, pieces=2, hang_once=marker)
+    asked = time.monotonic()
+    lines = list(other.stream(STREAMED, timeout=10))
+    assert not lines[-1].get("more") and time.monotonic() - asked < 8
+    other.close()
+    stuck.close()
 
 
 def test_a_streamed_render_given_up_on_leaves_the_connection_answering_the_next_request(home, monkeypatch):

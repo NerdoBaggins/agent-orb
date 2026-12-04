@@ -719,6 +719,20 @@ def test_a_streamed_render_given_up_on_that_keeps_going_past_the_drain_limit_clo
         process.close()
 
 
+def test_a_render_abandoned_while_its_engine_gives_nothing_ends_at_once_without_a_stand_in_or_a_failure(tmp_path, monkeypatch):
+    tts = frail_tts(tmp_path, monkeypatch, hang_once=str(tmp_path / "hung"))
+    got = []
+    rendering = threading.Thread(target=lambda: got.append(list(tts.render_stream("one two"))))
+    rendering.start()
+    time.sleep(0.5)
+    tts.abandon()
+    rendering.join(5)
+    try:
+        assert got == [[]] and tts.failure is None and tts.name == "frail"
+    finally:
+        tts.close()
+
+
 def test_a_streamed_render_waits_behind_another_and_gives_up_when_its_time_runs_out_queued(tmp_path):
     process = engine_process(tmp_path, pieces=2)
     first = streamed(process, stream=True)

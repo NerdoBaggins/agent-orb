@@ -57,6 +57,7 @@ class Session:
     key: Key | None = None
     slot: Slot | None = None
     number: int = field(default_factory=lambda: next(_SESSION_NUMBERS))
+    waiting: object | None = None
     send: Callable[[dict], None] = lambda reply: None
     hang_up: Callable[[], None] = lambda: None
 
@@ -212,13 +213,18 @@ class Host:
     def stream(self, session: Session, message: dict) -> dict | None:
         def relay(process, request, timeout, received):
             final = None
-            for line in process.stream(request, timeout, received):
-                if session.key is None:
-                    return None
-                if line.get("more"):
-                    session.send({"piece": line})
-                else:
-                    final = line
+            session.waiting = process
+            try:
+                for line in process.stream(request, timeout, received):
+                    session.waiting = None
+                    if session.key is None:
+                        return None
+                    if line.get("more"):
+                        session.send({"piece": line})
+                    else:
+                        final = line
+            finally:
+                session.waiting = None
             return {"reply": final}
 
         return self.serve(session, message, relay)
@@ -266,6 +272,11 @@ class Host:
         slot.process.close()
 
     def drop(self, session: Session) -> None:
+        """Detaches the session. A stream of its own that has given nothing yet is the engine stuck on it, so that
+        engine is killed: its other users attach again to a fresh one."""
+        waiting = session.waiting
+        if waiting is not None:
+            waiting.abandon()
         with self.lock:
             key, slot = session.key, session.slot
             if key is None:
