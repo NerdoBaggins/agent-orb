@@ -652,7 +652,7 @@ class OrbServer:
         failed = await feeds.run(feed, self.orb_env(), self.own_feed_output(feed))
         if failed:
             for kind, open_pages in self.open_pages().items():
-                if name in open_pages:
+                if name in open_pages and not is_builtin(open_pages[name]):
                     await self.feed_status(kind, name, open_pages[name], f"refresh failed; {failed}")
 
     async def page_action(self, message: dict) -> None:
