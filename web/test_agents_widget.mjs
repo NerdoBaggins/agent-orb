@@ -21,8 +21,8 @@ test("one agent reads as singular and busy, with its description and how long it
   assert.deepEqual(view, { count: "1", label: "agent running", busy: true, hover: "Review the diff · 2m" });
 });
 
-test("an agent with no start time is described without an age", () => {
-  assert.equal(summary({ agents: [{ description: "Copilot task" }] }, NOW).hover, "Copilot task");
+test("an agent with no start time, or one that is not a date, is described without an age", () => {
+  assert.equal(summary({ agents: [{ description: "Copilot task" }, { description: "Odd task", startedAt: "t0" }] }, NOW).hover, "Copilot task\nOdd task");
 });
 
 test("each agent is one line of the hover", () => {
@@ -46,17 +46,22 @@ function openPage(orbData) {
   const busy = new Set();
   const body = { title: "", classList: { toggle: (name, on) => (on ? busy.add(name) : busy.delete(name)) } };
   let listener = null;
-  const orb = { data: orbData, on: (kind, fn) => { if (kind === "data") listener = fn; } };
-  const context = vm.createContext({ orb, Date, setInterval: () => 0, document: { body, getElementById: (id) => nodes[id] } });
+  let tick = null;
+  let now = NOW;
+  const orb = { data: orbData, on: (kind, fn) => { if (kind === "data") { listener = fn; if (orbData !== null) fn(orbData); } } };
+  const clock = { now: () => now, parse: Date.parse };
+  const context = vm.createContext({ orb, Date: clock, setInterval: (fn) => { tick = fn; }, document: { body, getElementById: (id) => nodes[id] } });
   for (const [, src, inline] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
     vm.runInContext(src ? readFileSync(new URL(src, folder), "utf8") : inline, context);
   }
-  return { nodes, body, busy, push: (next) => listener(next) };
+  return { nodes, body, busy, push: (next) => listener(next), wait: (seconds) => { now += seconds * 1000; tick(); } };
 }
 
 test("the page shows the agents already running when it opens and follows the data the orb pushes", () => {
-  const page = openPage({ agents: [{ description: "Review the diff" }] });
-  assert.deepEqual([page.nodes.count.textContent, page.body.title, page.busy.has("busy")], ["1", "Review the diff", true]);
+  const page = openPage({ agents: [{ description: "Review the diff", startedAt: ago(5) }] });
+  assert.deepEqual([page.nodes.count.textContent, page.body.title, page.busy.has("busy")], ["1", "Review the diff · 5s", true]);
+  page.wait(60);
+  assert.equal(page.body.title, "Review the diff · 1m");
   page.push({ agents: [] });
   assert.deepEqual([page.nodes.count.textContent, page.nodes.label.textContent, page.busy.has("busy")], ["0", "agents running", false]);
 });
