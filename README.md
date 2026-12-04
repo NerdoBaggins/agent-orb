@@ -261,7 +261,7 @@ optional extra folders you name in your config, for example a synced folder shar
 | What | This repo only | Every repo | Extra folders you name | Built in |
 |---|---|---|---|---|
 | Saved panels | `~/.config/orb/repos/<repo id>/panels/<name>/` | `~/.config/orb/panels/<name>/` | `panel_dirs` | `transcript`, `releases`, `settings` |
-| Widgets | `~/.config/orb/repos/<repo id>/widgets/<name>/` | `~/.config/orb/widgets/<name>/` | `widget_dirs` | — |
+| Widgets | `~/.config/orb/repos/<repo id>/widgets/<name>/` | `~/.config/orb/widgets/<name>/` | `widget_dirs` | `agents` |
 | Feeds | `~/.config/orb/repos/<repo id>/feeds/<name>/` | `~/.config/orb/feeds/<name>/` | — | — |
 | Actions | `~/.config/orb/repos/<repo id>/actions/<name>/` | `~/.config/orb/actions/<name>/` | — | — |
 | Skins | — | `~/.config/orb/skins/<name>/` | `skin_dirs` | `pulse` |
@@ -272,7 +272,7 @@ optional extra folders you name in your config, for example a synced folder shar
 
 When the same name exists in more than one place, the first found wins:
 
-- **Panels and widgets:** this repo's folder, then your extra folders, then every repo's.
+- **Panels and widgets:** this repo's folder, then your extra folders, then every repo's, then the built-in widgets.
 - **Feeds and actions:** this repo's folder, then every repo's.
 - **Skins and themes:** your extra folders, then every repo's, then the built-in ones.
 - **Speech engines:** yours, then the built-in ones.
@@ -443,6 +443,10 @@ A widget's page gets what a panel's gets: the theme, `orb.send`, `orb.speak`, `o
 `orb.data`. Its data comes from your own feed under the same name a panel's would
 ([Feeds and actions](#feeds-and-actions)), so one feed serves a name as a widget and as a panel. A widget brings only
 a page; the orb runs no code from its folder.
+
+The orb ships one widget of its own, `agents`: how many agents the attached session is running in the background,
+with each one's description and how long it has run on hover. Its data comes from the orb, not from a feed, and it is
+off until you tick it on like any other.
 
 ## Skins
 
