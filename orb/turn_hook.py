@@ -14,6 +14,15 @@ from orb.hook_deadline import deadline  # noqa: E402
 from orb.state import hook_agent, project_root, record_compaction, record_project, record_turn  # noqa: E402
 
 
+def hooks_version(argv: list[str]) -> int:
+    """The `--hooks-version N` the loaded hooks.json passes; 0 when absent or not a number, as an older hooks.json
+    leaves it."""
+    for flag, value in zip(argv, argv[1:]):
+        if flag == "--hooks-version":
+            return int(value) if value.isdigit() else 0
+    return 0
+
+
 def main() -> int:
     with deadline():
         try:
@@ -23,7 +32,7 @@ def main() -> int:
         project = project_root(payload, os.environ) if isinstance(payload, dict) else None
         if project:
             now = datetime.now(timezone.utc)
-            for write in (lambda: record_turn(payload, project, Path.home(), now, hook_agent(os.environ)),
+            for write in (lambda: record_turn(payload, project, Path.home(), now, hook_agent(os.environ), hooks_version(sys.argv[1:])),
                           lambda: record_compaction(payload, project, Path.home(), now),
                           lambda: record_project(payload, project, Path.home())):
                 try:

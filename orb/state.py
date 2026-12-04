@@ -174,7 +174,8 @@ TURN_OPENS = frozenset({"UserPromptSubmit"})
 TURN_CLOSES = frozenset({"Stop", "StopFailure", "SessionStart", "SessionEnd"})
 COMPACTION = ("SessionStart", "compact")
 COMPACTION_BEGINS = "PreCompact"
-COMPACTION_HOOK_STAMP = "recordsCompaction"  # in the turn record: the hooks that wrote it also record a compaction's start
+HOOKS_VERSION_KEY = "hooksVersion"  # in the turn record: what the hooks.json that started the writing hook passed it
+COMPACTION_HOOKS_VERSION = 1  # the first hooks.json that registers PreCompact
 
 
 class Turn(NamedTuple):
@@ -195,13 +196,14 @@ def turn_file(state: Path, agent: str) -> Path:
     return state / f"turn.{agent}.json"
 
 
-def record_turn(payload: dict, project: Path, home: Path, at: datetime, agent: str) -> bool:
+def record_turn(payload: dict, project: Path, home: Path, at: datetime, agent: str, hooks_version: int = 0) -> bool:
     """Writes whether the hook that sent `payload` opened or closed `agent`'s turn. False for any other hook, for a
-    compaction, and for a payload with no session."""
+    compaction, and for a payload with no session. `hooks_version` is what the hooks.json Claude Code loaded passed the
+    hook, never what the script on disk knows: only the loaded file says which events fire."""
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if event not in TURN_OPENS | TURN_CLOSES or (event, payload.get("source")) == COMPACTION or not session:
         return False
-    record = {"busy": event in TURN_OPENS, "at": at.isoformat(), "sessionId": session, COMPACTION_HOOK_STAMP: True}
+    record = {"busy": event in TURN_OPENS, "at": at.isoformat(), "sessionId": session, HOOKS_VERSION_KEY: hooks_version}
     write_json(turn_file(state_dir(home, project), agent), record)
     return True
 
@@ -231,10 +233,11 @@ def compaction_began_since(state: Path, session_id: str | None, since: datetime)
 
 
 def session_records_compaction(state: Path, agent: str, session_id: str | None) -> bool:
-    """True when the hooks `session_id` runs wrote its last turn record with the stamp, so a compaction beginning is
-    recorded for it. A session whose hooks predate the PreCompact entry writes no stamp."""
+    """True when the hooks.json `session_id` loaded registers PreCompact, which its last turn record says by the
+    version its hook was passed."""
     record = read_json(turn_file(state, agent)) or {}
-    return bool(session_id) and record.get("sessionId") == session_id and record.get(COMPACTION_HOOK_STAMP) is True
+    version = record.get(HOOKS_VERSION_KEY)
+    return record.get("sessionId") == session_id and isinstance(version, int) and version >= COMPACTION_HOOKS_VERSION
 
 
 def read_turn(state: Path, agent: str, session_id: str | None) -> Turn | None:

@@ -14,7 +14,7 @@ import pytest
 
 from orb import hook_deadline, session_hook, stop_hook, turn_hook
 from orb.gate import CHANNEL_SERVER, read_transcript_after
-from orb.state import compaction_file, server_file, session_file, session_project, state_dir, turn_file, write_json
+from orb.state import COMPACTION_HOOKS_VERSION, compaction_file, server_file, session_file, session_project, state_dir, turn_file, write_json
 
 
 @pytest.fixture
@@ -23,8 +23,9 @@ def run_hook(tmp_path, monkeypatch):
     home, repo = tmp_path / "home", tmp_path / "repo"
     monkeypatch.setattr("pathlib.Path.home", lambda: home)
 
-    def run(module, event, agent, **extra):
+    def run(module, event, agent, argv=(), **extra):
         monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+        monkeypatch.setattr("sys.argv", ["hook", *argv])
         if agent == "copilot":
             monkeypatch.setenv("COPILOT_PLUGIN_ROOT", "/plugin")
         else:
@@ -57,7 +58,33 @@ def test_the_turn_hook_records_no_compaction_for_an_automatic_one(run_hook):
 
 def test_a_manual_compaction_is_hooked_to_the_turn_hook_in_hooks_json():
     groups = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreCompact"]
-    assert [(g["matcher"], [h["command"].endswith("orb/turn_hook.py\"") for h in g["hooks"]]) for g in groups] == [("manual", [True])]
+    assert [(g["matcher"], [h["command"].endswith(f'orb/turn_hook.py" --hooks-version {COMPACTION_HOOKS_VERSION}') for h in g["hooks"]]) for g in groups] == [("manual", [True])]
+
+
+def test_every_turn_hook_entry_in_hooks_json_passes_the_hooks_version():
+    hooks = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"] if "orb/turn_hook.py" in h["command"]]
+    assert commands and [c for c in commands if not c.endswith(f"--hooks-version {COMPACTION_HOOKS_VERSION}")] == []
+
+
+def turn_record(state):
+    return json.loads(turn_file(state, "claude").read_text(encoding="utf-8"))
+
+
+def test_the_turn_hook_stamps_the_turn_record_with_the_version_hooks_json_passes_it(run_hook):
+    state = run_hook(turn_hook, "UserPromptSubmit", "claude", argv=["--hooks-version", "1"])
+    assert turn_record(state)["hooksVersion"] == 1
+
+
+def test_the_turn_hook_run_without_the_version_by_an_older_hooks_json_writes_no_stamp(run_hook):
+    state = run_hook(turn_hook, "UserPromptSubmit", "claude")
+    assert turn_record(state)["hooksVersion"] == 0
+
+
+@pytest.mark.parametrize("argv, version", [(["--hooks-version", "3"], 3), ([], 0), (["--hooks-version"], 0),
+                                           (["--hooks-version", "x"], 0), (["--other", "3"], 0)])
+def test_the_hooks_version_is_read_from_its_flag_and_is_zero_otherwise(argv, version):
+    assert turn_hook.hooks_version(argv) == version
 
 
 @pytest.mark.parametrize("module, event", [(session_hook, "SessionStart"), (stop_hook, "Stop")])
