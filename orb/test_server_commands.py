@@ -553,3 +553,26 @@ def test_the_session_link_reads_the_session_before_deciding_whether_it_announces
         link.session_id = "s1"
     link.refresh = refresh
     assert link.announces_start("compact")
+
+
+def test_a_compaction_the_transcript_shows_ran_is_not_reported_unstarted_when_no_start_was_recorded(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 0.0)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink(started_after=None, runs_after=1)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            assert (await command_result(ws))["ok"]
+    run(go())
+
+
+def test_the_session_link_reads_the_session_before_deciding_whether_a_compaction_began(tmp_path):
+    from orb.state import record_compaction
+    sent = datetime.now(timezone.utc)
+    state = state_dir(tmp_path / "home", tmp_path / "repo")
+    record_compaction({"hook_event_name": "PreCompact", "trigger": "manual", "session_id": "s1"}, tmp_path / "repo", tmp_path / "home", sent)
+    link = server_module.ClaudeLink(state)
+    link.refresh = lambda: setattr(link, "session_id", "s1")
+    assert link.command_started("compact", sent)

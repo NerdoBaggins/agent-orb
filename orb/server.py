@@ -718,12 +718,12 @@ class OrbServer:
         started = not announced
         while time.monotonic() < confirm_until:
             await asyncio.sleep(COMMAND_POLL_S)
-            started = started or await asyncio.to_thread(self.link.command_started, command.name, sent)
-            if not started and time.monotonic() > typed_at + COMMAND_START_S:
-                return self.link.not_started(command.name)
             if await asyncio.to_thread(self.link.command_ran, command.name, sent):
                 log.info("command /%s ran", command.name)
                 return None
+            started = started or await asyncio.to_thread(self.link.command_started, command.name, sent)
+            if not started and time.monotonic() > typed_at + COMMAND_START_S:
+                return self.link.not_started(command.name)
         return self.link.unconfirmed(command.name)
 
     async def command_endpoint(self, request: web.Request) -> web.Response:

@@ -58,7 +58,7 @@ def test_the_turn_hook_records_no_compaction_for_an_automatic_one(run_hook):
 
 def test_a_manual_compaction_is_hooked_to_the_turn_hook_in_hooks_json():
     groups = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreCompact"]
-    assert [(g["matcher"], [h["command"].endswith(f'orb/turn_hook.py" --hooks-version {COMPACTION_HOOKS_VERSION}') for h in g["hooks"]]) for g in groups] == [("manual", [True])]
+    assert [(g["matcher"], ["orb/turn_hook.py" in h["command"] for h in g["hooks"]]) for g in groups] == [("manual", [True])]
 
 
 def test_every_turn_hook_entry_in_hooks_json_passes_the_hooks_version():
@@ -82,7 +82,7 @@ def test_the_turn_hook_run_without_the_version_by_an_older_hooks_json_writes_no_
 
 
 @pytest.mark.parametrize("argv, version", [(["--hooks-version", "3"], 3), ([], 0), (["--hooks-version"], 0),
-                                           (["--hooks-version", "x"], 0), (["--other", "3"], 0)])
+                                           (["--hooks-version", "x"], 0), (["--hooks-version", "\u00b2"], 0), (["--other", "3"], 0)])
 def test_the_hooks_version_is_read_from_its_flag_and_is_zero_otherwise(argv, version):
     assert turn_hook.hooks_version(argv) == version
 
