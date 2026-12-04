@@ -47,21 +47,28 @@ function openPage(orbData) {
   const body = { title: "", classList: { toggle: (name, on) => (on ? busy.add(name) : busy.delete(name)) } };
   let listener = null;
   let tick = null;
+  let period = null;
   let now = NOW;
   const orb = { data: orbData, on: (kind, fn) => { if (kind === "data") { listener = fn; if (orbData !== null) fn(orbData); } } };
   const clock = { now: () => now, parse: Date.parse };
-  const context = vm.createContext({ orb, Date: clock, setInterval: (fn) => { tick = fn; }, document: { body, getElementById: (id) => nodes[id] } });
+  const context = vm.createContext({ orb, Date: clock, setInterval: (fn, ms) => { tick = fn; period = ms; }, document: { body, getElementById: (id) => nodes[id] } });
   for (const [, src, inline] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
     vm.runInContext(src ? readFileSync(new URL(src, folder), "utf8") : inline, context);
   }
-  return { nodes, body, busy, push: (next) => listener(next), wait: (seconds) => { now += seconds * 1000; tick(); } };
+  return { nodes, body, busy, push: (next) => listener(next), period: () => period, wait: (seconds) => { now += seconds * 1000; tick(); } };
 }
 
 test("the page shows the agents already running when it opens and follows the data the orb pushes", () => {
   const page = openPage({ agents: [{ description: "Review the diff", startedAt: ago(5) }] });
   assert.deepEqual([page.nodes.count.textContent, page.body.title, page.busy.has("busy")], ["1", "Review the diff · 5s", true]);
+  assert.equal(page.period(), 1000);
   page.wait(60);
   assert.equal(page.body.title, "Review the diff · 1m");
   page.push({ agents: [] });
   assert.deepEqual([page.nodes.count.textContent, page.nodes.label.textContent, page.busy.has("busy")], ["0", "agents running", false]);
+});
+
+test("a page that opens before any data has arrived shows that no agents are running", () => {
+  const page = openPage(null);
+  assert.deepEqual([page.nodes.count.textContent, page.body.title], ["0", "No agents running in the background"]);
 });
