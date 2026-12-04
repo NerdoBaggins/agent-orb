@@ -48,7 +48,16 @@ class FakeProcess:
 
     def stream(self, request, timeout, sent_at=None):
         self.calls.append(request)
-        yield from self.pieces
+        self.silent_for = threading.current_thread()
+        pieces = iter(self.pieces)
+        try:
+            for piece in pieces:
+                self.silent_for = None
+                yield piece
+        finally:
+            self.silent_for = None
+            if hasattr(pieces, "close"):
+                pieces.close()
         if self.fail:
             raise self.fail if isinstance(self.fail, Exception) else EngineError(self.fail)
         yield {"echo": request}
@@ -76,6 +85,10 @@ class FakeProcess:
     def abandon(self):
         self.abandoned = True
         self.end()
+
+    def abandon_if_silent_for(self, thread):
+        if getattr(self, "silent_for", None) is thread:
+            self.abandon()
 
 
 class Starter:
@@ -516,7 +529,7 @@ def test_a_connection_that_goes_while_its_stream_has_given_nothing_ends_that_eng
     answered = []
     serving = threading.Thread(target=lambda: answered.append(host.handle(caller, STREAM)))
     serving.start()
-    while caller.waiting is None and serving.is_alive():
+    while getattr(process, "silent_for", None) is None and serving.is_alive():
         time.sleep(0.01)
     host.drop(caller)
     serving.join(2)
