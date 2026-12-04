@@ -206,7 +206,8 @@ class RemoteEngine:
             for repeat in (False, True):
                 if self.link is None:
                     raise EngineError(f"{self.label} is no longer attached to the engine host")
-                lines = self.link.stream({"op": "stream", "request": request, "timeout": timeout}, timeout + HOST_REPLY_MARGIN_S)
+                link = self.link
+                lines = link.stream({"op": "stream", "request": request, "timeout": timeout}, timeout + HOST_REPLY_MARGIN_S)
                 try:
                     for reply in lines:
                         if "error" in reply:
@@ -215,7 +216,7 @@ class RemoteEngine:
                         yield reply["piece"] if "piece" in reply else reply["reply"]
                     return
                 except GeneratorExit:
-                    self._finish(lines)
+                    self._finish(lines, link)
                     raise
                 except WireTimeout as e:
                     self._release()
@@ -223,15 +224,16 @@ class RemoteEngine:
                 except WireBroken as e:
                     self._reattach(e, repeat or delivered or self.abandoned)
 
-    def _finish(self, lines: Iterator[dict]) -> None:
-        deadline = time.monotonic() + engines.ABANDONED_STREAM_DRAIN_S
+    def _finish(self, lines: Iterator[dict], link: Link) -> None:
+        cut_off = threading.Timer(engines.ABANDONED_STREAM_DRAIN_S, link.hang_up)
+        cut_off.start()
         try:
             for _ in lines:
-                if time.monotonic() >= deadline:
-                    self._release()
-                    return
+                pass
         except WireError:
             self._release()
+        finally:
+            cut_off.cancel()
 
     def _reattach(self, error: WireBroken, final: bool) -> None:
         self._release()

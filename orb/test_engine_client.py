@@ -46,6 +46,9 @@ class FakeLink:
     def close(self):
         self.closed = True
 
+    def hang_up(self):
+        self.close()
+
 
 def attachment(tmp_path):
     manifest = Manifest("fake", "1", "stt", ("x",), (), tmp_path)
