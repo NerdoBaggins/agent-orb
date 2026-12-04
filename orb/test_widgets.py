@@ -4,7 +4,6 @@ import sys
 
 import pytest
 
-from orb import server
 from orb.pages import PageError
 from orb.state import private_root
 from orb.widgets import DEFAULT_CORNER, DEFAULT_HEIGHT, DEFAULT_WIDTH, Widget, find, list_installed, read_manifest, shared_names
@@ -206,8 +205,8 @@ def test_two_widgets_of_one_name_in_different_scopes_yield_the_narrower_and_a_pr
     assert problems == [f'{every_repo}: the widget name "clock" is taken by the mine widget at {mine}; rename this one']
 
 
-def test_the_widget_the_server_hands_agent_data_to_is_the_one_the_plugin_ships(builtin_widgets, tmp_path):
+def test_the_plugin_ships_the_agents_widget_as_built_in_with_its_declared_size_and_corner(builtin_widgets, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
-    shipped = find(server.BUILTIN_AGENTS_WIDGET, repo, tmp_path / "home")
+    shipped = find("agents", repo, tmp_path / "home")
     assert (shipped.scope, shipped.width, shipped.height, shipped.corner) == ("built-in", 150, 40, "top-right")
