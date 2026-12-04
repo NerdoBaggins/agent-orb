@@ -82,7 +82,7 @@ def test_the_turn_hook_run_without_the_version_by_an_older_hooks_json_writes_no_
 
 
 @pytest.mark.parametrize("argv, version", [(["--hooks-version", "3"], 3), ([], 0), (["--hooks-version"], 0),
-                                           (["--hooks-version", "x"], 0), (["--hooks-version", "\u00b2"], 0), (["--other", "3"], 0)])
+                                           (["--hooks-version", "x"], 0), (["--hooks-version", "\u00b2"], 0), (["--hooks-version", "\u0663"], 0), (["--other", "3"], 0)])
 def test_the_hooks_version_is_read_from_its_flag_and_is_zero_otherwise(argv, version):
     assert turn_hook.hooks_version(argv) == version
 
