@@ -953,6 +953,17 @@ def test_a_connection_that_broke_before_a_streamed_render_is_attached_again_and_
     engine.close()
 
 
+def test_a_streamed_render_given_up_on_that_keeps_going_past_the_drain_limit_lets_go_of_the_connection(home, monkeypatch):
+    monkeypatch.setattr(engines, "ABANDONED_STREAM_DRAIN_S", 0.3)
+    engine = remote(home, pieces=200, piece_delay_s=0.1)
+    pieces = engine.stream(STREAMED)
+    next(pieces)
+    given_up = time.monotonic()
+    pieces.close()
+    assert time.monotonic() - given_up < 2 and not engine.alive
+    engine.close()
+
+
 def test_a_streamed_render_given_up_on_leaves_the_connection_answering_the_next_request(home, monkeypatch):
     engine = remote(home, pieces=3, piece_delay_s=0.05)
     attaches = counting_attaches(monkeypatch)

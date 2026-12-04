@@ -9,6 +9,7 @@ import shutil
 import struct
 import sys
 import threading
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
@@ -2984,3 +2985,31 @@ def test_a_capture_engine_that_fails_to_load_leaves_the_browsers_microphone_with
 
 def test_no_capture_section_means_the_browsers_microphone_and_no_reason(tmp_path):
     assert start_capture(None, tmp_path) == (None, None)
+
+
+def test_a_reply_after_one_stopped_mid_render_starts_without_waiting_for_the_stopped_render_to_finish(tmp_path, monkeypatch):
+    monkeypatch.setattr(engines, "ABANDONED_STREAM_DRAIN_S", 0.5)
+
+    async def go():
+        server = streaming_server(tmp_path, pieces=100, piece_delay_s=0.1, seconds_per_word=10)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            stopped = asyncio.create_task(server.speak("one two three four"))
+            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await next_message(ws)
+            stopped.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stopped
+            asked = time.monotonic()
+            nxt = asyncio.create_task(server.speak("five six"))
+            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            frame = await next_message(ws)
+            waited = time.monotonic() - asked
+            nxt.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await nxt
+            assert isinstance(frame, bytes) and waited < 3
+        server.tts.close()
+    run(go())
+

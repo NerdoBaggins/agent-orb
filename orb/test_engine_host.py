@@ -478,6 +478,24 @@ def test_a_stream_sends_each_piece_to_its_connection_and_answers_with_the_final_
     assert events == [("caller", "reply", {"piece": PIECES[0]}), ("caller", "reply", {"piece": PIECES[1]})]
 
 
+def test_a_stream_whose_connection_has_gone_stops_being_read_and_its_engine_stream_is_closed(host, starter):
+    closed = []
+
+    def many():
+        try:
+            for _ in range(100):
+                yield PIECES[0]
+        finally:
+            closed.append(True)
+
+    events = []
+    caller = Session(send=lambda reply: (events.append(reply), host.drop(caller)))
+    join(host, caller)
+    processes(starter)[0].pieces = many()
+    assert host.handle(caller, STREAM) is None
+    assert events == [{"piece": PIECES[0]}] and closed == [True]
+
+
 def test_a_stream_that_fails_after_a_piece_sends_the_piece_then_answers_with_the_error(host, starter):
     events = []
     caller, _ = join(host, heard(events, "caller"))
