@@ -433,15 +433,13 @@ def test_listing_widgets_marks_scope_on_state_and_a_name_that_is_also_a_panel(tm
     assert "gone\ton for this repo, but not installed" in err
 
 
-def test_listing_widgets_marks_a_built_in_widget_replaced_by_the_users_own_of_that_name_and_not_on(tmp_path, capsys, builtin_widgets):
-    from orb.config import private_config_path
+def test_listing_widgets_lists_the_built_in_agents_once_and_reports_a_users_widget_of_that_name_as_skipped(tmp_path, capsys, builtin_widgets):
     home, repo = tmp_path / "home", tmp_path / "repo"
-    installed_widget(home, "agents")
-    private_config_path(home, repo).parent.mkdir(parents=True)
-    private_config_path(home, repo).write_text(json.dumps({"widgets": {"agents": {"on": True}}}), encoding="utf-8")
+    users = installed_widget(home, "agents")
     assert cli.main(["widgets", "list", "--repo", str(repo), "--home", str(home)]) == 0
-    rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("agents\t")]
-    assert [row.split("\t")[1] for row in rows] == ["[user] on", "[built-in] replaced by the [user] one"]
+    out, err = capsys.readouterr()
+    assert [line.split("\t")[1] for line in out.splitlines() if line.startswith("agents\t")] == ["[built-in]"]
+    assert f'skipped: {users}: the widget name "agents" is taken by the built-in widget at' in err
 
 
 def test_widget_on_without_an_open_orb_writes_this_repos_user_config_and_refuses_a_name_not_installed(tmp_path, capsys):

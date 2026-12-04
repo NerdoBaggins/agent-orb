@@ -181,18 +181,28 @@ def test_a_stray_file_or_a_link_to_one_beside_the_widgets_is_not_a_problem(tmp_p
     assert ([w.name for w in widgets], problems) == (["team"], [])
 
 
-def test_the_plugins_own_widgets_list_last_as_built_in_so_a_users_widget_of_that_name_wins(tmp_path, monkeypatch):
+def test_a_built_in_widget_name_is_reserved_so_a_users_widget_of_that_name_is_reported_and_not_listed(tmp_path, monkeypatch):
     builtin = tmp_path / "plugin-widgets"
-    installed(builtin, "agents")
+    shipped = installed(builtin, "agents")
     installed(builtin, "shipped-only")
     monkeypatch.setattr("orb.widgets.BUILTIN_DIR", builtin)
     home, repo = tmp_path / "home", tmp_path / "repo"
     repo.mkdir()
     users = installed(home / ".config" / "orb" / "widgets", "agents")
     widgets, problems = list_installed(repo, home)
-    assert problems == []
-    assert [(w.name, w.scope) for w in widgets] == [("agents", "user"), ("agents", "built-in"), ("shipped-only", "built-in")]
-    assert find("agents", repo, home).path == users
+    assert [(w.name, w.scope) for w in widgets] == [("agents", "built-in"), ("shipped-only", "built-in")]
+    assert problems == [f'{users}: the widget name "agents" is taken by the built-in widget at {shipped}; rename this one']
+    assert find("agents", repo, home).path == shipped
+
+
+def test_two_widgets_of_one_name_in_different_scopes_yield_the_narrower_and_a_problem_for_the_other(tmp_path):
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    repo.mkdir()
+    every_repo = installed(home / ".config" / "orb" / "widgets", "clock")
+    mine = installed(private_root(home, repo) / "widgets", "clock")
+    widgets, problems = list_installed(repo, home)
+    assert [(w.name, w.scope, w.path) for w in widgets] == [("clock", "mine", mine)]
+    assert problems == [f'{every_repo}: the widget name "clock" is taken by the mine widget at {mine}; rename this one']
 
 
 def test_the_plugin_ships_the_agents_widget(builtin_widgets, tmp_path):

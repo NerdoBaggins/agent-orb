@@ -288,13 +288,8 @@ def cmd_widgets_list(args) -> int:
     print(f"your folder for this repo only (widgets/ and feeds/ inside it): {private_root(home, repo)}")
     for folder in named:
         print(f"your widget_dirs folder: {folder}")
-    shown = {}
     for w in installed:
-        if w.name in shown:
-            marks = [f"[{w.scope}]", f"replaced by the [{shown[w.name].scope}] one"]
-        else:
-            shown[w.name] = w
-            marks = [f"[{w.scope}]", *(["on"] if w.name in on else []), *(["also a panel"] if w.name in shared else [])]
+        marks = [f"[{w.scope}]", *(["on"] if w.name in on else []), *(["also a panel"] if w.name in shared else [])]
         print(f"{w.name}\t{' '.join(marks)}\t{w.width}x{w.height} {w.corner}\t{w.description}")
     for name in sorted(on - {w.name for w in installed}):
         print(f"{name}\ton for this repo, but not installed", file=sys.stderr)
