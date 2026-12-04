@@ -883,11 +883,7 @@ class OrbServer:
             installed, _ = widgets.list_installed(self.repo_root, self.home)
         except pages.PageError:
             installed = []
-        first = {}
-        for w in installed:
-            if w.name not in self.widgets_missing:
-                first.setdefault(w.name, w)
-        return {"installed": [w.describe() for w in first.values()],
+        return {"installed": [w.describe() for w in installed if w.name not in self.widgets_missing],
                 "missing": [{"name": name, "reason": reason} for name, reason in self.widgets_missing.items()]}
 
     def widget_url(self, name: str) -> str:

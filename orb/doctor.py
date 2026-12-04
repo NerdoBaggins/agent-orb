@@ -93,7 +93,7 @@ def check_widgets(repo: Path, home: Path, config) -> Check:
     if absent:
         return Check("widgets", False, f"on for this repo but not installed (orb widgets list): {', '.join(absent)}{note}")
     on = [w.name for w in installed if w.name in widgets_on(config["widgets"])]
-    return Check("widgets", True, (f"{len(installed)} installed, on: {', '.join(on) or 'none'}" if installed else "none installed") + note)
+    return Check("widgets", True, f"{len(installed)} installed, on: {', '.join(on) or 'none'}{note}")
 
 
 def check_engine(kind: str, settings: dict, home: Path) -> Check:
