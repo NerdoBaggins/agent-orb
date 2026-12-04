@@ -244,7 +244,6 @@ class RemoteEngine:
             raise EngineError(f"{self.label} is no longer attached to the engine host")
 
     def abandon(self) -> None:
-        """Hangs up, so the host ends a stream that has given nothing yet and this attachment answers no more."""
         self.abandoned = True
         link, self.link = self.link, None
         if link is not None:

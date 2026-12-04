@@ -170,7 +170,6 @@ class Link:
         return reply
 
     def hang_up(self) -> None:
-        """Ends the connection at once, waking a read another thread is blocked in, then closes it."""
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
