@@ -822,3 +822,26 @@ def test_a_users_feed_of_the_built_in_widgets_name_does_not_run_for_it(tmp_path,
             task.cancel()
             assert "agents" not in server.feed_runs and server.widgets["agents"]["data"] == {"agents": []}
     run(go())
+
+
+def test_a_panels_failing_feed_of_the_built_in_widgets_name_leaves_the_widgets_status_alone(tmp_path, monkeypatch, builtin_widgets):
+    async def go():
+        fast(monkeypatch)
+        server = make(tmp_path)
+        user_feed(server, (sys.executable, "-c", "raise SystemExit('down')"), name="agents", every=60)
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            await turn(c, "agents", True)
+            await show(c, "agents")
+            task = watching(server)
+            panel = await next_json(ws, of_type("feed_status"))
+            await wait_for(lambda: server.feed_runs["agents"]["run"].done())
+            task.cancel()
+            kinds = [panel["kind"]]
+            while True:
+                try:
+                    kinds.append((await asyncio.wait_for(next_json(ws, of_type("feed_status")), 0.3))["kind"])
+                except asyncio.TimeoutError:
+                    break
+            assert kinds == ["panel"] and server.widgets["agents"]["feed_error"] is None
+    run(go())
