@@ -73,6 +73,10 @@ class FakeProcess:
         if self.stubborn:
             self.kill()
 
+    def abandon(self):
+        self.abandoned = True
+        self.end()
+
 
 class Starter:
     def __init__(self):
@@ -493,7 +497,39 @@ def test_a_stream_whose_connection_has_gone_stops_being_read_and_its_engine_stre
     join(host, caller)
     processes(starter)[0].pieces = many()
     assert host.handle(caller, STREAM) is None
-    assert events == [{"piece": PIECES[0]}] and closed == [True]
+    assert events == [{"piece": PIECES[0]}] and closed == [True] and not processes(starter)[0].killed
+
+
+def test_a_connection_that_goes_while_its_stream_has_given_nothing_ends_that_engine_and_frees_the_request(host, starter):
+    killed = threading.Event()
+
+    def stuck():
+        killed.wait(5)
+        raise EngineExited("fake engine exited")
+        yield
+
+    caller, _ = join(host)
+    process = processes(starter)[0]
+    process.pieces = stuck()
+    original_end = process.end
+    process.end = lambda: (original_end(), killed.set())
+    answered = []
+    serving = threading.Thread(target=lambda: answered.append(host.handle(caller, STREAM)))
+    serving.start()
+    while caller.waiting is None and serving.is_alive():
+        time.sleep(0.01)
+    host.drop(caller)
+    serving.join(2)
+    assert not serving.is_alive() and getattr(process, "abandoned", False) and answered == [None]
+
+
+def test_a_connection_that_goes_after_its_stream_failed_without_a_piece_leaves_the_engine_running(host, starter):
+    caller, _ = join(host)
+    process = processes(starter)[0]
+    process.fail = "no voice"
+    host.handle(caller, STREAM)
+    host.drop(caller)
+    assert not process.killed
 
 
 def test_a_stream_that_fails_after_a_piece_sends_the_piece_then_answers_with_the_error(host, starter):

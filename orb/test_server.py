@@ -3033,6 +3033,26 @@ def test_a_sentence_that_gives_no_audio_in_time_ends_the_reply_with_a_notice_ins
     run(go())
 
 
+def test_a_reply_after_a_sentence_that_gave_no_audio_starts_on_a_fresh_engine_without_waiting_for_the_stuck_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(server_module, "SILENT_RENDER_S", 0.3)
+
+    async def go():
+        server = streaming_server(tmp_path, pieces=2, hang_once=str(tmp_path / "hung"))
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await asyncio.wait_for(server.speak("one two"), 5)
+            asked = time.monotonic()
+            nxt = asyncio.create_task(server.speak("three four"))
+            seen = await messages_until(ws, {"type": "speak_end"})
+            nxt.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await nxt
+            assert any(isinstance(m, bytes) for m in seen) and time.monotonic() - asked < 10
+        server.tts.close()
+    run(go())
+
+
 def test_a_render_that_is_not_streamed_may_take_longer_than_the_silence_limit_and_still_speaks(tmp_path, monkeypatch):
     monkeypatch.setattr(server_module, "SILENT_RENDER_S", 0.3)
 

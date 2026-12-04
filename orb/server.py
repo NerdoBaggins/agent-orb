@@ -2012,6 +2012,7 @@ class OrbServer:
             try:
                 item = await asyncio.wait_for(arrived.get(), SILENT_RENDER_S if streaming else None)
             except asyncio.TimeoutError:
+                self.tts.abandon()
                 raise SilentRender(f"the {self.tts.name} engine gave no audio within {SILENT_RENDER_S:g} s; this reply was stopped")
             while item is not finished:
                 if isinstance(item, Exception):
