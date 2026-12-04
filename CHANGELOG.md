@@ -5,13 +5,6 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
-### Fixed
-
-- A `/compact` the orb typed that Claude Code did not take is reported after 10 seconds, not after 5 minutes. A
-  `PreCompact` hook records when a manual compaction begins, since the transcript shows it only when it ends. While a
-  typed command is unconfirmed, the orb says it is waiting on `/<name>` and that you can type it yourself, instead of
-  "I'll send that next" ([#382](https://github.com/NerdoBaggins/agent-orb/issues/382)).
-
 ### Added
 
 - Streaming speech, off until you turn it on. An engine that says `"stream": true` in its `engine.json` can send a
@@ -70,6 +63,11 @@ that has one adds it under Unreleased.
   finished one does. ([#333](https://github.com/NerdoBaggins/agent-orb/issues/333))
 
 ### Fixed
+
+- A `/compact` the orb typed that Claude Code did not take is reported after 10 seconds, not after 5 minutes. A
+  `PreCompact` hook records when a manual compaction begins, since the transcript shows it only when it ends. While a
+  typed command is unconfirmed, the orb says it is waiting on `/<name>` and that you can type it yourself, instead of
+  "I'll send that next" ([#382](https://github.com/NerdoBaggins/agent-orb/issues/382)).
 
 - A skin's frame now carries `dpr`, the canvas's pixels per CSS pixel, which the render cap can set below the
   screen's own. A WebGL skin that sizes itself by `devicePixelRatio` fights the orb over the canvas size on a Retina
