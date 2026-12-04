@@ -378,3 +378,120 @@ def test_a_command_waits_while_the_orb_is_busy(tmp_path, monkeypatch):
 def test_claudes_unconfirmed_notice_says_a_half_typed_prompt_takes_the_command_with_it(tmp_path):
     notice = server_module.ClaudeLink(tmp_path).unconfirmed("compact")
     assert "typed into the session's terminal" in notice and "prompt already held text" in notice
+
+
+class AnnouncingLink(CommandLink):
+    announces_start = frozenset({"compact"})
+
+    def __init__(self, started_after=None, runs_after=None):
+        super().__init__()
+        self.started_after, self.runs_after, self.looks = started_after, runs_after, 0
+
+    def command_started(self, name, sent):
+        return self.started_after is not None and self.looks >= self.started_after
+
+    def command_ran(self, name, sent):
+        self.looks += 1
+        return self.runs_after is not None and self.looks >= self.runs_after
+
+    def not_started(self, name):
+        return f"/{name} never started"
+
+
+def slow_confirm(monkeypatch, start_s):
+    quick(monkeypatch)
+    monkeypatch.setattr(server_module, "COMMAND_START_S", start_s)
+    monkeypatch.setattr(server_module, "COMMAND_CONFIRM_S", {"compact": 30})
+
+
+def test_a_command_that_never_announces_its_start_is_given_up_at_the_start_window_not_the_confirm_window(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 0.1)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink()
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            began = time.monotonic()
+            result = await command_result(ws)
+            assert result["error"] == "/compact never started" and time.monotonic() - began < 5
+    run(go())
+
+
+def test_a_command_that_announced_its_start_is_waited_for_past_the_start_window(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 0.05)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink(started_after=1, runs_after=40)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            assert (await command_result(ws))["ok"]
+    run(go())
+
+
+def test_a_command_the_link_does_not_announce_is_not_given_up_at_the_start_window(tmp_path, monkeypatch):
+    quick(monkeypatch)
+    monkeypatch.setattr(server_module, "COMMAND_START_S", 0.0)
+    monkeypatch.setattr(server_module, "COMMAND_CONFIRM_S", {"compact": 30})
+
+    async def go():
+        server = make(tmp_path)
+        server.link = SlowLink()
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            assert (await command_result(ws))["ok"]
+    run(go())
+
+
+def test_a_command_given_up_unstarted_lets_the_queued_request_through(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 0.05)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink()
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            await command_result(ws)
+            assert server.typed_command is None and not server.blocked()
+    run(go())
+
+
+def test_a_request_made_while_a_command_is_unconfirmed_says_the_orb_is_waiting_on_it_and_the_user_can_type_it(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 5)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink()
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            await wait_for(lambda: server.typed_command)
+            await server.ask("what is wrong")
+            said = (await next_json(ws, of_type("notice")))["text"]
+            assert "waiting on /compact" in said and "type /compact yourself" in said and server.link.sent == []
+            server.link.started_after, server.link.runs_after = 0, 1
+            await command_result(ws)
+    run(go())
+
+
+def test_the_session_link_sees_a_compaction_the_hook_recorded_after_the_send_for_its_own_session(tmp_path):
+    from orb.state import record_compaction
+    link = server_module.ClaudeLink(tmp_path / "state")
+    link.refresh = lambda: None
+    link.session_id = "s1"
+    sent = datetime.now(timezone.utc)
+    assert not link.command_started("compact", sent)
+    record_compaction({"hook_event_name": "PreCompact", "trigger": "manual", "session_id": "s1"}, tmp_path / "repo", tmp_path / "home", sent)
+    link.state = server_module.state_dir(tmp_path / "home", tmp_path / "repo")
+    assert link.command_started("compact", sent)
+    link.session_id = "s2"
+    assert not link.command_started("compact", sent)
+
+
+def test_the_session_link_announces_the_start_of_a_compaction_and_of_no_other_command():
+    assert server_module.ClaudeLink.announces_start == {"compact"}
