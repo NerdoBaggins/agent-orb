@@ -174,6 +174,7 @@ TURN_OPENS = frozenset({"UserPromptSubmit"})
 TURN_CLOSES = frozenset({"Stop", "StopFailure", "SessionStart", "SessionEnd"})
 COMPACTION = ("SessionStart", "compact")
 COMPACTION_BEGINS = "PreCompact"
+COMPACTION_HOOK_STAMP = "recordsCompaction"  # in the turn record: the hooks that wrote it also record a compaction's start
 
 
 class Turn(NamedTuple):
@@ -200,7 +201,7 @@ def record_turn(payload: dict, project: Path, home: Path, at: datetime, agent: s
     event, session = payload.get("hook_event_name"), payload.get("session_id")
     if event not in TURN_OPENS | TURN_CLOSES or (event, payload.get("source")) == COMPACTION or not session:
         return False
-    record = {"busy": event in TURN_OPENS, "at": at.isoformat(), "sessionId": session}
+    record = {"busy": event in TURN_OPENS, "at": at.isoformat(), "sessionId": session, COMPACTION_HOOK_STAMP: True}
     write_json(turn_file(state_dir(home, project), agent), record)
     return True
 
@@ -227,6 +228,13 @@ def compaction_began_since(state: Path, session_id: str | None, since: datetime)
         return bool(session_id) and record.get("sessionId") == session_id and datetime.fromisoformat(record["at"]) >= since
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def session_records_compaction(state: Path, agent: str, session_id: str | None) -> bool:
+    """True when the hooks `session_id` runs wrote its last turn record with the stamp, so a compaction beginning is
+    recorded for it. A session whose hooks predate the PreCompact entry writes no stamp."""
+    record = read_json(turn_file(state, agent)) or {}
+    return bool(session_id) and record.get("sessionId") == session_id and record.get(COMPACTION_HOOK_STAMP) is True
 
 
 def read_turn(state: Path, agent: str, session_id: str | None) -> Turn | None:

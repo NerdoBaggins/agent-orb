@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from orb import agents, commands, server as server_module, terminal
-from orb.state import session_file, write_json
+from orb.state import record_turn, session_file, state_dir, turn_file, write_json
 from orb.test_server import TOKEN, FakeLink, client_for, make, run, wait_for
 from orb.test_feed import _echo
 from orb.test_server_side import next_json, of_type
@@ -381,11 +381,12 @@ def test_claudes_unconfirmed_notice_says_a_half_typed_prompt_takes_the_command_w
 
 
 class AnnouncingLink(CommandLink):
-    announces_start = frozenset({"compact"})
-
-    def __init__(self, started_after=None, runs_after=None):
+    def __init__(self, started_after=None, runs_after=None, hooked=True):
         super().__init__()
-        self.started_after, self.runs_after, self.looks = started_after, runs_after, 0
+        self.started_after, self.runs_after, self.looks, self.hooked = started_after, runs_after, 0, hooked
+
+    def announces_start(self, name):
+        return self.hooked and name == "compact"
 
     def command_started(self, name, sent):
         return self.started_after is not None and self.looks >= self.started_after
@@ -493,5 +494,53 @@ def test_the_session_link_sees_a_compaction_the_hook_recorded_after_the_send_for
     assert not link.command_started("compact", sent)
 
 
-def test_the_session_link_announces_the_start_of_a_compaction_and_of_no_other_command():
-    assert server_module.ClaudeLink.announces_start == {"compact"}
+def link_with_turn_record(tmp_path, stamped, session="s1"):
+    link = server_module.ClaudeLink(state_dir(tmp_path / "home", tmp_path / "repo"))
+    link.refresh = lambda: None
+    link.session_id = session
+    record = {"hook_event_name": "UserPromptSubmit", "session_id": "s1"}
+    write_json(turn_file(link.state, "claude"), {"busy": True, "at": datetime.now(timezone.utc).isoformat(), "sessionId": "s1"})
+    if stamped:
+        record_turn(record, tmp_path / "repo", tmp_path / "home", datetime.now(timezone.utc), "claude")
+    return link
+
+
+def test_the_session_link_announces_a_compactions_start_when_its_hooks_wrote_the_stamped_turn_record(tmp_path):
+    assert link_with_turn_record(tmp_path, stamped=True).announces_start("compact")
+
+
+def test_the_session_link_does_not_announce_a_start_when_its_hooks_predate_the_compaction_hook(tmp_path):
+    assert not link_with_turn_record(tmp_path, stamped=False).announces_start("compact")
+
+
+def test_the_session_link_does_not_announce_a_start_from_another_sessions_stamped_record(tmp_path):
+    assert not link_with_turn_record(tmp_path, stamped=True, session="s2").announces_start("compact")
+
+
+def test_the_session_link_announces_the_start_of_no_other_command(tmp_path):
+    assert not link_with_turn_record(tmp_path, stamped=True).announces_start("context")
+
+
+def test_a_compaction_whose_session_runs_no_compaction_hook_is_waited_for_in_the_transcript_not_given_up_at_the_start_window(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 0.05)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink(hooked=False, runs_after=40)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command())
+            assert (await command_result(ws))["ok"]
+    run(go())
+
+
+def test_a_request_made_while_the_agent_is_busy_and_a_command_is_unconfirmed_says_the_agent_is_busy(tmp_path, monkeypatch):
+    slow_confirm(monkeypatch, 5)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = AnnouncingLink()
+        server.session["busy"] = True
+        server.typed_command = "compact"
+        assert server.wait_notice() == "Fake Agent is busy; I'll send that when it finishes"
+    run(go())
