@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 const { age, summary } = createRequire(import.meta.url)("../widgets/agents/agents.js");
 
 const NOW = Date.parse("2026-12-04T12:00:00Z");
@@ -35,4 +37,26 @@ test("a start time ahead of the clock reads as zero seconds, not a negative age"
 
 test("an age steps from seconds to minutes to hours and minutes", () => {
   assert.deepEqual([age(ago(59), NOW), age(ago(60), NOW), age(ago(3599), NOW), age(ago(3660), NOW)], ["59s", "1m", "59m", "1h 1m"]);
+});
+
+function openPage(orbData) {
+  const folder = new URL("../widgets/agents/", import.meta.url);
+  const html = readFileSync(new URL("index.html", folder), "utf8");
+  const nodes = { count: { textContent: "" }, label: { textContent: "" } };
+  const busy = new Set();
+  const body = { title: "", classList: { toggle: (name, on) => (on ? busy.add(name) : busy.delete(name)) } };
+  let listener = null;
+  const orb = { data: orbData, on: (kind, fn) => { if (kind === "data") listener = fn; } };
+  const context = vm.createContext({ orb, Date, setInterval: () => 0, document: { body, getElementById: (id) => nodes[id] } });
+  for (const [, src, inline] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(src ? readFileSync(new URL(src, folder), "utf8") : inline, context);
+  }
+  return { nodes, body, busy, push: (next) => listener(next) };
+}
+
+test("the page shows the agents already running when it opens and follows the data the orb pushes", () => {
+  const page = openPage({ agents: [{ description: "Review the diff" }] });
+  assert.deepEqual([page.nodes.count.textContent, page.body.title, page.busy.has("busy")], ["1", "Review the diff", true]);
+  page.push({ agents: [] });
+  assert.deepEqual([page.nodes.count.textContent, page.nodes.label.textContent, page.busy.has("busy")], ["0", "agents running", false]);
 });
