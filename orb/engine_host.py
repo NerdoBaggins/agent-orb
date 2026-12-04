@@ -214,16 +214,13 @@ class Host:
         def relay(process, request, timeout, received):
             final = None
             session.streaming = (process, threading.current_thread())
-            try:
-                for line in process.stream(request, timeout, received):
-                    if session.key is None:
-                        return None
-                    if line.get("more"):
-                        session.send({"piece": line})
-                    else:
-                        final = line
-            finally:
-                session.streaming = None
+            for line in process.stream(request, timeout, received):
+                if session.key is None:
+                    return None
+                if line.get("more"):
+                    session.send({"piece": line})
+                else:
+                    final = line
             return {"reply": final}
 
         return self.serve(session, message, relay)
@@ -271,8 +268,6 @@ class Host:
         slot.process.close()
 
     def drop(self, session: Session) -> None:
-        """Detaches the session. If its stream holds the engine and has given nothing yet, the engine is stuck on it
-        and is killed, so its other users attach again to a fresh one; a stream still queued behind another leaves it."""
         streaming = session.streaming
         if streaming is not None:
             process, thread = streaming

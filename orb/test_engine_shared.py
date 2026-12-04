@@ -1004,9 +1004,10 @@ def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachmen
 
 
 def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orbs_render_running(home):
-    settings = {"pieces": 6, "piece_delay_s": 0.5}
+    settings = {"pieces": 3, "piece_delay_s": 0.1, "delay_s": 2.0}
     healthy = launcher({**OWNER, "pid": 1})("tts", {"engine": "fake", **settings}, home)
     queued = launcher({**OWNER, "pid": 2})("tts", {"engine": "fake", **settings}, home)
+    [engine] = running(home)
     got, failures = [], []
 
     def render():
@@ -1017,7 +1018,7 @@ def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orb
 
     rendering = threading.Thread(target=render, daemon=True)
     rendering.start()
-    time.sleep(0.8)
+    time.sleep(0.3)
 
     def wait_behind():
         with contextlib.suppress(EngineError):
@@ -1027,7 +1028,7 @@ def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orb
     time.sleep(0.5)
     queued.abandon()
     rendering.join(15)
-    assert failures == [] and len(got) == 7
+    assert failures == [] and len(got) == 4 and [e["pid"] for e in running(home)] == [engine["pid"]]
     healthy.close()
 
 
@@ -1043,6 +1044,21 @@ def test_a_render_given_up_on_after_its_first_piece_leaves_the_shared_engine_run
     assert not lines[-1].get("more") and [e["pid"] for e in running(home)] == [engine["pid"]]
     other.close()
     speaking.close()
+
+
+def test_a_connection_that_goes_after_its_stream_failed_without_a_piece_leaves_the_shared_engine_running(home):
+    settings = {"pieces": 3, "fail_renders": [1]}
+    failing = launcher({**OWNER, "pid": 1})("tts", {"engine": "fake", **settings}, home)
+    other = launcher({**OWNER, "pid": 2})("tts", {"engine": "fake", **settings}, home)
+    [engine] = running(home)
+    with pytest.raises(EngineError):
+        list(failing.stream(STREAMED, timeout=30))
+    failing.abandon()
+    assert eventually(lambda: [owners_of(e) for e in running(home)] != [[1, 2]])
+    lines = list(other.stream(STREAMED, timeout=30))
+    assert not lines[-1].get("more") and [e["pid"] for e in running(home)] == [engine["pid"]]
+    other.close()
+    failing.close()
 
 
 def test_a_streamed_render_given_up_on_leaves_the_connection_answering_the_next_request(home, monkeypatch):
