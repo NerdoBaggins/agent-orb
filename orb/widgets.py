@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from orb import pages
+from orb import PLUGIN_ROOT, pages
 from orb.config import ConfigError, widget_dirs_for
 from orb.pages import PageError, scoped_dirs
 
@@ -10,6 +10,8 @@ CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 DEFAULT_CORNER = "top-left"
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 160, 48
 MIN_WIDTH, MIN_HEIGHT = 48, 24
+BUILTIN_DIR = PLUGIN_ROOT / "widgets"
+BUILTIN_SCOPE = "built-in"
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ def widget_dirs(repo_root: Path, home: Path) -> list[tuple[str, Path]]:
         named = widget_dirs_for(repo_root, home)
     except ConfigError as e:
         raise PageError(str(e))
-    return scoped_dirs("widgets", repo_root, home, named)
+    return [*scoped_dirs("widgets", repo_root, home, named), (BUILTIN_SCOPE, BUILTIN_DIR)]
 
 
 def _size(data: dict, where: Path) -> tuple[int, int]:
