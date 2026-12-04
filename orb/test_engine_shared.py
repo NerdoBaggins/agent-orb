@@ -1031,6 +1031,20 @@ def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orb
     healthy.close()
 
 
+def test_a_render_given_up_on_after_its_first_piece_leaves_the_shared_engine_running_for_another_orb(home):
+    settings = {"pieces": 6, "piece_delay_s": 0.3}
+    speaking = launcher({**OWNER, "pid": 1})("tts", {"engine": "fake", **settings}, home)
+    other = launcher({**OWNER, "pid": 2})("tts", {"engine": "fake", **settings}, home)
+    [engine] = running(home)
+    pieces = speaking.stream(STREAMED, timeout=30)
+    next(pieces)
+    speaking.abandon()
+    lines = list(other.stream(STREAMED, timeout=30))
+    assert not lines[-1].get("more") and [e["pid"] for e in running(home)] == [engine["pid"]]
+    other.close()
+    speaking.close()
+
+
 def test_a_streamed_render_given_up_on_leaves_the_connection_answering_the_next_request(home, monkeypatch):
     engine = remote(home, pieces=3, piece_delay_s=0.05)
     attaches = counting_attaches(monkeypatch)
