@@ -2,7 +2,7 @@ import os
 import stat
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -208,6 +208,37 @@ def test_a_payload_without_a_claude_session_id_records_nothing(tmp_path):
     assert recorded_turn(tmp_path, copilot_style) == (False, None)
 
 
+COMPACTION_AT = datetime(2026, 12, 3, 16, 0, 5, tzinfo=timezone.utc)
+
+
+def recorded_compaction(tmp_path, payload):
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    return state.record_compaction(payload, repo, home, COMPACTION_AT), state.state_dir(home, repo)
+
+
+def test_a_manual_compaction_beginning_is_found_for_its_session_from_the_time_it_began(tmp_path):
+    written, dir_ = recorded_compaction(tmp_path, hook("PreCompact", trigger="manual"))
+    before, after = COMPACTION_AT - timedelta(seconds=1), COMPACTION_AT + timedelta(seconds=1)
+    assert (written, state.compaction_began_since(dir_, "s1", before), state.compaction_began_since(dir_, "s1", COMPACTION_AT),
+            state.compaction_began_since(dir_, "s1", after)) == (True, True, True, False)
+
+
+def test_a_compaction_of_another_session_is_not_found(tmp_path):
+    _, dir_ = recorded_compaction(tmp_path, hook("PreCompact", trigger="manual"))
+    assert not state.compaction_began_since(dir_, "s2", COMPACTION_AT - timedelta(seconds=1))
+
+
+def test_no_compaction_is_found_when_none_was_recorded(tmp_path):
+    assert not state.compaction_began_since(tmp_path, "s1", COMPACTION_AT)
+
+
+@pytest.mark.parametrize("payload", [hook("PreCompact", trigger="auto"), hook("PreCompact"), hook("SessionStart", trigger="manual"),
+                                     {"hook_event_name": "PreCompact", "trigger": "manual"}])
+def test_only_a_manual_compaction_with_a_session_is_recorded(tmp_path, payload):
+    written, dir_ = recorded_compaction(tmp_path, payload)
+    assert not written and not state.compaction_file(dir_).exists()
+
+
 def test_a_turn_copilot_recorded_is_not_claude_codes(tmp_path):
     assert recorded_turn(tmp_path, hook("UserPromptSubmit"), by="copilot", read_for="claude")[1] is None
 
@@ -244,13 +275,13 @@ def test_a_turn_recorded_by_another_session_in_the_repo_is_not_this_sessions(tmp
     assert recorded_turn(tmp_path, hook("UserPromptSubmit", session="other"), session="s1")[1] is None
 
 
-def test_the_plugin_runs_the_turn_hook_on_every_event_that_opens_or_closes_a_turn():
+def test_the_plugin_runs_the_turn_hook_on_every_event_that_opens_or_closes_a_turn_or_begins_a_compaction():
     import json
     from orb import PLUGIN_ROOT
     hooks = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text())["hooks"]
     with_turn_hook = {event for event, groups in hooks.items()
                       if any("orb/turn_hook.py" in h["command"] for g in groups for h in g["hooks"])}
-    assert with_turn_hook == state.TURN_OPENS | state.TURN_CLOSES
+    assert with_turn_hook == state.TURN_OPENS | state.TURN_CLOSES | {state.COMPACTION_BEGINS}
 
 
 def test_stop_progress_comes_back_as_it_was_recorded(tmp_path):

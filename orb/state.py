@@ -173,6 +173,7 @@ def session_project(home: Path, session_id: str | None) -> Path | None:
 TURN_OPENS = frozenset({"UserPromptSubmit"})
 TURN_CLOSES = frozenset({"Stop", "StopFailure", "SessionStart", "SessionEnd"})
 COMPACTION = ("SessionStart", "compact")
+COMPACTION_BEGINS = "PreCompact"
 
 
 class Turn(NamedTuple):
@@ -202,6 +203,30 @@ def record_turn(payload: dict, project: Path, home: Path, at: datetime, agent: s
     record = {"busy": event in TURN_OPENS, "at": at.isoformat(), "sessionId": session}
     write_json(turn_file(state_dir(home, project), agent), record)
     return True
+
+
+def compaction_file(state: Path) -> Path:
+    """When the session's last manual compaction began, written by the plugin's PreCompact hook."""
+    return state / "compaction.claude.json"
+
+
+def record_compaction(payload: dict, project: Path, home: Path, at: datetime) -> bool:
+    """Writes that the session's manual compaction began; False for any other hook, for an automatic compaction,
+    and for a payload with no session."""
+    session = payload.get("session_id")
+    if payload.get("hook_event_name") != COMPACTION_BEGINS or payload.get("trigger") != "manual" or not session:
+        return False
+    write_json(compaction_file(state_dir(home, project)), {"at": at.isoformat(), "sessionId": session})
+    return True
+
+
+def compaction_began_since(state: Path, session_id: str | None, since: datetime) -> bool:
+    """True when the hook recorded a manual compaction of `session_id` at or after `since`."""
+    record = read_json(compaction_file(state)) or {}
+    try:
+        return bool(session_id) and record.get("sessionId") == session_id and datetime.fromisoformat(record["at"]) >= since
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def read_turn(state: Path, agent: str, session_id: str | None) -> Turn | None:

@@ -14,7 +14,7 @@ import pytest
 
 from orb import hook_deadline, session_hook, stop_hook, turn_hook
 from orb.gate import CHANNEL_SERVER, read_transcript_after
-from orb.state import server_file, session_file, session_project, state_dir, turn_file, write_json
+from orb.state import compaction_file, server_file, session_file, session_project, state_dir, turn_file, write_json
 
 
 @pytest.fixture
@@ -23,13 +23,13 @@ def run_hook(tmp_path, monkeypatch):
     home, repo = tmp_path / "home", tmp_path / "repo"
     monkeypatch.setattr("pathlib.Path.home", lambda: home)
 
-    def run(module, event, agent):
+    def run(module, event, agent, **extra):
         monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
         if agent == "copilot":
             monkeypatch.setenv("COPILOT_PLUGIN_ROOT", "/plugin")
         else:
             monkeypatch.delenv("COPILOT_PLUGIN_ROOT", raising=False)
-        payload = {"hook_event_name": event, "cwd": str(repo), "session_id": "s1", "transcript_path": "/t.jsonl"}
+        payload = {"hook_event_name": event, "cwd": str(repo), "session_id": "s1", "transcript_path": "/t.jsonl", **extra}
         monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
         assert module.main() == 0
         return state_dir(home, repo)
@@ -44,6 +44,20 @@ def test_the_turn_hook_records_copilots_turn_in_copilots_file(run_hook):
 def test_the_turn_hook_records_claude_codes_turn_in_claude_codes_file(run_hook):
     state = run_hook(turn_hook, "UserPromptSubmit", "claude")
     assert turn_file(state, "claude").exists() and not turn_file(state, "copilot").exists()
+
+
+def test_the_turn_hook_records_when_a_manual_compaction_begins(run_hook):
+    state = run_hook(turn_hook, "PreCompact", "claude", trigger="manual")
+    assert json.loads(compaction_file(state).read_text(encoding="utf-8"))["sessionId"] == "s1"
+
+
+def test_the_turn_hook_records_no_compaction_for_an_automatic_one(run_hook):
+    assert not compaction_file(run_hook(turn_hook, "PreCompact", "claude", trigger="auto")).exists()
+
+
+def test_a_manual_compaction_is_hooked_to_the_turn_hook_in_hooks_json():
+    groups = json.loads((REPO / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["PreCompact"]
+    assert [(g["matcher"], [h["command"].endswith("orb/turn_hook.py\"") for h in g["hooks"]]) for g in groups] == [("manual", [True])]
 
 
 @pytest.mark.parametrize("module, event", [(session_hook, "SessionStart"), (stop_hook, "Stop")])
