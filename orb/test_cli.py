@@ -433,6 +433,17 @@ def test_listing_widgets_marks_scope_on_state_and_a_name_that_is_also_a_panel(tm
     assert "gone\ton for this repo, but not installed" in err
 
 
+def test_listing_widgets_marks_a_built_in_widget_replaced_by_the_users_own_of_that_name_and_not_on(tmp_path, capsys, builtin_widgets):
+    from orb.config import private_config_path
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    installed_widget(home, "agents")
+    private_config_path(home, repo).parent.mkdir(parents=True)
+    private_config_path(home, repo).write_text(json.dumps({"widgets": {"agents": {"on": True}}}), encoding="utf-8")
+    assert cli.main(["widgets", "list", "--repo", str(repo), "--home", str(home)]) == 0
+    rows = [line for line in capsys.readouterr().out.splitlines() if line.startswith("agents\t")]
+    assert [row.split("\t")[1] for row in rows] == ["[user] on", "[built-in] replaced by the [user] one"]
+
+
 def test_widget_on_without_an_open_orb_writes_this_repos_user_config_and_refuses_a_name_not_installed(tmp_path, capsys):
     from orb.config import load_for
     home, repo = tmp_path / "home", tmp_path / "repo"
