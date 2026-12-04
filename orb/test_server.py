@@ -3028,6 +3028,25 @@ def test_a_sentence_that_gives_no_audio_in_time_ends_the_reply_with_a_notice_ins
                 seen.append(await next_message(ws))
             await asyncio.wait_for(speaking, 5)
             assert seen[-1]["text"] == "speech: the fake engine gave no audio within 0.3 s; this reply was stopped"
-            assert server.state != "speaking"
+            assert {"type": "speak_stop"} in seen and server.state != "speaking"
+        server.tts.close()
+    run(go())
+
+
+def test_a_render_that_is_not_streamed_may_take_longer_than_the_silence_limit_and_still_speaks(tmp_path, monkeypatch):
+    monkeypatch.setattr(server_module, "SILENT_RENDER_S", 0.3)
+
+    async def go():
+        server = streaming_server(tmp_path, stream=False, delay_s=1)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            speaking = asyncio.create_task(server.speak("one two"))
+            seen = await messages_until(ws, {"type": "speak_end"})
+            speaking.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await speaking
+            assert any(isinstance(m, bytes) for m in seen)
+            assert not any(isinstance(m, dict) and m.get("type") == "notice" for m in seen)
         server.tts.close()
     run(go())
