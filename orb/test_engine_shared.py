@@ -1003,6 +1003,34 @@ def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachmen
     stuck.close()
 
 
+def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orbs_render_running(home):
+    settings = {"pieces": 6, "piece_delay_s": 0.5}
+    healthy = launcher({**OWNER, "pid": 1})("tts", {"engine": "fake", **settings}, home)
+    queued = launcher({**OWNER, "pid": 2})("tts", {"engine": "fake", **settings}, home)
+    got, failures = [], []
+
+    def render():
+        try:
+            got.extend(healthy.stream(STREAMED, timeout=30))
+        except EngineError as e:
+            failures.append(e)
+
+    rendering = threading.Thread(target=render, daemon=True)
+    rendering.start()
+    time.sleep(0.8)
+
+    def wait_behind():
+        with contextlib.suppress(EngineError):
+            list(queued.stream(STREAMED, timeout=30))
+
+    threading.Thread(target=wait_behind, daemon=True).start()
+    time.sleep(0.5)
+    queued.abandon()
+    rendering.join(15)
+    assert failures == [] and len(got) == 7
+    healthy.close()
+
+
 def test_a_streamed_render_given_up_on_leaves_the_connection_answering_the_next_request(home, monkeypatch):
     engine = remote(home, pieces=3, piece_delay_s=0.05)
     attaches = counting_attaches(monkeypatch)

@@ -252,6 +252,7 @@ class EngineProcess:
         self.loaded: dict = {}
         self.condemned = False
         self.abandoned = False
+        self.silent_for: threading.Thread | None = None
         threading.Thread(target=self._pump, daemon=True).start()
         self._stderr_pump = threading.Thread(target=self._pump_stderr, daemon=True)
         self._stderr_pump.start()
@@ -293,6 +294,7 @@ class EngineProcess:
         if not self.lock.acquire(timeout=max(deadline - time.monotonic(), 0.0)):
             raise EngineQueueTimeout(self._silence(timeout))
         ended, rate, received = False, None, 0
+        self.silent_for = threading.current_thread()
         try:
             self._send(request)
             while True:
@@ -303,6 +305,7 @@ class EngineProcess:
                 if received and reply.get("rate") != rate:
                     raise EngineError(f"{self.label} changed its rate within one render, from {rate} to {reply.get('rate')}")
                 rate, received = reply.get("rate"), received + 1
+                self.silent_for = None
                 ended = not reply.get("more")
                 yield reply
                 if ended:
@@ -312,6 +315,7 @@ class EngineProcess:
                 ended = self._drain(min(deadline, time.monotonic() + ABANDONED_STREAM_DRAIN_S), timeout)
             raise
         finally:
+            self.silent_for = None
             self.lock.release()
             if not ended and self.alive:
                 self._condemn()
@@ -373,6 +377,12 @@ class EngineProcess:
         """Kills the engine at once, so a request it holds without answering ends and the lock comes free."""
         self.abandoned = self.condemned = True
         threading.Thread(target=self.kill, daemon=True).start()
+
+    def abandon_if_silent_for(self, thread: threading.Thread) -> None:
+        """Abandons the engine only if `thread`'s stream holds it and has had no piece yet; a stream still queued for
+        the engine, or one another thread holds, leaves it running."""
+        if self.silent_for is thread:
+            self.abandon()
 
     def _reply(self, line: str | None) -> dict:
         reply = self._parse(line)
