@@ -42,3 +42,7 @@ def test_the_extension_joins_with_those_options():
     out = subprocess.run(["node", "--import", "data:text/javascript," + REGISTER.replace("%", "%25").replace("#", "%23"), str(extension)],
                          capture_output=True, text=True, encoding="utf-8", timeout=30, check=True)
     assert json.loads(out.stdout) == join_options()
+
+
+def test_the_rule_says_a_page_can_send_an_orb_request():
+    assert "or sent by an orb page as marked" in join_options()["systemMessage"]["content"]
