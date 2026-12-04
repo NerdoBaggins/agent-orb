@@ -2,9 +2,10 @@ import os from "node:os";
 import path from "node:path";
 import { joinSession } from "@github/copilot-sdk/extension";
 import { openDoor, stateDir } from "../../channel/door.mjs";
+import { joinOptions } from "../../copilot/instructions.mjs";
 import { RECORD_NAME, copilotRoutes } from "../../copilot/routes.mjs";
 
-const session = await joinSession({});
+const session = await joinSession(joinOptions());
 const repoRoot = process.cwd();
 const log = (message) => process.stderr.write(`[orb-extension] ${message}\n`);
 openDoor({
