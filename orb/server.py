@@ -44,7 +44,7 @@ from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, same
 from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
 from orb.gate import custom_title, read_transcript_from
-from orb.state import copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
+from orb.state import compaction_began_since, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
 WEB = PLUGIN_ROOT / "web"
 SERVER_STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "speaking")
@@ -81,6 +81,7 @@ PANEL_POST_MAX_BYTES = (len(json.dumps(panels.post_body("n" * pages.MAX_NAME_CHA
 COMMAND_HOLD_S = 600
 COMMAND_POLL_S = 0.5
 COMMAND_CONFIRM_S = {"compact": 300}
+COMMAND_START_S = 10  # a command that announces its start, from typing: the hook's `uv run` takes about a second
 COMMAND_CONFIRM_DEFAULT_S = 20
 ACTIONS_AT_ONCE = 4  # per panel; a panel that fires more waits for an answer first
 WINDOW_GRACE_S = float(os.environ.get("ORB_WINDOW_GRACE_S", 20))  # a server with no window this long exits: closing the window ends the orb; covers a reload
@@ -89,6 +90,7 @@ log = logging.getLogger("orb")
 
 class ClaudeLink:
     name = "Claude Code"
+    announces_start = frozenset({"compact"})
 
     def __init__(self, state: Path):
         self.state = state
@@ -180,6 +182,14 @@ class ClaudeLink:
         return (f"/{name} was typed into the session's terminal, but its transcript does not show it ran; "
                 "if its prompt already held text, the command was typed after that text")
 
+    def not_started(self, name: str) -> str:
+        return (f"/{name} was typed into the session's terminal, but Claude Code did not start it within "
+                f"{COMMAND_START_S} s; if its prompt already held text, the command was typed after that text")
+
+    def command_started(self, name: str, sent: datetime) -> bool:
+        self.refresh()
+        return compaction_began_since(self.state, self.session_id, sent)
+
     def command_ran(self, name: str, sent: datetime) -> bool:
         self.refresh()
         return command_ran_since(self.transcript, name, sent)
@@ -263,7 +273,7 @@ class OrbServer:
         self.wake_restarted_at: float | None = None
         self.interrupted_at: float | None = None
         self.command_lock = asyncio.Lock()
-        self.command_typed = False
+        self.typed_command: str | None = None
         self.voice_menu: dict | None = None  # the tts engine's voices, when it offers a choice
         self.enrolling: dict | None = None
         self.enroll_engine: Voiceprint | None = None
@@ -683,11 +693,11 @@ class OrbServer:
                 if time.monotonic() > held_until:
                     return f"the session stayed busy for {COMMAND_HOLD_S // 60} minutes; /{command.name} was not sent"
                 await asyncio.sleep(COMMAND_POLL_S)
-            self.command_typed = True
+            self.typed_command = command.name
             try:
                 return await self.type_and_confirm(command)
             finally:
-                self.command_typed = False
+                self.typed_command = None
                 self.spawn(self.send_queued())
 
     async def type_and_confirm(self, command: commands.Command) -> str | None:
@@ -696,9 +706,15 @@ class OrbServer:
         except (terminal.NoAdapter, agents.LinkError) as e:
             return str(e)
         log.info("command /%s sent to the session", command.name)
-        confirm_until = time.monotonic() + COMMAND_CONFIRM_S.get(command.name, COMMAND_CONFIRM_DEFAULT_S)
+        typed_at = time.monotonic()
+        confirm_until = typed_at + COMMAND_CONFIRM_S.get(command.name, COMMAND_CONFIRM_DEFAULT_S)
+        announced = command.name in getattr(self.link, "announces_start", ())
+        started = not announced
         while time.monotonic() < confirm_until:
             await asyncio.sleep(COMMAND_POLL_S)
+            started = started or await asyncio.to_thread(self.link.command_started, command.name, sent)
+            if not started and time.monotonic() > typed_at + COMMAND_START_S:
+                return self.link.not_started(command.name)
             if await asyncio.to_thread(self.link.command_ran, command.name, sent):
                 log.info("command /%s ran", command.name)
                 return None
@@ -1410,7 +1426,7 @@ class OrbServer:
             await self.submit(Request(text, ref=ref, from_user=True))
 
     def blocked(self) -> bool:
-        return self.busy or self.session["busy"] or self.command_typed
+        return self.busy or self.session["busy"] or self.typed_command is not None
 
     def must_wait(self) -> bool:
         return self.blocked() or bool(self.queue)
@@ -1425,14 +1441,21 @@ class OrbServer:
             await asyncio.sleep(self.waker.follow_up.until - time.monotonic())
         await self.send_queued()
 
+    def wait_notice(self) -> str:
+        if self.typed_command is not None and not (self.pending or self.session["busy"]):
+            return (f"The orb is waiting on /{self.typed_command}, which it typed into the session and which has not shown "
+                    f"yet. If it never runs, type /{self.typed_command} yourself. I'll send that after")
+        if self.pending or self.session["busy"]:
+            return f"{self.link.name} is busy; I'll send that when it finishes"
+        return "I'll send that next"
+
     async def submit(self, request: "Request") -> None:
         """Every request joins the queue, and the one sender sends it when its turn comes: now, if nothing is in the
         way. Never into a running turn, where Claude Code declines it as not the user's (the spec's measurement)."""
         waiting = self.must_wait()
         self.queue.append(request)
         if waiting:
-            await self.notify("info", f"{self.link.name} is busy; I'll send that when it finishes"
-                              if self.pending or self.session["busy"] else "I'll send that next")
+            await self.notify("info", self.wait_notice())
         await self.send_queued()
 
     async def send_queued(self) -> None:
