@@ -10,6 +10,7 @@
 <body data-token="{{TOKEN}}" data-state="idle">
 <button id="menu-button" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu" title="Menu">
   <span id="bar-state"></span>
+  <span id="menu-done"></span>
   <span id="badge-unread" class="badge" hidden></span>
   <span id="badge-muted" class="badge" hidden><svg viewBox="0 0 12 12"><path d="M1 4h2l3-3v10L3 8H1z" fill="currentColor"/><path d="M7.5 4l4 4m0-4l-4 4" stroke="currentColor" stroke-width="1.4"/></svg></span>
 </button>
@@ -74,7 +75,6 @@
   <section id="orb-pane">
     <canvas id="orb"></canvas>
     <div id="widgets"></div>
-    <button id="arrange-done" type="button" hidden>Done · Esc</button>
     <div id="controls">
       <div id="caption"></div>
       <textarea id="typed" rows="1" aria-label="Type to the agent" placeholder="Type to the agent" hidden></textarea>

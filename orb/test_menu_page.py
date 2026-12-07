@@ -431,6 +431,10 @@ def test_resizing_a_widget_stops_at_the_menu_buttons_corner(tmp_path):
     assert seen == {"box": (1000, 0, 1400 - MENU_CORNER_WIDTH - 1000)}
 
 
+async def button_reads(page):
+    return (await page.inner_text("#menu-button")).strip()
+
+
 async def arrange(page):
     await open_menu(page)
     await page.click("#arrange-widgets")
@@ -508,10 +512,10 @@ def test_the_cross_on_a_covered_widget_hides_it_and_hiding_the_last_ends_arrangi
         await arrange(page)
         await page.click(".widget-cover-hide")
         await page.wait_for_function("() => !document.querySelector('.widget')")
-        seen["done_shown"] = await page.is_visible("#arrange-done")
+        seen["reads"] = await button_reads(page)
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"done_shown": False}
+    assert seen == {"reads": ""}
     assert saved(server)["widgets"]["clock"]["on"] is False
 
 
@@ -527,13 +531,13 @@ def test_done_and_escape_end_arranging_and_the_covers_go(tmp_path, end):
         await arrange(page)
         seen["during"] = await page.is_visible(".widget-cover")
         if end == "done":
-            await page.click("#arrange-done")
+            await page.click("#menu-button")
         else:
             await page.keyboard.press("Escape")
-        seen["after"] = [await page.is_visible(".widget-cover"), await page.is_visible("#arrange-done")]
+        seen["after"] = [await page.is_visible(".widget-cover"), await button_reads(page), await menu_open(page)]
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"before": False, "during": True, "after": [False, False]}
+    assert seen == {"before": False, "during": True, "after": [False, "", False]}
 
 
 @pytest.mark.timeout(60)
@@ -646,7 +650,7 @@ async def say_notice(server, page):
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("arranging", [False, True], ids=["plain", "arranging"])
 @pytest.mark.parametrize("width", [700, 1400], ids=["narrow", "wide"])
-def test_a_notice_and_the_link_notice_never_overlap_each_other_or_the_top_controls(tmp_path, width, arranging):
+def test_a_notice_and_the_link_notice_never_overlap_each_other_or_the_button(tmp_path, width, arranging):
     server = with_widget(tmp_path)
     seen = {}
 
@@ -658,11 +662,11 @@ def test_a_notice_and_the_link_notice_never_overlap_each_other_or_the_top_contro
         await say_notice(server, page)
         notice, trouble = await box(page, "#notice"), await box(page, "#link-trouble")
         seen["each_other"] = overlap(notice, trouble)
-        top = ["#menu-button"] + (["#arrange-done"] if arranging else [])
-        seen["controls"] = [overlap(line, await box(page, c)) for line in (notice, trouble) for c in top]
+        button = await box(page, "#menu-button")
+        seen["button"] = [overlap(line, button) for line in (notice, trouble)]
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"each_other": False, "controls": [False] * (4 if arranging else 2)}
+    assert seen == {"each_other": False, "button": [False, False]}
 
 
 @pytest.mark.timeout(60)
@@ -688,13 +692,13 @@ def test_escape_in_the_typed_box_closes_the_box_and_leaves_arranging_on(tmp_path
     async def act(page):
         await show_widget(server, page)
         await arrange(page)
-        await open_menu(page)
-        await page.click("#type-toggle")
+        await page.keyboard.press("Enter")
+        seen["opened"] = await page.is_visible("#typed")
         await page.keyboard.press("Escape")
-        seen["after"] = [await page.is_visible("#typed"), await page.is_visible("#arrange-done")]
+        seen["after"] = [await page.is_visible("#typed"), await button_reads(page)]
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"after": [False, True]}
+    assert seen == {"opened": True, "after": [False, "Done"]}
 
 
 @pytest.mark.timeout(60)
@@ -767,7 +771,7 @@ def test_a_themes_bar_options_rules_style_the_pickers_in_settings(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_arranging_moves_a_small_widget_lying_where_done_is(tmp_path):
+def test_arranging_moves_a_small_widget_lying_at_top_centre(tmp_path):
     server = with_widget(tmp_path, size={"width": 48, "height": 24})
     server.remember_widget("clock", {"x": 676 / 1400, "y": 10 / 900, "width": 48, "height": 24})
     seen = {}
@@ -782,3 +786,39 @@ def test_arranging_moves_a_small_widget_lying_where_done_is(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen == {"moved": (200, 100)}
+
+
+# Whether every point of the button, its rim aside, is the button's to click, and whether its label is whole.
+BUTTON_FIT = """() => {
+  const button = document.getElementById("menu-button"), r = button.getBoundingClientRect();
+  const points = [0.2, 0.5, 0.8].flatMap((x) => [0.2, 0.5, 0.8].map((y) => [r.x + r.width * x, r.y + r.height * y]));
+  const pane = document.getElementById("orb-pane").getBoundingClientRect();
+  return {
+    pane: Math.round(pane.width),
+    clickable: points.every(([x, y]) => button.contains(document.elementFromPoint(x, y))),
+    whole: button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight,
+    kept_clear: r.left >= pane.right - MENU_CORNER.width && r.right <= pane.right && r.bottom <= pane.top + MENU_CORNER.height,
+  };
+}"""
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("panels, pane", [([("demo", PANEL)], 340), ([], 1000)], ids=["split", "full-orb"])
+def test_while_arranging_the_menu_button_reads_done_in_the_kept_clear_corner_and_ends_it(tmp_path, panels, pane):
+    server = with_widget(tmp_path, name="context", size={"width": 210, "height": 62})
+    seen = {}
+
+    async def act(page):
+        await page.set_viewport_size({"width": 1000, "height": 700})
+        await show_widget(server, page, "context")
+        await arrange(page)
+        await page.wait_for_timeout(600)
+        seen["reads"] = await button_reads(page)
+        seen["named"] = await page.get_attribute("#menu-button", "aria-label")
+        seen.update(await page.evaluate(BUTTON_FIT))
+        await page.click("#menu-button")
+        seen["after"] = [await page.evaluate("window.orbPage.widgetsUi.arranging"), await menu_open(page), await button_reads(page)]
+
+    asyncio.run(run_page(tmp_path, panels, act, server))
+    assert seen == {"reads": "Done", "named": "Done arranging (Escape)", "pane": pane, "clickable": True, "whole": True,
+                    "kept_clear": True, "after": [False, False, ""]}
