@@ -1,4 +1,4 @@
-"""What the attached agent is running in the background, as the bar's task list shows it: kind, description, start.
+"""What the attached agent is running in the background, as the menu's task list shows it: kind, description, start.
 Pure functions over what each agent records; the links do the reading."""
 import json
 import re
