@@ -713,3 +713,23 @@ def test_the_resize_corner_of_the_smallest_covered_widget_resizes_it_rather_than
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen == {"size": (78, 44)}
+
+
+THEME_ROWS = """.bar-btn { color: rgb(1, 2, 3); background: rgb(4, 5, 6); padding: 9px; }
+.bar-btn:hover { background: rgb(7, 8, 9); }"""
+
+
+@pytest.mark.timeout(60)
+def test_a_themes_bar_btn_rules_style_the_menu_rows(tmp_path):
+    seen = {}
+    style = "() => { const s = getComputedStyle(document.getElementById('bar-panels')); return [s.color, s.backgroundColor, s.paddingTop]; }"
+
+    async def act(page):
+        await page.add_style_tag(content=THEME_ROWS)
+        await open_menu(page)
+        seen["rest"] = await page.evaluate(style)
+        await page.hover("#bar-panels")
+        seen["hovered"] = (await page.evaluate(style))[1]
+
+    asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
+    assert seen == {"rest": ["rgb(1, 2, 3)", "rgb(4, 5, 6)", "9px"], "hovered": "rgb(7, 8, 9)"}
