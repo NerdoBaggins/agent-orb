@@ -210,8 +210,8 @@ body.corner-on-orb #tabs { padding-right: 8px; } /* the menu button sits on the 
 #prefs label { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 #prefs label[hidden], #prefs [hidden] { display: none; }
 #prefs label.unavailable { opacity: 0.45; }
-#prefs select { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
-#prefs select option { background: var(--orb-surface); color: var(--orb-fg); }
+:where(#prefs) select { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
+:where(#prefs) select option { background: var(--orb-surface); color: var(--orb-fg); }
 #prefs input { accent-color: var(--orb-accent); }
 .bar-options { display: block; }
 .bar-engines { margin: 6px 0 0; font-size: 12px; color: var(--orb-dim); }
