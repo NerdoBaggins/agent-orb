@@ -61,13 +61,14 @@ body.menu-open iframe { pointer-events: none; }
 .bar section { border-top: 1px solid var(--orb-line); margin-top: 4px; padding-top: 4px; }
 .bar section[hidden] { display: none; }
 .bar h4 { margin: 2px 12px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--orb-accent); }
-.bar .menu-row {
+/* :where() adds no specificity, so a theme's .bar-btn rules win over these defaults. */
+:where(.bar .menu-row) {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 3px 12px;
   background: none; border: 0; font: inherit; letter-spacing: inherit; color: var(--orb-fg); text-align: left; cursor: pointer;
 }
 .bar .menu-row[hidden] { display: none; }
-.bar button.menu-row:hover { background: color-mix(in srgb, var(--orb-accent) 12%, transparent); }
-.bar .menu-row.on { color: var(--orb-accent); }
+:where(.bar button.menu-row):hover { background: color-mix(in srgb, var(--orb-accent) 12%, transparent); }
+:where(.bar .menu-row).on { color: var(--orb-accent); }
 .bar .menu-row.on > span:first-child::before { content: "✓ "; }
 .bar #voice-toggle.on > span:first-child::before { content: none; }
 .bar #bar-unread { color: var(--orb-accent); }
