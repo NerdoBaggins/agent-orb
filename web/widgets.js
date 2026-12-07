@@ -2,6 +2,7 @@ const MIN_WIDTH = 48;
 const MIN_HEIGHT = 24;
 const CORNER_INSET = 12;
 const MENU_CORNER = { width: 50, height: 46 };  // the pane's top-right, where the menu button is: no widget goes there
+const PIXEL_SLACK = 0.5;  // a place kept as a fraction of the pane comes back a hair off the pixel it was put at
 const SCALE_FLOOR = 0.25;  // a widget never shrinks below this fraction of the size it was placed at, so it stays legible
 
 // The pane a place was made in, or null when the place does not say.
@@ -63,8 +64,8 @@ function clearOfMenu(place, pane) {
 // upward, one that began beside it stops growing rightward.
 function stopAtCorner(start, resized, pane) {
   const left = pane.width - MENU_CORNER.width, top = MENU_CORNER.height;
-  if (resized.left + resized.width <= left || resized.top >= top) return resized;
-  if (start.top >= top) return { ...resized, top, height: resized.top + resized.height - top };
+  if (resized.left + resized.width <= left || resized.top >= top - PIXEL_SLACK) return resized;
+  if (start.top >= top - PIXEL_SLACK) return { ...resized, top, height: resized.top + resized.height - top };
   return { ...resized, width: left - resized.left };
 }
 

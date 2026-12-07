@@ -205,6 +205,15 @@ test("a widget beside the menu button stops growing rightward at its corner", ()
   assert.deepEqual(out, { left: 200, top: 10, width: 400 - MENU_CORNER.width - 200, height: 50 });
 });
 
+for (const height of [605, 714]) {
+  test(`a widget pushed below the menu button keeps its width when resized in a pane ${height} high`, () => {
+    const tall = { width: 400, height };
+    const from = toPixels(clampPlace({ x: 280 / 400, y: 30 / height, width: 100, height: 50 }, tall), tall);
+    const out = stopAtCorner(from, { ...from, height: 80 }, tall);
+    assert.deepEqual([out.width, out.height], [100, 80]);
+  });
+}
+
 test("a resize that stays clear of the menu button is left as asked", () => {
   const from = { left: 100, top: 10, width: 100, height: 50 };
   assert.deepEqual(stopAtCorner(from, { ...from, width: 250 }, pane), { ...from, width: 250 });
