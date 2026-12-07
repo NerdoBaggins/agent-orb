@@ -18,8 +18,8 @@ OPENER = """<!doctype html><body style="margin:0;padding:0">
 <button id="go" style="width:60px;height:30px" onclick="open_('detail.html')">go</button>
 <button id="out" style="width:60px;height:30px" onclick="open_('../other/index.html')">out</button>
 <div id="said"></div>
-<script>function open_(file) {
-  orb.popout(file, {title: "Standup"}).then(() => { said.textContent = "opened"; }, (e) => { said.textContent = e.message; });
+<script>function open_(file, title = "Standup") {
+  return orb.popout(file, {title}).then(() => { said.textContent = "opened"; }, (e) => { said.textContent = e.message; });
 }</script></body>"""
 DETAIL = """<!doctype html><html><head></head><body style="margin:0">
 <h1 id="title">no data</h1><div id="state"></div><div id="reply"></div>
@@ -31,6 +31,11 @@ DETAIL = """<!doctype html><html><head></head><body style="margin:0">
   speak.onclick = () => orb.speak("a long sentence to read ".repeat(40));
   again.onclick = () => orb.popout("detail.html", {title: "From the pop-out"});
 </script></body></html>"""
+AFTER_POPOUT = {
+    "send": "orb.send('after the popout', {speak: false})",
+    "speak": "orb.speak('after the popout')",
+    "command": "orb.command('compact').catch((e) => { document.body.dataset.refused = e.message; })",
+}
 UNCLICKED = """<!doctype html><body><script>setInterval(() => {
   parent.postMessage({ orb: "popout", id: Math.random(), file: "detail.html" }, "*");
 }, 50);</script></body>"""
@@ -219,6 +224,7 @@ def test_escape_in_the_window_ends_speech_first_and_then_closes_it_without_endin
         assert await gone(popup)
         await page.wait_for_timeout(500)
         assert server.state == "thinking"
+        assert server.pending
 
     asyncio.run(run(check)(tmp_path))
 
@@ -226,6 +232,169 @@ def test_escape_in_the_window_ends_speech_first_and_then_closes_it_without_endin
 def test_escape_on_the_window_itself_closes_it(tmp_path):
     async def check(server, page):
         popup, _ = await pop_out(page)
+        await popup.evaluate("document.activeElement.blur()")
+        with contextlib.suppress(playwright.Error):
+            await popup.keyboard.press("Escape")
+        assert await gone(popup)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def popout_then(frame, call):
+    await frame.evaluate(f"""() => {{
+      const b = document.body.appendChild(document.createElement("button"));
+      b.id = "both";
+      b.textContent = "both";
+      b.style.cssText = "position:fixed;right:0;bottom:0";
+      b.onclick = () => {{ orb.popout("detail.html", {{title: "Standup"}}); {call}; }};
+    }}""")
+    await frame.click("#both")
+
+
+async def reaches_the_server(server, frame, call):
+    if call == "send":
+        assert [text.endswith("after the popout") for text, _ in server.link.sent] == [True]
+    elif call == "speak":
+        assert server.tts.rendered == ["after the popout"]
+    else:
+        refused = await frame.evaluate("document.body.dataset.refused || ''")
+        assert "click or key press" not in refused
+
+
+@pytest.mark.parametrize("call", AFTER_POPOUT)
+def test_a_call_made_after_popout_in_the_click_that_opens_the_window_is_not_lost(tmp_path, call):
+    async def check(server, page):
+        async with page.expect_popup():
+            await popout_then(opener(page), AFTER_POPOUT[call])
+        await page.wait_for_timeout(1000)
+        await reaches_the_server(server, opener(page), call)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_send_made_after_popout_by_the_page_the_window_is_about_to_replace_reaches_the_session(tmp_path):
+    async def check(server, page):
+        popup, frame = await pop_out(page)
+        await popout_then(frame, AFTER_POPOUT["send"])
+        await page.wait_for_timeout(1000)
+        await reaches_the_server(server, None, "send")
+
+    asyncio.run(run(check)(tmp_path))
+
+
+TWO_POPOUTS = "() => { open_('detail.html', 'first'); open_('detail.html', 'second'); }"
+
+
+async def two_popouts_in_one_click(frame):
+    await frame.evaluate(f"document.getElementById('go').onclick = {TWO_POPOUTS}")
+    await frame.click("#go")
+
+
+def test_a_second_popout_in_the_click_that_opens_the_window_is_the_one_shown(tmp_path):
+    async def check(server, page):
+        async with page.expect_popup() as opening:
+            await two_popouts_in_one_click(opener(page))
+        await shown(await opening.value, "second")
+        await text_becomes(opener(page), "#said", "opened")
+        assert len(page.context.pages) == 2
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_of_two_popouts_the_later_one_is_shown_though_the_earlier_file_is_found_last(tmp_path):
+    async def check(server, page):
+        async def slow_first(route):
+            await asyncio.sleep(0.5)
+            await route.continue_()
+
+        await page.route("**/slow.html?popout=1", slow_first)
+        (server.home / ".config" / "orb" / "widgets" / "context" / "slow.html").write_text(DETAIL, encoding="utf-8")
+        await turn(server, "widget", {"name": "context", "on": False})
+        await turn(server, "widget", {"name": "context", "on": True})
+        await page.wait_for_timeout(1000)
+        await opener(page).evaluate("document.getElementById('go').onclick = () => { open_('slow.html', 'first'); open_('detail.html', 'second'); }")
+        async with page.expect_popup() as opening:
+            await opener(page).click("#go")
+        popup = await opening.value
+        await page.wait_for_timeout(1500)
+        await shown(popup, "second")
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_file_the_page_does_not_have_is_refused_and_opens_nothing(tmp_path):
+    async def check(server, page):
+        popups = []
+        page.on("popup", lambda popup: popups.append(popup))
+        await opener(page).evaluate("document.getElementById('go').onclick = () => open_('nope.html')")
+        await opener(page).click("#go")
+        await text_becomes(opener(page), "#said", "orb.popout found no page file nope.html")
+        assert popups == []
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_file_the_orb_cannot_be_asked_about_is_refused(tmp_path):
+    async def check(server, page):
+        await page.route("**/detail.html?popout=1", lambda route: route.abort())
+        await opener(page).click("#go")
+        await text_becomes(opener(page), "#said", "orb.popout found no page file detail.html")
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_closed_while_its_file_is_being_looked_up_opens_no_window(tmp_path):
+    async def check(server, page):
+        popups, held = [], asyncio.Event()
+
+        async def hold(route):
+            await held.wait()
+            await route.continue_()
+
+        page.on("popup", lambda popup: popups.append(popup))
+        await page.route("**/detail.html?popout=1", hold)
+        await opener(page).click("#go")
+        await page.wait_for_timeout(300)
+        await turn(server, "widget", {"name": "context", "on": False})
+        await page.wait_for_selector(".widget", state="detached")
+        held.set()
+        await page.wait_for_timeout(1000)
+        assert popups == []
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def reloaded(page):
+    popup, _ = await pop_out(page)
+    await popup.reload()
+    await page.wait_for_timeout(500)
+    return popup
+
+
+def test_a_reloaded_window_does_not_break_the_orbs_handling_of_a_state_change(tmp_path):
+    async def check(server, page):
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        await reloaded(page)
+        await server.set_state("thinking")
+        await page.wait_for_function("document.body.dataset.state === 'thinking'")
+        await page.wait_for_timeout(300)
+        assert errors == []
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_reloaded_window_shows_its_page_again_with_its_data(tmp_path):
+    async def check(server, page):
+        popup = await reloaded(page)
+        await shown(popup)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_escape_still_closes_a_reloaded_window(tmp_path):
+    async def check(server, page):
+        popup = await reloaded(page)
         await popup.evaluate("document.activeElement.blur()")
         with contextlib.suppress(playwright.Error):
             await popup.keyboard.press("Escape")
