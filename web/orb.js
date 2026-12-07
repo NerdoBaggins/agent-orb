@@ -36,8 +36,6 @@
 
   const baseTitle = document.title;
 
-  // ---- the corner button and its menu ----
-
   const menuUi = {
     button: $("menu-button"),
     box: $("menu"),
