@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import sys
@@ -58,6 +59,20 @@ def test_a_widgets_other_page_gets_the_panel_api_only_when_it_is_asked_for_as_a_
             address = (await next_json(ws, of_type("widget")))["url"].replace("index.html", "detail.html")
             assert "panel.js" in await (await c.get(address, params={"popout": "1"})).text()
             assert "panel.js" not in await (await c.get(address)).text()
+    run(go())
+
+
+def test_a_widgets_message_and_a_panels_name_the_pages_files(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        folder = installed_widget(server)
+        (folder / "detail.html").write_text("d", encoding="utf-8")
+        async with await client_for(server) as c:
+            await turn(c, "context", True)
+            files = {name: base64.b64encode(b"x").decode() for name in ("index.html", "a/detail.html")}
+            await c.post("/panel", params={"token": TOKEN}, json={"name": "report", "files": files})
+            assert server.widget_message("context")["files"] == ["detail.html", "index.html", "widget.json"]
+            assert server.panel_message("report")["files"] == ["a/detail.html", "index.html"]
     run(go())
 
 
