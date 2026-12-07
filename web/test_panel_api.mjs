@@ -109,18 +109,46 @@ function harness({ active = true } = {}) {
   assert.equal(h.posted[1].argument, "");
 }
 {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const idle = harness({ active: false });
   await assert.rejects(idle.api.popout("detail.html", { n: 1 }), /click or key press/);
+  await tick();
   assert.equal(idle.posted.length, 0);
+
   const h = harness();
   const p = h.api.popout("detail.html", { n: 1 }, { width: 500, height: 300 });
-  assert.deepEqual(h.posted, [{ orb: "popout", id: h.posted[0].id, file: "detail.html", data: { n: 1 }, width: 500, height: 300 }]);
-  h.deliver({ orb: "result", id: h.posted[0].id });
+  await Promise.resolve();
+  assert.equal(h.posted.length, 0, "a pop-out is not posted in the task that asks for it");
+  h.api.stop();
+  await tick();
+  assert.deepEqual(h.posted, [{ orb: "stop" }, { orb: "popout", id: h.posted[1].id, file: "detail.html", data: { n: 1 }, width: 500, height: 300 }]);
+  h.deliver({ orb: "result", id: h.posted[1].id });
   await p;
-  const p2 = h.api.popout("detail.html");
-  assert.deepEqual([h.posted[1].data, h.posted[1].width, h.posted[1].height], [null, undefined, undefined]);
-  h.deliver({ orb: "reject", id: h.posted[1].id, error: "the pop-out window was blocked" });
-  await assert.rejects(p2, /blocked/);
+
+  const first = h.api.popout("first.html", { n: 1 }, { width: 500, height: 300 });
+  const second = h.api.popout("second.html");
+  await tick();
+  assert.equal(h.posted.length, 3, "two pop-outs in one task are posted once");
+  assert.deepEqual(h.posted[2], { orb: "popout", id: h.posted[2].id, file: "second.html", data: null, width: undefined, height: undefined });
+  h.deliver({ orb: "reject", id: h.posted[2].id, error: "the pop-out window was blocked" });
+  await assert.rejects(first, /blocked/);
+  await assert.rejects(second, /blocked/);
+
+  const later = h.api.popout("third.html");
+  await tick();
+  assert.equal(h.posted[3].file, "third.html");
+  assert.notEqual(h.posted[3].id, h.posted[2].id);
+  h.deliver({ orb: "result", id: h.posted[3].id });
+  await later;
+}
+{
+  const posted = [];
+  const api = createOrbApi({ post: (m) => { if (typeof m.data === "function") throw new Error("could not be cloned"); posted.push(m); },
+                             isActive: () => true, listen: () => {}, onKey: () => {} });
+  await assert.rejects(api.popout("detail.html", () => {}), /could not be cloned/);
+  api.popout("detail.html", { n: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(posted.length, 1, "a pop-out that could not be posted does not hold up the next");
 }
 console.log("panel api ok");
 // Escape pressed inside the panel reaches the orb, unless the panel handled it or the user is typing

@@ -349,20 +349,6 @@ def test_a_click_after_the_orb_said_it_is_stopping_opens_no_window(tmp_path):
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_page_closed_before_its_window_is_opened_gets_none(tmp_path):
-    async def check(server, page):
-        popups = []
-        page.on("popup", lambda popup: popups.append(popup))
-        await page.evaluate(DELAY_DEFERRED_WORK)
-        await opener(page).click("#go")
-        await turn(server, "widget", {"name": "context", "on": False})
-        await page.wait_for_selector(".widget", state="detached")
-        await page.wait_for_timeout(2500)
-        assert popups == []
-
-    asyncio.run(run(check)(tmp_path))
-
-
 def test_a_panel_shown_again_with_another_file_can_pop_it_out(tmp_path):
     async def check(server, page):
         async def show(**files):
@@ -376,6 +362,15 @@ def test_a_panel_shown_again_with_another_file_can_pop_it_out(tmp_path):
         async with page.expect_popup(timeout=5000) as opening:
             await panel.click("#go")
         await shown(await opening.value)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_orb_page_opens_the_window_as_soon_as_it_is_asked(tmp_path):
+    async def check(server, page):
+        await page.evaluate(DELAY_DEFERRED_WORK)
+        async with page.expect_popup(timeout=1000):
+            await opener(page).click("#go")
 
     asyncio.run(run(check)(tmp_path))
 
