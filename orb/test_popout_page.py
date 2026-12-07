@@ -36,6 +36,7 @@ AFTER_POPOUT = {
     "speak": "orb.speak('after the popout')",
     "command": "orb.command('compact').catch((e) => { document.body.dataset.refused = e.message; })",
 }
+NOT_ITS_FILE = "orb.popout shows one of the page's own .html files"
 UNCLICKED = """<!doctype html><body><script>setInterval(() => {
   parent.postMessage({ orb: "popout", id: Math.random(), file: "detail.html" }, "*");
 }, 50);</script></body>"""
@@ -193,7 +194,7 @@ def test_a_file_outside_the_pages_folder_is_refused_and_opens_nothing(tmp_path):
         popups = []
         page.on("popup", lambda popup: popups.append(popup))
         await opener(page).click("#out")
-        await text_becomes(opener(page), "#said", "orb.popout shows one of the page's own .html files")
+        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
         assert popups == []
 
     asyncio.run(run(check)(tmp_path))
@@ -298,65 +299,83 @@ def test_a_second_popout_in_the_click_that_opens_the_window_is_the_one_shown(tmp
     asyncio.run(run(check)(tmp_path))
 
 
-def test_of_two_popouts_the_later_one_is_shown_though_the_earlier_file_is_found_last(tmp_path):
-    async def check(server, page):
-        async def slow_first(route):
-            await asyncio.sleep(0.5)
-            await route.continue_()
-
-        await page.route("**/slow.html?popout=1", slow_first)
-        (server.home / ".config" / "orb" / "widgets" / "context" / "slow.html").write_text(DETAIL, encoding="utf-8")
-        await turn(server, "widget", {"name": "context", "on": False})
-        await turn(server, "widget", {"name": "context", "on": True})
-        await page.wait_for_timeout(1000)
-        await on_go(opener(page), "() => { open_('slow.html', 'first'); open_('detail.html', 'second'); }")
-        async with page.expect_popup() as opening:
-            await opener(page).click("#go")
-        popup = await opening.value
-        await page.wait_for_timeout(1500)
-        await shown(popup, "second")
-
-    asyncio.run(run(check)(tmp_path))
-
-
 def test_a_file_the_page_does_not_have_is_refused_and_opens_nothing(tmp_path):
     async def check(server, page):
         popups = []
         page.on("popup", lambda popup: popups.append(popup))
         await on_go(opener(page), "() => open_('nope.html')")
         await opener(page).click("#go")
-        await text_becomes(opener(page), "#said", "orb.popout found no page file nope.html")
+        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
         assert popups == []
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_file_the_orb_cannot_be_asked_about_is_refused(tmp_path):
+def test_a_call_waits_on_no_request_to_the_server(tmp_path):
     async def check(server, page):
-        await page.route("**/detail.html?popout=1", lambda route: route.abort())
-        await opener(page).click("#go")
-        await text_becomes(opener(page), "#said", "orb.popout found no page file detail.html")
+        async def never(route):
+            await asyncio.Event().wait()
+
+        await page.route("**/detail.html?popout=1", lambda route: never(route) if route.request.method == "HEAD" else route.continue_())
+        async with page.expect_popup(timeout=5000):
+            await opener(page).click("#go")
+        await text_becomes(opener(page), "#said", "opened")
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_page_closed_before_the_answer_about_its_file_arrives_opens_no_window(tmp_path):
+def test_a_malformed_name_is_refused_and_leaves_later_calls_working(tmp_path):
     async def check(server, page):
-        popups, held = [], asyncio.Event()
-
-        async def hold(route):
-            await held.wait()
-            await route.fulfill(status=200)
-
-        page.on("popup", lambda popup: popups.append(popup))
-        await page.route("**/detail.html?popout=1", hold)
+        await on_go(opener(page), "() => open_('\\ud800.html')")
         await opener(page).click("#go")
+        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
+        await on_go(opener(page), "() => open_('detail.html')")
+        async with page.expect_popup(timeout=5000):
+            await opener(page).click("#go")
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_click_after_the_orb_said_it_is_stopping_opens_no_window(tmp_path):
+    async def check(server, page):
+        popups = []
+        page.on("popup", lambda popup: popups.append(popup))
+        await server.broadcast({"type": "closing"})
         await page.wait_for_timeout(300)
-        await turn(server, "widget", {"name": "context", "on": False})
-        await page.wait_for_selector(".widget", state="detached")
-        held.set()
+        await opener(page).click("#go")
         await page.wait_for_timeout(1000)
         assert popups == []
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_closed_before_its_window_is_opened_gets_none(tmp_path):
+    async def check(server, page):
+        popups = []
+        page.on("popup", lambda popup: popups.append(popup))
+        await page.evaluate(DELAY_DEFERRED_WORK)
+        await opener(page).click("#go")
+        await turn(server, "widget", {"name": "context", "on": False})
+        await page.wait_for_selector(".widget", state="detached")
+        await page.wait_for_timeout(2500)
+        assert popups == []
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_panel_shown_again_with_another_file_can_pop_it_out(tmp_path):
+    async def check(server, page):
+        async def show(**files):
+            encoded = {f"{name}.html": base64.b64encode(text.encode()).decode() for name, text in files.items()}
+            await turn(server, "panel", {"name": "report", "title": "report", "files": encoded})
+            await page.wait_for_timeout(1000)
+
+        await show(index=OPENER)
+        await show(index=OPENER, detail=DETAIL)
+        panel = next(f for f in page.frames if "/report/index.html" in f.url)
+        async with page.expect_popup(timeout=5000) as opening:
+            await panel.click("#go")
+        await shown(await opening.value)
 
     asyncio.run(run(check)(tmp_path))
 
