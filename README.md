@@ -380,10 +380,11 @@ with the same theme and `orb.*` functions, and with `data` as its `orb.data` (th
 request sent from the window is marked as the opening page's, and its actions are that page's.
 
 Each panel or widget has one such window; a later call, from the page or from the window itself, replaces what it
-shows. `Escape` in it ends speech if the orb is speaking, and otherwise closes it. It closes with the panel or widget,
-and when the orb window closes, reloads (a new theme or skin) or the orb stops. The call is rejected without a click,
-for a file that is not the page's own, and when the browser blocks the window. `width` and `height` are the starting
-size in pixels.
+shows. `Escape` closes it, but while the orb is speaking the first press only ends the speech; a press while you are
+typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel or widget, and when the
+orb window closes, reloads (a new theme or skin) or the orb stops. The call is rejected without a click, for a file
+that is not the page's own or is not there, and when the browser blocks the window. `width` and `height` are the
+size in pixels the window opens at, kept within 240–1200 by 160–900; they are ignored while it is already open.
 
 **Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`), in any of the panel
 folders in [Where your things live](#where-your-things-live). A saved panel reloads itself when its files change.
