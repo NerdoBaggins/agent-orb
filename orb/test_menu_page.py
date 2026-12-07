@@ -750,3 +750,17 @@ def test_the_unread_row_in_the_menu_is_written_in_a_colour_other_than_its_backgr
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["text"] != seen["background"]
+
+
+@pytest.mark.timeout(60)
+def test_a_themes_bar_options_rules_style_the_pickers_in_settings(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.add_style_tag(content=".bar-options select { border-radius: 0; font-size: 21px; }")
+        await open_settings(page)
+        seen["picker"] = await page.evaluate("""() => { const s = getComputedStyle(document.getElementById('theme-select'));
+            return [s.borderTopLeftRadius, s.fontSize]; }""")
+
+    asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
+    assert seen == {"picker": ["0px", "21px"]}
