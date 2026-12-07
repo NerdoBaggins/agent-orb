@@ -764,3 +764,21 @@ def test_a_themes_bar_options_rules_style_the_pickers_in_settings(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
     assert seen == {"picker": ["0px", "21px"]}
+
+
+@pytest.mark.timeout(60)
+def test_arranging_moves_a_small_widget_lying_where_done_is(tmp_path):
+    server = with_widget(tmp_path, size={"width": 48, "height": 24})
+    server.remember_widget("clock", {"x": 676 / 1400, "y": 10 / 900, "width": 48, "height": 24})
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await arrange(page)
+        before = await box(page, ".widget")
+        await drag(page, before["x"] + 12, before["y"] + 12, 200, 100)
+        after = await box(page, ".widget")
+        seen["moved"] = (round(after["x"] - before["x"]), round(after["y"] - before["y"]))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"moved": (200, 100)}
