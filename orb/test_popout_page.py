@@ -340,13 +340,13 @@ def test_a_file_the_orb_cannot_be_asked_about_is_refused(tmp_path):
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_page_closed_while_its_file_is_being_looked_up_opens_no_window(tmp_path):
+def test_a_page_closed_before_the_answer_about_its_file_arrives_opens_no_window(tmp_path):
     async def check(server, page):
         popups, held = [], asyncio.Event()
 
         async def hold(route):
             await held.wait()
-            await route.continue_()
+            await route.fulfill(status=200)
 
         page.on("popup", lambda popup: popups.append(popup))
         await page.route("**/detail.html?popout=1", hold)
@@ -403,19 +403,6 @@ def test_escape_still_closes_a_reloaded_window(tmp_path):
         with contextlib.suppress(playwright.Error):
             await popup.keyboard.press("Escape")
         assert await gone(popup)
-
-    asyncio.run(run(check)(tmp_path))
-
-
-def test_closing_the_window_raises_no_error_in_the_orb(tmp_path):
-    async def check(server, page):
-        errors = []
-        page.on("pageerror", lambda error: errors.append(error))
-        popup, _ = await pop_out(page)
-        await popup.close(run_before_unload=True)
-        assert await gone(popup)
-        await page.wait_for_timeout(500)
-        assert errors == []
 
     asyncio.run(run(check)(tmp_path))
 

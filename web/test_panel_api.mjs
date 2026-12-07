@@ -108,7 +108,6 @@ function harness({ active = true } = {}) {
   h.api.command("context");
   assert.equal(h.posted[1].argument, "");
 }
-// a pop-out needs a click, posts the file, the data and the size, and resolves once the window is up
 {
   const idle = harness({ active: false });
   await assert.rejects(idle.api.popout("detail.html", { n: 1 }), /click or key press/);
