@@ -71,7 +71,6 @@ body.menu-open iframe { pointer-events: none; }
 :where(.bar .menu-row).on { color: var(--orb-accent); }
 .bar .menu-row.on > span:first-child::before { content: "✓ "; }
 .bar #voice-toggle.on > span:first-child::before { content: none; }
-.bar #bar-unread { color: var(--orb-accent); }
 .bar kbd { font: 11px var(--orb-mono); color: var(--orb-dim); }
 .bar-title { color: var(--orb-accent); font-weight: 600; letter-spacing: 0.2em; }
 .bar-repo { color: var(--orb-fg); }
