@@ -5,6 +5,22 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+### Changed
+
+- The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
+  menu below it with the running tasks, panels, release notes, settings, transcript, type, widgets, mute and speed, and
+  the button again, a click outside or `Escape` closes it. The button shows the orb's state, with badges for unread
+  replies and mute. Size, theme, skin and its options, the speech engines, the voice and streaming speech moved to the
+  settings panel, and link trouble shows as a notice over the orb. The count of background tasks is no longer shown
+  while the menu is closed. A theme's `.bar` now styles the menu
+  ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
+- No widget can cover the menu button, and `Arrange widgets` in the menu covers each widget so a drag anywhere on it
+  moves it, any edge resizes it and `×` hides it ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
+
+### Fixed
+
+- A widget under the bar could not be moved ([#397](https://github.com/NerdoBaggins/agent-orb/issues/397)).
+
 ### Added
 
 - `orb.popout(file, data)`: a panel or widget opens one of its own pages in a separate window, from a click or key
@@ -14,12 +30,12 @@ that has one adds it under Unreleased.
 - A widget's bottom edge resizes its height alone, and its left and right edges resize its width alone; the top edge
   still moves it and the bottom-right grip still resizes both. [#370](https://github.com/NerdoBaggins/agent-orb/issues/370)
 - A built-in `agents` widget: how many agents the attached session is running in the background, with each one's
-  description and how long it has run on hover. Tick it on in the bar's `widgets` menu.
+  description and how long it has run on hover. Tick it on under `widgets` in the menu.
   Widget names are unique: the built-in names are reserved, and of two widgets of one name the built-in, then this
   repo's, then your `widget_dirs`, then every repo's is kept. Each one left out is reported by `orb widgets list`
   and `orb doctor` with the folder to rename. [#390](https://github.com/NerdoBaggins/agent-orb/issues/390)
 - Streaming speech, off until you turn it on. An engine that says `"stream": true` in its `engine.json` can send a
-  sentence's audio in pieces, and with `tts.stream` set (the bar's `stream speech (start sooner)` box) the orb starts
+  sentence's audio in pieces, and with `tts.stream` set (the `stream speech (start sooner)` box in settings) the orb starts
   playing once a short lead of audio is buffered instead of waiting for the whole sentence, so speech starts sooner
   and a late piece does not leave a gap.
   The box is greyed, with the reason, when the selected engine does not stream. A render that fails midway ends its
