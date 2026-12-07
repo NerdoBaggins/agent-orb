@@ -25,56 +25,65 @@ body {
   font: 14px/1.4 var(--orb-font);
   overflow: hidden;
 }
-/* The bar is a pill in the top-right corner over the orb: the state dot, the wake word and anything that needs
-   attention show faintly; hovering it (or tabbing into it) opens the rest. */
+/* One small button in the top-right corner shows the orb's state; a click opens the menu under it. Hover does nothing.
+   The widgets' keep-clear corner (widgets.js) is the button's size and place plus a margin. */
+#menu-button {
+  position: fixed; top: 10px; right: var(--corner-right, 12px); width: 30px; height: 30px; padding: 0; z-index: 40;
+  display: grid; place-items: center; border: 1px solid var(--orb-edge); border-radius: 50%; cursor: pointer;
+  background: color-mix(in srgb, var(--orb-surface) 70%, transparent); opacity: 0.75;
+}
+#menu-button[aria-expanded="true"], #menu-button:focus-visible { opacity: 1; border-color: var(--orb-accent); }
+#menu-button.unlinked { border-color: var(--orb-warn); border-style: dashed; opacity: 1; }
+#menu-button.wake { box-shadow: 0 0 0 2px var(--orb-stage), 0 0 0 3px color-mix(in srgb, var(--orb-accent) 70%, transparent); }
+.badge {
+  position: absolute; right: -6px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
+  display: grid; place-items: center; font: 10px/1 var(--orb-font); color: var(--orb-stage);
+}
+.badge[hidden] { display: none; }
+#badge-unread { top: -6px; background: var(--orb-accent); }
+#badge-muted { bottom: -6px; background: var(--orb-warn); }
+#badge-muted svg { width: 9px; height: 9px; }
+/* .bar is the menu: the name themes already style. */
+#menu {
+  position: fixed; top: 46px; right: var(--corner-right, 12px); z-index: 40; overflow-y: auto;
+  width: min(300px, var(--corner-room, calc(100vw - 24px))); max-height: calc(100vh - 56px);
+}
+#menu[hidden] { display: none; }
 .bar {
-  position: fixed; top: 10px; right: 12px; min-height: 28px; max-width: calc(100vw - 24px);
-  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; padding: 4px 12px;
-  background: color-mix(in srgb, var(--orb-stage) 25%, transparent); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 16px;
-  font-size: 12px; letter-spacing: 0.04em; color: var(--orb-dim); z-index: 10; opacity: 0.7;
-  transition: background 0.2s, opacity 0.2s;
+  padding: 4px 0 6px; font-size: 12px; letter-spacing: 0.04em; color: var(--orb-dim);
+  background-color: #000; background-image: linear-gradient(var(--orb-surface), var(--orb-surface));
+  border: 1px solid var(--orb-line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
 }
-.bar::before { content: ""; position: absolute; inset: -8px -8px -16px; z-index: -1; }
-.bar.open, .bar:focus-within {
-  background: color-mix(in srgb, var(--orb-stage) 88%, transparent); border-color: var(--orb-line); opacity: 1;
-  flex-direction: column; flex-wrap: wrap; align-items: flex-end; align-content: flex-end; max-height: calc(100vh - 20px);
-  gap: 8px; padding: 8px 12px; border-radius: 12px;
+body.menu-open iframe { pointer-events: none; }
+.menu-head { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.menu-head > :not(button) { padding: 2px 12px; }
+.menu-head > [hidden], #bar-unread[hidden] { display: none; }
+.bar section { border-top: 1px solid var(--orb-line); margin-top: 4px; padding-top: 4px; }
+.bar section[hidden] { display: none; }
+.bar h4 { margin: 2px 12px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--orb-accent); }
+.bar .menu-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 3px 12px;
+  background: none; border: 0; font: inherit; letter-spacing: inherit; color: var(--orb-fg); text-align: left; cursor: pointer;
 }
-.bar > .bar-title, .bar > .bar-repo, .bar > .bar-link.ok, .bar > .bar-engines, .bar > .bar-btn, .bar > .bar-speed,
-.bar > .bar-size, .bar > .bar-options, .bar > .bar-panels-wrap { display: none; }
-.bar.open > .bar-title, .bar.open > .bar-repo, .bar.open > .bar-link.ok, .bar.open > .bar-engines,
-.bar.open > .bar-btn, .bar.open > .bar-speed, .bar.open > .bar-size, .bar.open > .bar-options:not([hidden]),
-.bar.open > .bar-panels-wrap, .bar:focus-within > .bar-panels-wrap,
-.bar:focus-within > .bar-title, .bar:focus-within > .bar-repo, .bar:focus-within > .bar-link.ok,
-.bar:focus-within > .bar-engines, .bar:focus-within > .bar-btn, .bar:focus-within > .bar-speed, .bar:focus-within > .bar-size,
-.bar:focus-within > .bar-options:not([hidden]), .bar > #voice-toggle.on { display: flex; }
+.bar .menu-row[hidden] { display: none; }
+.bar button.menu-row:hover { background: color-mix(in srgb, var(--orb-accent) 12%, transparent); }
+.bar .menu-row.on { color: var(--orb-accent); }
+.bar .menu-row.on > span:first-child::before { content: "✓ "; }
+.bar #voice-toggle.on > span:first-child::before { content: none; }
+.bar #bar-unread { color: var(--orb-accent); }
+.bar kbd { font: 11px var(--orb-mono); color: var(--orb-dim); }
 .bar-title { color: var(--orb-accent); font-weight: 600; letter-spacing: 0.2em; }
 .bar-repo { color: var(--orb-fg); }
-.bar-btn {
-  background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-dim);
-  font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; opacity: 0; transition: opacity 0.2s;
-}
-.bar.open .bar-btn, .bar:focus-within .bar-btn, .bar-btn:focus-visible, .bar-btn.on { opacity: 1; }
-.bar-btn.on { border-color: var(--orb-accent); color: var(--orb-accent); }
-.bar-speed, .bar-size {
-  display: flex; align-items: center; gap: 6px; color: var(--orb-dim); font-size: 12px;
-  opacity: 0; transition: opacity 0.2s;
-}
-.bar.open .bar-speed, .bar:focus-within .bar-speed, .bar.open .bar-size, .bar:focus-within .bar-size { opacity: 1; }
-.bar-speed input, .bar-size input { width: 90px; accent-color: var(--orb-accent); }
-#speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
-.bar-options { display: flex; gap: 10px; opacity: 0; transition: opacity 0.2s; }
-.bar.open .bar-options, .bar:focus-within .bar-options { opacity: 1; }
-.bar.open .bar-options.unavailable, .bar:focus-within .bar-options.unavailable { opacity: 0.45; }
-.bar-options label { display: flex; align-items: center; gap: 4px; }
-.bar-options select {
-  background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg);
-  font: inherit; font-size: 12px; padding: 1px 4px;
-}
-.bar-options select option { background: var(--orb-surface); color: var(--orb-fg); }
 .bar-wake { color: var(--orb-dim); }
 .bar-link.ok { color: var(--orb-ok); }
 .bar-link.bad { color: var(--orb-warn); }
+.bar-speed input { flex: 1 1 auto; min-width: 0; accent-color: var(--orb-accent); }
+#speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+#link-trouble {
+  position: fixed; top: 48px; left: var(--orb-centre, 50%); transform: translateX(-50%); z-index: 20; pointer-events: none;
+  width: max-content; max-width: var(--corner-room, 70vw); text-align: center; font-size: 13px; color: var(--orb-warn);
+}
+#link-trouble:empty { display: none; }
 #stage { position: absolute; inset: 0; display: flex; }
 #orb-pane {
   container-type: inline-size;
@@ -87,8 +96,8 @@ body {
 #stage.has-panels.mode-orb #orb-pane { flex: 1 1 100%; }
 #stage.has-panels.mode-orb #panels, #stage.has-panels.mode-orb #divider { display: none; }
 #stage.has-panels.mode-panel #orb-pane { display: none; }
-/* The pill's dot carries the orb's state, which matters most when the orb is out of sight. */
-#bar-state { order: -1; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--orb-dim); }
+/* The button's dot carries the orb's state, which matters most when the orb is out of sight. */
+#bar-state { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--orb-dim); }
 body[data-state="listening"] #bar-state { background: var(--orb-ok); box-shadow: 0 0 8px var(--orb-ok); }
 body[data-state="transcribing"] #bar-state, body[data-state="thinking"] #bar-state { background: var(--orb-accent); box-shadow: 0 0 8px var(--orb-accent); }
 body[data-state="speaking"] #bar-state { background: var(--orb-warn); box-shadow: 0 0 8px var(--orb-warn); }
@@ -136,8 +145,8 @@ body[data-state="listening"] #mic { border-color: var(--orb-ok); color: var(--or
 #panels { flex: 1 1 66%; display: flex; flex-direction: column; background: var(--orb-bg); min-width: 0; }
 /* An id rule with its own display beats the UA's [hidden]; without this the empty pane showed beside the orb. */
 #panels[hidden], #divider[hidden] { display: none; }
-body.bar-on-orb #tabs { padding-right: 8px; } /* the pill sits on the orb's side then */
-#tabs { display: flex; gap: 2px; padding: 6px 230px 0 8px; /* the right end stays clear of the bar */ border-bottom: 1px solid var(--orb-line); overflow-x: auto; }
+body.corner-on-orb #tabs { padding-right: 8px; } /* the menu button sits on the orb's side then */
+#tabs { display: flex; gap: 2px; padding: 6px 52px 0 8px; /* the right end stays clear of the menu button */ border-bottom: 1px solid var(--orb-line); overflow-x: auto; }
 .tab {
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; font: inherit; font-size: 12px;
   color: var(--orb-dim); background: transparent; border: 1px solid transparent; border-bottom: none;
@@ -155,49 +164,23 @@ body.bar-on-orb #tabs { padding-right: 8px; } /* the pill sits on the orb's side
 .tr-a { color: var(--orb-fg); margin-top: 4px; white-space: pre-wrap; }
 .tr-row.interrupted .tr-a, .tr-row.failed .tr-a { color: var(--orb-warn); font-style: italic; }
 
-/* Background tasks: a pill in the bar while the agent runs any, a list under it on click. */
-.bar-tasks-wrap { position: relative; }
-#bar-tasks {
-  background: none; border: 1px solid var(--orb-warn); border-radius: 10px; color: var(--orb-warn);
-  font: inherit; font-size: 12px; padding: 1px 9px; cursor: pointer;
-}
-#bar-tasks::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--orb-warn); margin-right: 6px; animation: task-pulse 1.4s ease-in-out infinite; }
 @keyframes task-pulse { 50% { opacity: 0.25; } }
-#tasks-list {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 300px; max-width: 460px;
-  background: var(--orb-surface); border: 1px solid var(--orb-line); border-radius: 6px; padding: 6px 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-}
-#tasks-list[hidden] { display: none; }
-.task-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; padding: 5px 12px; font-size: 12px; }
+.task-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; padding: 2px 12px; text-transform: none; letter-spacing: normal; }
 .task-desc { color: var(--orb-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-kind { color: var(--orb-dim); }
 .task-age { color: var(--orb-warn); font-variant-numeric: tabular-nums; }
 
-.bar-widgets-wrap { position: relative; }
-#bar-widgets.on { color: var(--orb-fg); }
-#widgets-list {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 220px; max-width: 360px;
-  background: var(--orb-surface); border: 1px solid var(--orb-line); border-radius: 6px; padding: 6px 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-}
-#widgets-list[hidden] { display: none; }
 .widget-row {
-  display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; padding: 5px 12px;
+  display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; padding: 3px 12px;
   font: inherit; font-size: 12px; color: var(--orb-fg); background: none; border: 0; width: 100%; text-align: left; cursor: pointer;
 }
 .widget-row:hover { background: color-mix(in srgb, var(--orb-accent) 12%, transparent); }
 .widget-row.missing { color: var(--orb-dim); }
 .widget-tick { color: var(--orb-accent); }
 .widget-scope { color: var(--orb-dim); }
-.bar-panels-wrap { position: static; }
-#bar-panels.on { color: var(--orb-fg); }
-.bar:has(#panels-list:not([hidden])) { opacity: 1; background: none; border-color: transparent; box-shadow: none; }
-.bar:has(#panels-list:not([hidden])) > :not(.bar-panels-wrap) { visibility: hidden; }
-.bar:has(#panels-list:not([hidden])) > .bar-panels-wrap { display: flex; }
 #panels-list {
-  position: absolute; top: 0; right: 0; z-index: 30; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto;
+  position: fixed; top: 46px; z-index: 40; width: min(600px, calc(100vw - 24px)); max-height: calc(100vh - 56px); overflow-y: auto;
+  right: min(var(--corner-right, 12px), calc(100vw - 12px - min(600px, 100vw - 24px)));
   background-color: #000; background-image: linear-gradient(var(--orb-surface), var(--orb-surface));
   border: 1px solid var(--orb-line); border-radius: 8px; padding: 6px 0 10px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8); font-size: 13px; text-transform: none; letter-spacing: 0.02em;
@@ -222,6 +205,14 @@ body.bar-on-orb #tabs { padding-right: 8px; } /* the pill sits on the orb's side
 .panel-menu-row .panel-folder { margin-right: 12px; }
 #builtin-settings { padding: 22px 28px 40px; font-size: 14px; line-height: 1.45; color: var(--orb-fg); }
 #builtin-settings > * { max-width: 780px; }
+#prefs label { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+#prefs label[hidden], #prefs [hidden] { display: none; }
+#prefs label.unavailable { opacity: 0.45; }
+#prefs select { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
+#prefs select option { background: var(--orb-surface); color: var(--orb-fg); }
+#prefs input { accent-color: var(--orb-accent); }
+.bar-options { display: block; }
+.bar-engines { margin: 6px 0 0; font-size: 12px; color: var(--orb-dim); }
 .settings-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .settings-title { margin: 0; color: var(--orb-accent); font-size: 18px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }
 .settings-toggle-all { font: inherit; font-size: 12px; color: var(--orb-dim); background: none; border: 0; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -344,3 +335,33 @@ button.dir-path:hover, button.dir-path:focus-visible { text-decoration: underlin
 .tr-a.md pre { margin: 0 0 0.5em; padding: 6px 8px; overflow: auto; background: color-mix(in srgb, var(--orb-line) 40%, transparent); border-radius: 4px; }
 .tr-a.md pre code { background: none; padding: 0; }
 .tr-a.md a { color: var(--orb-accent); }
+
+/* Arranging: every widget is covered, so a drag anywhere on it moves it and its page takes no pointer. */
+#arrange-done {
+  position: absolute; top: 10px; z-index: 3; padding: 4px 14px; font: inherit; font-size: 12px; cursor: pointer;
+  background: var(--orb-surface); color: var(--orb-accent); border: 1px solid var(--orb-accent); border-radius: 6px;
+}
+#arrange-done[hidden] { display: none; }
+body.arranging #widgets { z-index: 2; }  /* over the mic and caption, so a widget under them can still be taken */
+body.arranging #notice { top: 46px; }
+.widget-cover { display: none; position: absolute; inset: 0; border: 2px dashed var(--orb-accent); border-radius: 6px; }
+body.arranging .widget-cover { display: block; }
+.widget.stale .widget-cover { border-color: var(--orb-warn); }
+.widget.failed .widget-cover { border-color: var(--orb-err); }
+.widget-cover-move {
+  position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; cursor: move; user-select: none;
+  font-size: 11px; color: var(--orb-fg); background: color-mix(in srgb, var(--orb-stage) 88%, transparent);
+}
+.widget-cover-edge, .widget-cover-corner { position: absolute; }
+.widget-cover-edge:hover { background: color-mix(in srgb, var(--orb-accent) 60%, transparent); }
+.widget-cover-top, .widget-cover-bottom { left: 0; right: 0; height: 6px; cursor: ns-resize; }
+.widget-cover-left, .widget-cover-right { top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.widget-cover-top { top: 0; }
+.widget-cover-bottom { bottom: 0; }
+.widget-cover-left { left: 0; }
+.widget-cover-right { right: 0; }
+.widget-cover-corner { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: var(--orb-accent); }
+.widget-cover-hide {
+  position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
+  font: 13px/1 var(--orb-font); color: var(--orb-err); background: var(--orb-surface); border: 1px solid var(--orb-err);
+}

@@ -143,7 +143,7 @@ class MenuEntry:
 
 BUILTIN_TITLES = {"transcript": "Transcript", "releases": "Release notes", "settings": "Settings"}
 BUILTIN_DESCRIPTIONS = {"transcript": "Every request and reply of this session.", "releases": "What changed in each orb release.",
-                        "settings": "The folders the orb searches for panels, skins, themes and widgets."}
+                        "settings": "Size, theme, skin and speech engines, and the folders the orb searches."}
 
 
 def menu(repo_root: Path, home: Path) -> tuple[list[MenuEntry], list[str]]:

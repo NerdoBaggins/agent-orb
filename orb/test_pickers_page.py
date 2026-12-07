@@ -4,6 +4,7 @@ import shutil
 
 import pytest
 
+from orb.test_menu_page import open_settings
 from orb.test_panel_bridge import run_page
 from orb.test_server import make, skinned
 from orb.test_server_themes import hud
@@ -49,6 +50,7 @@ def test_the_pickers_stay_shown_when_only_one_other_skin_and_theme_remain_beside
     seen = {}
 
     async def removed(page):
+        await open_settings(page)
         await server.broadcast({"type": "pickers", "skins": ["pulse"], "themes": ["default"]})
         await page.wait_for_timeout(500)
         seen["skin"] = await shown(page, "skin-select")

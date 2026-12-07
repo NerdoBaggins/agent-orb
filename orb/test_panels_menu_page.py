@@ -3,6 +3,8 @@ import json
 
 import pytest
 
+from orb.test_menu_page import open_menu as open_corner
+from orb.test_menu_page import open_settings as open_settings_panel
 from orb.test_panel_bridge import run_page
 from orb.test_server import make
 
@@ -17,14 +19,13 @@ def saved(root, name, title):
 
 
 async def open_menu(page):
-    await page.hover(".bar")
+    await open_corner(page)
     await page.click("#bar-panels")
     await page.wait_for_selector("#panels-list .panel-pick")
 
 
 async def open_settings(page):
-    await page.hover(".bar")
-    await page.click("#settings-toggle")
+    await open_settings_panel(page)
     await page.wait_for_selector("#builtin-settings .settings-sec")
 
 
@@ -79,7 +80,7 @@ def test_the_settings_button_opens_and_closes_the_settings_panel_and_the_menu_ha
         seen["open"] = await page.evaluate("() => window.orbPage.orb.panels.has('settings')")
         seen["title"] = await page.text_content("#builtin-settings .settings-title")
         seen["lit"] = await page.evaluate("() => document.getElementById('settings-toggle').classList.contains('on')")
-        await page.hover(".bar")
+        await open_corner(page)
         await page.click("#settings-toggle")
         await page.wait_for_function("() => !window.orbPage.orb.panels.has('settings')")
         await open_menu(page)
@@ -107,7 +108,7 @@ def test_the_menus_panel_folders_link_opens_the_settings_panel(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_the_close_button_and_escape_close_the_list_and_the_rest_of_the_bar_is_hidden_while_it_is_open(tmp_path):
+def test_the_close_button_and_escape_close_the_list_and_the_menu_is_gone_while_it_is_open(tmp_path):
     server = make(tmp_path)
     seen = {}
 
@@ -116,7 +117,7 @@ def test_the_close_button_and_escape_close_the_list_and_the_rest_of_the_bar_is_h
 
     async def act(page):
         await open_menu(page)
-        seen["voice_hidden_while_open"] = await page.evaluate("() => getComputedStyle(document.getElementById('voice-toggle')).visibility")
+        seen["menu_while_open"] = await page.is_visible("#menu")
         await page.click("#panels-list .panel-menu-close")
         seen["after_close"] = await hidden(page)
         await open_menu(page)
@@ -125,11 +126,11 @@ def test_the_close_button_and_escape_close_the_list_and_the_rest_of_the_bar_is_h
         seen["after_escape"] = await hidden(page)
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"voice_hidden_while_open": "hidden", "after_close": True, "reopened": True, "after_escape": True}
+    assert seen == {"menu_while_open": False, "after_close": True, "reopened": True, "after_escape": True}
 
 
 @pytest.mark.timeout(60)
-def test_the_list_stays_open_when_the_bar_loses_the_pointer_and_the_focus_as_a_system_dialog_takes_it(tmp_path):
+def test_the_list_stays_open_when_the_pointer_leaves_and_the_focus_goes_as_a_system_dialog_takes_it(tmp_path):
     server = make(tmp_path)
     seen = {}
 
@@ -138,11 +139,10 @@ def test_the_list_stays_open_when_the_bar_loses_the_pointer_and_the_focus_as_a_s
         await page.mouse.move(300, 700)
         await page.evaluate("() => document.activeElement && document.activeElement.blur()")
         await page.wait_for_timeout(2500)
-        seen["bar_open"] = await page.evaluate("() => document.querySelector('.bar').classList.contains('open')")
         seen["list_visible"] = await page.is_visible("#panels-list")
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen == {"bar_open": False, "list_visible": True}
+    assert seen == {"list_visible": True}
 
 
 @pytest.mark.timeout(60)

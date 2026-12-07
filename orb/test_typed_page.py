@@ -4,7 +4,7 @@ import base64
 import pytest
 from aiohttp import ClientSession
 
-from orb.test_bar_page import open_bar
+from orb.test_menu_page import open_menu
 from orb.test_panel_bridge import run_page
 from orb.test_server import TOKEN, make, wait_for
 
@@ -178,7 +178,7 @@ def test_a_shortcut_letter_typed_in_the_box_is_only_a_letter(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_the_bar_button_opens_and_closes_the_box(tmp_path):
+def test_the_type_row_opens_and_closes_the_box(tmp_path):
     seen = {}
 
     async def act(page):
@@ -192,11 +192,11 @@ def test_the_bar_button_opens_and_closes_the_box(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_enter_on_a_focused_bar_button_presses_it_without_opening_the_box(tmp_path):
+def test_enter_on_a_focused_menu_row_presses_it_without_opening_the_box(tmp_path):
     seen = {}
 
     async def act(page):
-        await open_bar(page)
+        await open_menu(page)
         before = await page.locator("#voice-toggle").get_attribute("class")
         await page.evaluate("document.getElementById('voice-toggle').focus()")
         seen["focused"] = await page.evaluate("document.activeElement.id")

@@ -36,17 +36,55 @@
 
   const baseTitle = document.title;
 
+  // ---- the corner button and its menu ----
+
+  const menuUi = {
+    button: $("menu-button"),
+    box: $("menu"),
+    isOpen() {
+      return !this.box.hidden;
+    },
+    show(open) {
+      this.box.hidden = !open;
+      this.button.setAttribute("aria-expanded", String(open));
+      document.body.classList.toggle("menu-open", open);
+    },
+    close() {
+      if (this.box.contains(document.activeElement)) document.activeElement.blur();
+      this.show(false);
+    },
+    // Closes the menu or the panels list; says whether either was open.
+    dismiss() {
+      const open = this.isOpen() || !$("panels-list").hidden;
+      this.close();
+      $("panels-list").hidden = true;
+      return open;
+    },
+    describe() {
+      const unread = orb.session.unread;
+      $("badge-unread").hidden = !unread;
+      $("badge-unread").textContent = unread || "";
+      $("badge-muted").hidden = orb.speak;
+      this.button.classList.toggle("wake", !!orb.wake);
+      this.button.classList.toggle("unlinked", !orb.attached);
+      const words = ["Menu", orb.state, orb.wake && $("bar-wake").textContent, unread && `${unread} new`,
+        !orb.speak && "muted", !orb.attached && $("attach").textContent].filter(Boolean).join(" · ");
+      this.button.title = words;
+      this.button.setAttribute("aria-label", words);
+    },
+  };
+  menuUi.button.addEventListener("click", () => { if (!menuUi.dismiss()) menuUi.show(true); });
+  menuUi.box.addEventListener("click", (ev) => { if (ev.target.closest("[data-closes]")) menuUi.close(); });
+  addEventListener("pointerdown", (ev) => { if (!ev.target.closest("#menu-button, #menu, #panels-list")) menuUi.dismiss(); }, true);
+
   // ---- background tasks ----
 
   const backgroundUi = {
     tasks: [],
-    timer: null,
     set(tasks) {
       this.tasks = tasks || [];
-      const pill = $("bar-tasks");
-      pill.hidden = this.tasks.length === 0;
-      pill.textContent = `${this.tasks.length} running`;
-      if (!this.tasks.length) $("tasks-list").hidden = true;
+      $("menu-running").hidden = this.tasks.length === 0;
+      $("running-title").textContent = `running · ${this.tasks.length}`;
       this.render();
     },
     age(startedAt) {
@@ -68,24 +106,8 @@
         return row;
       }));
     },
-    toggle() {
-      const list = $("tasks-list");
-      list.hidden = !list.hidden;
-      clearInterval(this.timer);
-      if (!list.hidden) this.timer = setInterval(() => this.render(), 1000);
-    },
   };
-  const BAR_LINGER_MS = 1000;
-  const bar = document.querySelector(".bar");
-  let barClosing = null;
-  bar.addEventListener("pointerenter", () => { clearTimeout(barClosing); bar.classList.add("open"); });
-  bar.addEventListener("pointerleave", () => { barClosing = setTimeout(() => bar.classList.remove("open"), BAR_LINGER_MS); });
-  $("bar-tasks").addEventListener("click", (ev) => { ev.stopPropagation(); backgroundUi.toggle(); });
-  addEventListener("click", (ev) => {
-    if (!ev.target.closest(".bar-tasks-wrap")) $("tasks-list").hidden = true;
-    if (!ev.target.closest(".bar-widgets-wrap")) $("widgets-list").hidden = true;
-    if (!ev.target.closest(".bar-panels-wrap")) $("panels-list").hidden = true;
-  });
+  setInterval(() => { if (menuUi.isOpen()) backgroundUi.render(); }, 1000);
 
   function showSpeed(value) {
     $("speed").value = value;
@@ -102,12 +124,7 @@
 
   let sizeDragging = false;
   $("size").addEventListener("pointerdown", () => { sizeDragging = true; });
-  addEventListener("pointerup", (ev) => {
-    sizeDragging = false;
-    const r = bar.getBoundingClientRect();
-    const over = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
-    if (!over && bar.contains(document.activeElement)) document.activeElement.blur();
-  });
+  addEventListener("pointerup", () => { sizeDragging = false; });
   function showSize(value) {
     orb.size = value;
     $("size").value = value;
@@ -128,6 +145,7 @@
     el.className = "bar-link " + (attached ? "ok" : "bad");
     orb.attachText = attached ? text.replace(/^Attached: /, "") : "";
     orb.attachMessage = text;
+    $("link-trouble").textContent = attached ? "" : text;
     refreshTitle();
     updateMic();
   }
@@ -137,7 +155,8 @@
     document.title = unread + (orb.attachText ? `${orb.attachText} · Orb` : baseTitle);
     const chip = $("bar-unread");
     chip.hidden = !orb.session.unread;
-    chip.textContent = `${orb.session.unread} new`;
+    chip.textContent = `${orb.session.unread} new · mark seen`;
+    menuUi.describe();
   }
 
   // What the session is doing whoever started it: a turn typed in the terminal looks like one the orb sent.
@@ -223,6 +242,7 @@
     transcriptUi.saying = state === "speaking" ? said || null : null;
     transcriptUi.syncSpeakers();
     explainer.settle();
+    menuUi.describe();
   }
 
   // ---- socket ----
@@ -248,6 +268,8 @@
         orb.pttKey = m.ptt_key || "Space";
         orb.muteKey = m.mute_key || "KeyM";
         orb.panelsKey = m.panels_key || "KeyP";
+        $("key-mute").textContent = keyName(orb.muteKey);
+        $("key-panels").textContent = keyName(orb.panelsKey);
         showVoice(m.speak !== false);
         captureUi.apply(m.capture);
         wakeUi.apply(m.wake);
@@ -850,16 +872,54 @@
       grip.className = "widget-grip";
       grip.title = "drag to resize";
       frame.append(edges[0], iframe, ...edges.slice(1), grip);
+      frame.appendChild(this.cover(w.name));
       $("widgets").appendChild(frame);
       orb.widgets.set(w.name, { name: w.name, url: w.url, files: w.files, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
                                 place: placed ? { x: w.x, y: w.y, ...size, ...paneOf(w) } : null, refPane: null, frame, iframe, edges, feed_error: null, page_error: null });
       this.drag(w.name, edges[0], (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
-      edges.slice(1).forEach((edge, i) => this.drag(w.name, edge, (start, dx, dy, pane) => resizedFromEdge(WIDGET_SIDES[i + 1], start, dx, dy, pane)));
-      this.drag(w.name, grip, (start, dx, dy) => ({ ...start, width: start.width + dx, height: start.height + dy }));
+      edges.slice(1).forEach((edge, i) => this.drag(w.name, edge, this.resizing(WIDGET_SIDES[i + 1])));
+      this.drag(w.name, grip, this.growing);
       this.stale(w.name, w.feed_error);
       this.failed(w.name, w.page_error);
       this.apply(w.name);
       this.renderList();
+    },
+    resizing(side) {
+      return (start, dx, dy, pane) => stopAtCorner(start, resizedFromEdge(side, start, dx, dy, pane), pane);
+    },
+    growing(start, dx, dy, pane) {
+      return stopAtCorner(start, { ...start, width: start.width + dx, height: start.height + dy }, pane);
+    },
+    // What the arrange mode lays over a widget: all of it moves it, its edges and corner resize it, × hides it.
+    cover(name) {
+      const part = (tag, cls, text) => {
+        const node = document.createElement(tag);
+        node.className = cls;
+        node.textContent = text || "";
+        return node;
+      };
+      const cover = part("div", "widget-cover");
+      const move = part("div", "widget-cover-move", name);
+      this.drag(name, move, (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
+      cover.appendChild(move);
+      for (const side of WIDGET_SIDES) {
+        const edge = part("div", `widget-cover-edge widget-cover-${side}`);
+        this.drag(name, edge, this.resizing(side));
+        cover.appendChild(edge);
+      }
+      const corner = part("div", "widget-cover-corner");
+      this.drag(name, corner, this.growing);
+      const hide = uiButton("widget-cover-hide", "×", `Hide ${name}`, () => send({ type: "widget", name, on: false }));
+      cover.append(corner, hide);
+      return cover;
+    },
+    arranging: false,
+    arrange(on) {
+      if (on && panelsUi.mode === "panel") panelsUi.setMode("split");
+      this.arranging = on && orb.widgets.size > 0;
+      document.body.classList.toggle("arranging", this.arranging);
+      $("arrange-done").hidden = !this.arranging;
+      $("arrange-widgets").classList.toggle("on", this.arranging);
     },
     mark(name) {
       const p = orb.widgets.get(name);
@@ -867,6 +927,7 @@
       p.frame.classList.toggle("stale", !p.page_error && !!p.feed_error);
       const reason = p.page_error || (p.feed_error && `not refreshed: ${p.feed_error}`);
       p.edges.forEach((edge, i) => { edge.title = reason ? `${name}: ${reason}` : `${name}: ${edgeAction(WIDGET_SIDES[i])}`; });
+      p.frame.querySelector(".widget-cover-move").title = reason ? `${name}: ${reason}` : `${name}: drag to move`;
     },
     failed(name, error) {
       const p = orb.widgets.get(name);
@@ -946,13 +1007,13 @@
       popouts.close("widget", name);
       p.frame.remove();
       orb.widgets.delete(name);
+      if (this.arranging && !orb.widgets.size) this.arrange(false);
       this.renderList();
     },
     renderList() {
       const any = this.installed.length > 0 || this.missing.length > 0;
-      $("bar-widgets").hidden = !any;
-      $("bar-widgets").classList.toggle("on", orb.widgets.size > 0);
-      if (!any) $("widgets-list").hidden = true;
+      $("menu-widgets").hidden = !any;
+      $("arrange-widgets").hidden = orb.widgets.size === 0;
       const rows = this.installed.map((w) => this.row(w.name, `[${w.scope}]`, w.description, orb.widgets.has(w.name), false));
       rows.push(...this.missing.map((m) => this.row(m.name, "not shown", `${m.reason}; click to turn it off`, false, true)));
       $("widgets-list").replaceChildren(...rows);
@@ -975,7 +1036,8 @@
       return row;
     },
   };
-  $("bar-widgets").addEventListener("click", (ev) => { ev.stopPropagation(); $("widgets-list").hidden = !$("widgets-list").hidden; });
+  $("arrange-widgets").addEventListener("click", () => widgetsUi.arrange(!widgetsUi.arranging));
+  $("arrange-done").addEventListener("click", () => widgetsUi.arrange(false));
 
   async function orbCall(path, body) {
     const r = await fetch(path, {
@@ -1015,10 +1077,9 @@
       }
       this.render();
     },
-    async toggle() {
-      const list = $("panels-list");
-      list.hidden = !list.hidden;
-      if (list.hidden) return;
+    async open() {
+      menuUi.close();
+      $("panels-list").hidden = false;
       this.render();
       await this.refresh();
     },
@@ -1075,6 +1136,9 @@
     },
   };
 
+  // The controls set once live here until the settings panel is open, so what fills them never has to ask whether it is.
+  const prefs = $("prefs");
+
   const SETTINGS_OPEN_KEY = "orb-settings-open";
   const settingsUi = {
     states: null,
@@ -1103,7 +1167,7 @@
       const box = $("builtin-settings");
       if (!box) return;
       if (this.error && !this.states) {
-        box.replaceChildren(uiText("settings-error", this.error));
+        box.replaceChildren(prefs, uiText("settings-error", this.error));
         this.box = null;
         return;
       }
@@ -1132,7 +1196,7 @@
       const group = this.element("section", "settings-group");
       group.append(this.element("h2", "settings-group-title", "Folders"), this.defaultsBlock());
       for (const def of FOLDER_SECTIONS) group.append(this.buildSection(def));
-      box.replaceChildren(top, group);
+      box.replaceChildren(top, prefs, group);
       for (const def of FOLDER_SECTIONS) this.setOpen(def.kind, this.open.has(def.kind), false);
     },
     defaultsBlock() {
@@ -1333,8 +1397,8 @@
       }
     },
   };
-  $("bar-panels").addEventListener("click", (ev) => { ev.stopPropagation(); panelsMenu.toggle(); });
-  addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("panels-list").hidden) $("panels-list").hidden = true; });
+  $("bar-panels").addEventListener("click", () => panelsMenu.open());
+  $("panels-view").addEventListener("click", () => panelsUi.hideOrRestore());
 
   const VIEW_KEY = "orb-view";
   function storedView() {
@@ -1415,6 +1479,7 @@
       p.tab.remove();
       p.box.remove();
       orb.panels.delete(name);
+      if (name === "settings") $("prefs-home").appendChild(prefs);
       if (orb.activePanel === name) this.activate([...orb.panels.keys()].pop() || null);
       this.layout();
     },
@@ -1432,12 +1497,15 @@
       $("transcript-toggle").classList.toggle("on", orb.panels.has("transcript"));
       $("releases-toggle").classList.toggle("on", orb.panels.has("releases"));
       $("settings-toggle").classList.toggle("on", orb.panels.has("settings"));
+      $("panels-view").hidden = !any;
+      $("panels-view").classList.toggle("on", this.mode !== "orb");
       $("panels").hidden = !any;
       const stage = $("stage");
       stage.classList.toggle("has-panels", any);
       for (const m of ["split", "orb", "panel"]) stage.classList.toggle(`mode-${m}`, any && this.mode === m);
       document.body.classList.toggle("orb-hidden", any && this.mode === "panel");
       $("divider").hidden = !any;
+      if (any && this.mode === "panel" && widgetsUi.arranging) widgetsUi.arrange(false);
     },
     toggle(mode) {
       this.setMode(this.mode === mode ? "split" : mode);
@@ -1454,15 +1522,23 @@
   // On the pane, not the canvas: a WebGL skin gets a fresh canvas element, and a listener on the old one goes with it.
   $("orb-pane").addEventListener("dblclick", (ev) => { if (ev.target.tagName === "CANVAS" && orb.panels.size) panelsUi.toggle("orb"); });
   $("tabs").addEventListener("dblclick", (ev) => { if (ev.target.closest(".tab")) panelsUi.toggle("panel"); });
-  // Escape: back to the split view, else stop. Returns whether it did something.
+  // Closes what is open over the orb: the menu or panels list first, then the arrange mode.
+  function dismissOverlay() {
+    if (menuUi.dismiss()) return true;
+    if (!widgetsUi.arranging) return false;
+    widgetsUi.arrange(false);
+    return true;
+  }
+  // Escape: close what is open, else back to the split view, else stop. Returns whether it did something.
   function escapeKey() {
+    if (dismissOverlay()) return true;
     if (panelsUi.mode !== "split") { panelsUi.setMode("split"); return true; }
     if (orb.state !== "idle" && orb.state !== "listening") { stopNow(); return true; }
     return false;
   }
   addEventListener("keydown", (ev) => {
-    if (ev.code !== "Escape" || ev.repeat || inTextField(ev.target)) return;
-    if (escapeKey()) ev.preventDefault();
+    if (ev.code !== "Escape" || ev.repeat) return;
+    if (inTextField(ev.target) ? dismissOverlay() : escapeKey()) ev.preventDefault();
   });
   const divider = $("divider");
   const SNAP = 0.12;
@@ -1479,7 +1555,7 @@
       share = Math.min(1, Math.max(0, (e.clientX - stage.left) / stage.width));
       $("stage").style.setProperty("--orb-basis", `${(share * 100).toFixed(1)}%`);
       if (panelsUi.mode !== "split") panelsUi.setMode("split");
-      placeBar();
+      placeCorner();
       widgetsUi.layout();
     };
     const up = () => {
@@ -1628,8 +1704,9 @@
       orb.wake = info && !info.reason ? info : null;
       if (info && info.reason) notice(`wake word off: ${info.reason}`, "error");
       $("bar-wake").hidden = !orb.wake;
+      if (orb.wake) $("bar-wake").textContent = `listening for “${orb.wake.phrase}”${orb.wake.voice_auth ? " · your voice only" : ""}`;
+      menuUi.describe();
       if (orb.wake) {
-        $("bar-wake").textContent = `listening for “${orb.wake.phrase}”${orb.wake.voice_auth ? " · your voice only" : ""}`;
         if (await ptt.ensure() && ptt.ctx && ptt.ctx.state === "suspended") ptt.ctx.resume();
       }
       updateMic();
@@ -1644,12 +1721,16 @@
     },
   };
 
+  function keyName(code) {
+    return code.replace(/^Key/, "");
+  }
   function showVoice(on) {
     orb.speak = on;
     const button = $("voice-toggle");
     button.classList.toggle("on", !on);
-    button.textContent = on ? "voice" : "muted";
-    button.title = `${on ? "Mute" : "Unmute"} the orb's speech (${(orb.muteKey || "KeyM").replace(/^Key/, "")})`;
+    $("voice-label").textContent = on ? "Mute" : "Unmute";
+    button.title = `${on ? "Mute" : "Unmute"} the orb's speech (${keyName(orb.muteKey)})`;
+    menuUi.describe();
   }
   $("voice-toggle").addEventListener("click", () => send({ type: "voice", on: !orb.speak }));
   addEventListener("keydown", (ev) => {
@@ -1951,20 +2032,21 @@
     if (orb.render) canvasDpr = pixelRatio(pane.width, pane.height, devicePixelRatio, orb.render.max_dpr);
     canvas.width = Math.max(1, Math.floor(pane.width * canvasDpr));
     canvas.height = Math.max(1, Math.floor(pane.height * canvasDpr));
-    placeBar();
+    placeCorner();
     widgetsUi.layout();
   }
-  // With the panels beside the orb, the pill sits in the orb's corner rather than over the panels, where it read as
-  // part of a panel; opened, it wraps within the orb's side. Full orb or full panels, it goes back to the window's.
-  function placeBar() {
-    const bar = document.querySelector(".bar");
+  // With the panels beside the orb, the button and what opens from it sit in the orb's corner rather than over the
+  // panels, where they read as part of a panel. Full orb or full panels, they go back to the window's.
+  function placeCorner() {
     const stage = $("stage");
     const onOrb = stage.classList.contains("has-panels") && stage.classList.contains("mode-split");
-    document.body.classList.toggle("bar-on-orb", onOrb);
-    if (!onOrb) { bar.style.right = ""; bar.style.maxWidth = ""; return; }
+    document.body.classList.toggle("corner-on-orb", onOrb);
+    const style = document.body.style;
+    if (!onOrb) { for (const name of ["--corner-right", "--corner-room", "--orb-centre"]) style.removeProperty(name); return; }
     const pane = $("orb-pane").getBoundingClientRect();
-    bar.style.right = `${Math.max(12, innerWidth - pane.right + 12)}px`;
-    bar.style.maxWidth = `${Math.max(120, pane.width - 24)}px`;
+    style.setProperty("--corner-right", `${Math.max(12, innerWidth - pane.right + 12)}px`);
+    style.setProperty("--corner-room", `${Math.max(120, pane.width - 24)}px`);
+    style.setProperty("--orb-centre", `${pane.left + pane.width / 2}px`);
   }
   addEventListener("resize", resize);
   let paneResized = false;

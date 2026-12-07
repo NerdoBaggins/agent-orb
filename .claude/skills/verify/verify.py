@@ -365,10 +365,12 @@ SLOW_MIC = """(() => {
 })()""" % (SLOW_MIC_S * 1000)
 
 
-@flow("The bar says the orb is attached to the session")
+@flow("The menu says the orb is attached to the session")
 async def attached(orb, session, page):
     await until(lambda: health_is(orb, "attached", True), "the server to report the session attached")
-    await until(lambda: text_starts(page, "#attach", "Attached"), "the bar to say Attached")
+    await page.click("#menu-button", timeout=5000)
+    await until(lambda: text_starts(page, "#attach", "Attached"), "the menu to say Attached")
+    await page.keyboard.press("Escape")
 
 
 async def text_starts(page, selector, prefix):
