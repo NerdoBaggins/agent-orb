@@ -672,8 +672,7 @@
       if (m.orb === "popout") {
         const source = ev.source;
         const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
-        if (active) setTimeout(() => answer(popouts.show(frame, m)), 0);
-        else answer("orb.popout works only during a click or key press");
+        answer(active ? popouts.show(frame, m) : "orb.popout works only during a click or key press");
         return;
       }
       if (m.orb === "action") {
@@ -747,7 +746,7 @@
     },
     show({ kind, name, url }, m) {
       const page = (kind === "panel" ? orb.panels : orb.widgets).get(name);
-      if (orb.closing || !page) return `the ${kind} ${name} has closed`;
+      if (orb.closing) return "the orb has stopped";
       const address = popoutUrl(url, page.files, m.file);
       if (!address) return "orb.popout shows one of the page's own .html files";
       const key = `${kind}/${name}`;

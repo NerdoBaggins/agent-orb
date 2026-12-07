@@ -37,6 +37,7 @@ if (typeof window !== "undefined") {
     let data = null, dataAt = null;
     const load = Math.random().toString(36).slice(2);
     let seq = 0;
+    let nextPopout = null;
 
     listen((m) => {
       if (m.orb === "state") {
@@ -101,12 +102,27 @@ if (typeof window !== "undefined") {
       },
       popout(file, data, options) {
         if (!isActive()) return Promise.reject(new Error("orb.popout works only during a click or key press"));
-        const id = `${load}:${++seq}`;
-        return new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
-          post({ orb: "popout", id, file, data: data === undefined ? null : data,
-                 width: options && options.width, height: options && options.height });
+        const asked = { orb: "popout", file, data: data === undefined ? null : data,
+                        width: options && options.width, height: options && options.height };
+        if (nextPopout) {
+          Object.assign(nextPopout.message, asked);
+          return nextPopout.answered;
+        }
+        const message = { ...asked, id: `${load}:${++seq}` };
+        const answered = new Promise((resolve, reject) => {
+          pending.set(message.id, { resolve, reject });
+          setTimeout(() => {
+            nextPopout = null;
+            try {
+              post(message);
+            } catch (error) {
+              pending.delete(message.id);
+              reject(error);
+            }
+          }, 0);
         });
+        nextPopout = { message, answered };
+        return answered;
       },
       command(name, argument) {
         if (!isActive()) return Promise.reject(new Error("orb.command works only during a click or key press"));
