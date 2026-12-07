@@ -63,4 +63,19 @@ function fromPixels(rect, pane) {
   return { x: fraction(rect.left / pane.width), y: fraction(rect.top / pane.height), width: Math.round(rect.width), height: Math.round(rect.height) };
 }
 
-if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels };
+const WIDGET_SIDES = ["top", "left", "right", "bottom"];
+
+function edgeAction(side) {
+  return side === "top" ? "drag to move" : "drag to resize";
+}
+
+function resizedFromEdge(side, start, dx, dy, pane) {
+  if (side === "left") {
+    const width = Math.min(Math.max(start.width - dx, MIN_WIDTH), start.left + start.width);
+    return { ...start, left: start.left + start.width - width, width };
+  }
+  if (side === "right") return { ...start, width: Math.min(Math.max(start.width + dx, MIN_WIDTH), pane.width - start.left) };
+  return { ...start, height: Math.min(Math.max(start.height + dy, MIN_HEIGHT), pane.height - start.top) };
+}
+
+if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, WIDGET_SIDES };

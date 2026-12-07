@@ -7,6 +7,8 @@ that has one adds it under Unreleased.
 
 ### Added
 
+- A widget's bottom edge resizes its height alone, and its left and right edges resize its width alone; the top edge
+  still moves it and the bottom-right grip still resizes both. [#370](https://github.com/NerdoBaggins/agent-orb/issues/370)
 - A built-in `agents` widget: how many agents the attached session is running in the background, with each one's
   description and how long it has run on hover. Tick it on in the bar's `widgets` menu.
   Widget names are unique: the built-in names are reserved, and of two widgets of one name the built-in, then this

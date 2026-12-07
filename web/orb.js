@@ -765,10 +765,10 @@
       }
       const frame = document.createElement("div");
       frame.className = "widget";
-      const edges = ["top", "left", "right", "bottom"].map((side) => {
+      const edges = WIDGET_SIDES.map((side) => {
         const edge = document.createElement("div");
         edge.className = side === "top" ? "widget-edge" : `widget-side widget-${side}`;
-        edge.title = `${w.name}: drag to move`;
+        edge.title = `${w.name}: ${edgeAction(side)}`;
         return edge;
       });
       const iframe = sandboxedFrame(w.url);
@@ -780,7 +780,8 @@
       $("widgets").appendChild(frame);
       orb.widgets.set(w.name, { name: w.name, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
                                 place: placed ? { x: w.x, y: w.y, ...size, ...paneOf(w) } : null, refPane: null, frame, iframe, edges, feed_error: null, page_error: null });
-      for (const edge of edges) this.drag(w.name, edge, (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
+      this.drag(w.name, edges[0], (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
+      edges.slice(1).forEach((edge, i) => this.drag(w.name, edge, (start, dx, dy, pane) => resizedFromEdge(WIDGET_SIDES[i + 1], start, dx, dy, pane)));
       this.drag(w.name, grip, (start, dx, dy) => ({ ...start, width: start.width + dx, height: start.height + dy }));
       this.stale(w.name, w.feed_error);
       this.failed(w.name, w.page_error);
@@ -792,7 +793,7 @@
       p.frame.classList.toggle("failed", !!p.page_error);
       p.frame.classList.toggle("stale", !p.page_error && !!p.feed_error);
       const reason = p.page_error || (p.feed_error && `not refreshed: ${p.feed_error}`);
-      for (const edge of p.edges) edge.title = reason ? `${name}: ${reason}` : `${name}: drag to move`;
+      p.edges.forEach((edge, i) => { edge.title = reason ? `${name}: ${reason}` : `${name}: ${edgeAction(WIDGET_SIDES[i])}`; });
     },
     failed(name, error) {
       const p = orb.widgets.get(name);
@@ -813,7 +814,7 @@
         const start = toPixels(from, pane);
         const origin = { x: ev.clientX, y: ev.clientY };
         const onMove = (e) => {
-          p.place = { ...clampPlace(fromPixels(rectAfter(start, e.clientX - origin.x, e.clientY - origin.y), pane), pane),
+          p.place = { ...clampPlace(fromPixels(rectAfter(start, e.clientX - origin.x, e.clientY - origin.y, pane), pane), pane),
                       pane_width: pane.width, pane_height: pane.height };
           this.apply(name);
         };
