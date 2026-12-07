@@ -470,7 +470,8 @@ for this repo. It hides with the orb when a panel takes the whole window. No wid
 moved or resized toward that corner stops short of it.
 
 **Arrange widgets**, in the menu while a widget is shown, covers each one: drag anywhere on it to move it, any edge or
-its bottom-right corner to resize it, and `×` to hide it. `Done` or `Escape` ends it.
+its bottom-right corner to resize it, and `×` to hide it. The menu button reads `Done` meanwhile; clicking it, or
+`Escape`, ends it.
 
 A widget's page gets what a panel's gets: the theme, `orb.send`, `orb.speak`, `orb.action`, `orb.command`, `orb.popout`,
 `orb.state` and `orb.data`. Its data comes from your own feed under the same name a panel's would

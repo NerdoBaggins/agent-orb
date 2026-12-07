@@ -34,6 +34,12 @@ body {
 }
 #menu-button[aria-expanded="true"], #menu-button:focus-visible { opacity: 1; border-color: var(--orb-accent); }
 #menu-button.unlinked { border-color: var(--orb-warn); border-style: dashed; opacity: 1; }
+/* While arranging the button is Done: the corner it sits in is the one place no widget can cover. */
+#menu-done:empty, body.arranging #bar-state { display: none; }
+body.arranging #menu-button {
+  width: 38px; border-radius: 15px; opacity: 1; border-color: var(--orb-accent); color: var(--orb-accent);
+  font: 11px/1 var(--orb-font);
+}
 #menu-button.wake { box-shadow: 0 0 0 2px var(--orb-stage), 0 0 0 3px color-mix(in srgb, var(--orb-accent) 70%, transparent); }
 .badge {
   position: absolute; right: -6px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
@@ -79,7 +85,7 @@ body.menu-open iframe { pointer-events: none; }
 .bar-link.bad { color: var(--orb-warn); }
 .bar-speed input { flex: 1 1 auto; min-width: 0; accent-color: var(--orb-accent); }
 #speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
-/* One column under the menu button and the arrange mode's Done, so the two lines stack however long either runs. */
+/* One column under the menu button, so the two lines stack however long either runs. */
 #status-lines {
   position: fixed; top: 48px; left: var(--orb-centre, 50%); transform: translateX(-50%); z-index: 20; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
@@ -339,11 +345,6 @@ button.dir-path:hover, button.dir-path:focus-visible { text-decoration: underlin
 .tr-a.md a { color: var(--orb-accent); }
 
 /* Arranging: every widget is covered, so a drag anywhere on it moves it and its page takes no pointer. */
-#arrange-done {
-  position: absolute; top: 10px; z-index: 1; padding: 4px 14px; font: inherit; font-size: 12px; cursor: pointer;
-  background: var(--orb-surface); color: var(--orb-accent); border: 1px solid var(--orb-accent); border-radius: 6px;
-}
-#arrange-done[hidden] { display: none; }
 body.arranging #widgets { z-index: 2; }  /* over the mic and caption, so a widget under them can still be taken */
 .widget-cover { display: none; position: absolute; inset: 0; border: 2px dashed var(--orb-accent); border-radius: 6px; }
 body.arranging .widget-cover { display: block; }

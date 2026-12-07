@@ -67,11 +67,15 @@
       this.button.classList.toggle("unlinked", !orb.attached);
       const words = ["Menu", orb.state, orb.wake && $("bar-wake").textContent, unread && `${unread} new`,
         !orb.speak && "muted", !orb.attached && $("attach").textContent].filter(Boolean).join(" · ");
-      this.button.title = words;
-      this.button.setAttribute("aria-label", words);
+      const name = document.body.classList.contains("arranging") ? "Done arranging (Escape)" : words;
+      this.button.title = name;
+      this.button.setAttribute("aria-label", name);
     },
   };
-  menuUi.button.addEventListener("click", () => { if (!menuUi.dismiss()) menuUi.show(true); });
+  menuUi.button.addEventListener("click", () => {
+    if (widgetsUi.arranging) widgetsUi.arrange(false);
+    else if (!menuUi.dismiss()) menuUi.show(true);
+  });
   menuUi.box.addEventListener("click", (ev) => { if (ev.target.closest("[data-closes]")) menuUi.close(); });
   addEventListener("pointerdown", (ev) => { if (!ev.target.closest("#menu-button, #menu, #panels-list")) menuUi.dismiss(); }, true);
 
@@ -916,8 +920,8 @@
       if (on && panelsUi.mode === "panel") panelsUi.setMode("split");
       this.arranging = on && orb.widgets.size > 0;
       document.body.classList.toggle("arranging", this.arranging);
-      $("arrange-done").hidden = !this.arranging;
-      $("arrange-widgets").classList.toggle("on", this.arranging);
+      $("menu-done").textContent = this.arranging ? "Done" : "";
+      menuUi.describe();
     },
     mark(name) {
       const p = orb.widgets.get(name);
@@ -1034,8 +1038,7 @@
       return row;
     },
   };
-  $("arrange-widgets").addEventListener("click", () => widgetsUi.arrange(!widgetsUi.arranging));
-  $("arrange-done").addEventListener("click", () => widgetsUi.arrange(false));
+  $("arrange-widgets").addEventListener("click", () => widgetsUi.arrange(true));
 
   async function orbCall(path, body) {
     const r = await fetch(path, {
