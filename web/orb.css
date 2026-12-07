@@ -79,8 +79,10 @@ body.menu-open iframe { pointer-events: none; }
 .bar-link.bad { color: var(--orb-warn); }
 .bar-speed input { flex: 1 1 auto; min-width: 0; accent-color: var(--orb-accent); }
 #speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
-#link-trouble {
+/* One column under the menu button and the arrange mode's Done, so the two lines stack however long either runs. */
+#status-lines {
   position: fixed; top: 48px; left: var(--orb-centre, 50%); transform: translateX(-50%); z-index: 20; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
   width: max-content; max-width: var(--corner-room, 70vw); text-align: center; font-size: 13px; color: var(--orb-warn);
 }
 #link-trouble:empty { display: none; }
@@ -139,7 +141,7 @@ body.typing iframe { pointer-events: none; }
 #stop svg { width: 12px; height: 12px; }
 #stop[hidden] { display: none; }
 body[data-state="listening"] #mic { border-color: var(--orb-ok); color: var(--orb-ok); box-shadow: 0 0 14px color-mix(in srgb, var(--orb-ok) 45%, transparent); }
-#notice { position: absolute; top: 14px; max-width: 70%; text-align: center; color: var(--orb-warn); font-size: 13px; min-height: 1.4em; }
+body.orb-hidden #notice { display: none; }
 #notice.error { color: var(--orb-err); }
 .tab.stale .tab-title::after { content: " ⚠"; color: var(--orb-warn); }
 #panels { flex: 1 1 66%; display: flex; flex-direction: column; background: var(--orb-bg); min-width: 0; }
@@ -343,7 +345,6 @@ button.dir-path:hover, button.dir-path:focus-visible { text-decoration: underlin
 }
 #arrange-done[hidden] { display: none; }
 body.arranging #widgets { z-index: 2; }  /* over the mic and caption, so a widget under them can still be taken */
-body.arranging #notice { top: 46px; }
 .widget-cover { display: none; position: absolute; inset: 0; border: 2px dashed var(--orb-accent); border-radius: 6px; }
 body.arranging .widget-cover { display: block; }
 .widget.stale .widget-cover { border-color: var(--orb-warn); }

@@ -633,3 +633,48 @@ def test_clicking_the_streaming_box_saves_the_state_the_box_was_left_in(tmp_path
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert server.config["tts"]["stream"] is not saved_choice
+
+
+LONG_NOTICE = "the microphone is not available, so nothing you say is being heard until it is plugged back in. " * 2
+
+
+async def say_notice(server, page):
+    await server.broadcast({"type": "notice", "level": "info", "text": LONG_NOTICE})
+    await page.wait_for_function("() => document.getElementById('notice').textContent")
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("arranging", [False, True], ids=["plain", "arranging"])
+@pytest.mark.parametrize("width", [700, 1400], ids=["narrow", "wide"])
+def test_a_notice_and_the_link_notice_never_overlap_each_other_or_the_top_controls(tmp_path, width, arranging):
+    server = with_widget(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await page.set_viewport_size({"width": width, "height": 900})
+        await show_widget(server, page)
+        if arranging:
+            await arrange(page)
+        await say_notice(server, page)
+        notice, trouble = await box(page, "#notice"), await box(page, "#link-trouble")
+        seen["each_other"] = overlap(notice, trouble)
+        top = ["#menu-button"] + (["#arrange-done"] if arranging else [])
+        seen["controls"] = [overlap(line, await box(page, c)) for line in (notice, trouble) for c in top]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"each_other": False, "controls": [False] * (4 if arranging else 2)}
+
+
+@pytest.mark.timeout(60)
+def test_a_notice_stays_off_a_panel_that_fills_the_window(tmp_path):
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await page.dblclick(".tab")
+        await page.wait_for_timeout(600)
+        await say_notice(server, page)
+        seen["notice"] = await page.is_visible("#notice")
+
+    asyncio.run(run_page(tmp_path, [("demo", PANEL)], act, server))
+    assert seen == {"notice": False}
