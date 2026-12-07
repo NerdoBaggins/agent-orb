@@ -781,7 +781,7 @@ class OrbServer:
     def panel_message(self, name: str) -> dict:
         panel = self.panels[name]
         return {"type": "panel", "name": name, "title": panel["title"], "url": self.panel_url(name),
-                "builtin": name in panels.BUILTIN, "data": panel["data"], "data_at": panel["data_at"],
+                "builtin": name in panels.BUILTIN, "files": sorted(panel["files"]), "data": panel["data"], "data_at": panel["data_at"],
                 "feed_error": panel["feed_error"]}
 
     async def widget_endpoint(self, request: web.Request) -> web.Response:
@@ -888,7 +888,7 @@ class OrbServer:
     def widget_message(self, name: str) -> dict:
         page = self.widgets[name]
         widget, saved = page["source"], self.widget_entries.get(name, {})
-        return {"type": "widget", "name": name, "url": self.widget_url(name), "description": widget.description,
+        return {"type": "widget", "name": name, "url": self.widget_url(name), "files": sorted(page["files"]), "description": widget.description,
                 "corner": widget.corner, "x": saved.get("x"), "y": saved.get("y"),
                 "width": saved.get("width", widget.width), "height": saved.get("height", widget.height),
                 "pane_width": saved.get("pane_width"), "pane_height": saved.get("pane_height"),
