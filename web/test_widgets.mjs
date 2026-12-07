@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction } = createRequire(import.meta.url)("./widgets.js");
+const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, MENU_CORNER, stopAtCorner } = createRequire(import.meta.url)("./widgets.js");
 
 const pane = { width: 400, height: 200 };
 
@@ -18,7 +18,7 @@ test("a widget is never smaller than the minimum nor larger than the pane", () =
   const tiny = clampPlace({ x: 0, y: 0, width: 1, height: 1 }, pane);
   assert.deepEqual([tiny.width, tiny.height], [MIN_WIDTH, MIN_HEIGHT]);
   const huge = clampPlace({ x: 0.5, y: 0.5, width: 9000, height: 9000 }, pane);
-  assert.deepEqual(huge, { x: 0, y: 0, width: 400, height: 200 });
+  assert.deepEqual(huge, { x: 0, y: MENU_CORNER.height / 200, width: 400, height: 200 - MENU_CORNER.height });
 });
 
 test("a pane with no size leaves the place alone, so a hidden pane does not pile every widget at the origin", () => {
@@ -30,7 +30,7 @@ test("each corner puts the widget inset from that corner", () => {
   const size = { width: 100, height: 50 };
   assert.deepEqual(cornerPlace("top-left", size, pane), { x: CORNER_INSET / 400, y: CORNER_INSET / 200, width: 100, height: 50 });
   assert.deepEqual(cornerPlace("bottom-right", size, pane), { x: (400 - 112) / 400, y: (200 - 62) / 200, width: 100, height: 50 });
-  assert.equal(cornerPlace("top-right", size, pane).y, CORNER_INSET / 200);
+  assert.equal(cornerPlace("top-right", size, pane).x, (400 - 112) / 400);
   assert.equal(cornerPlace("bottom-left", size, pane).x, CORNER_INSET / 400);
 });
 
@@ -162,4 +162,50 @@ test("an edge dragged past the pane stops at the pane edge without moving the wi
 test("only the top edge says it moves the widget; the others say they resize it", () => {
   assert.equal(edgeAction("top"), "drag to move");
   for (const side of ["left", "right", "bottom"]) assert.equal(edgeAction(side), "drag to resize");
+});
+
+// In the 400 x 200 pane the menu button's corner is everything right of x = 350 and above y = 46.
+const inPixels = (place) => toPixels(clampPlace(place, pane), pane);
+
+test("a widget dropped low over the menu button's corner moves down out of it", () => {
+  const out = inPixels({ x: 280 / 400, y: 30 / 200, width: 100, height: 50 });
+  assert.deepEqual([out.left, out.top, out.width, out.height], [280, MENU_CORNER.height, 100, 50]);
+});
+
+test("a widget barely reaching into the menu button's corner from the left moves back left", () => {
+  const out = inPixels({ x: 255 / 400, y: 0, width: 100, height: 50 });
+  assert.deepEqual([out.left, out.top], [400 - MENU_CORNER.width - 100, 0]);
+});
+
+test("a widget too tall to go below the menu button goes beside it", () => {
+  const out = inPixels({ x: 0.75, y: 0, width: 100, height: 180 });
+  assert.deepEqual([out.left, out.top, out.height], [250, 0, 180]);
+});
+
+test("a pane too small to hold a widget clear of the menu button leaves it inside the pane", () => {
+  const place = clampPlace({ x: 0, y: 0, width: 60, height: 30 }, { width: 60, height: 30 });
+  assert.deepEqual(place, { x: 0, y: 0, width: 60, height: 30 });
+});
+
+test("dragging the top edge changes the height and keeps the bottom edge where it was", () => {
+  assert.deepEqual(resizedFromEdge("top", start, 99, -20, stage), { left: 100, top: 30, width: 200, height: 100 });
+  assert.deepEqual(resizedFromEdge("top", start, 0, 500, stage), { left: 100, top: 130 - MIN_HEIGHT, width: 200, height: MIN_HEIGHT });
+  assert.deepEqual(resizedFromEdge("top", start, 0, -500, stage), { left: 100, top: 0, width: 200, height: 130 });
+});
+
+test("a widget below the menu button stops growing upward at its corner", () => {
+  const from = { left: 300, top: 60, width: 100, height: 50 };
+  const out = stopAtCorner(from, { left: 300, top: 10, width: 100, height: 100 }, pane);
+  assert.deepEqual(out, { left: 300, top: MENU_CORNER.height, width: 100, height: 64 });
+});
+
+test("a widget beside the menu button stops growing rightward at its corner", () => {
+  const from = { left: 200, top: 10, width: 100, height: 50 };
+  const out = stopAtCorner(from, { ...from, width: 180 }, pane);
+  assert.deepEqual(out, { left: 200, top: 10, width: 400 - MENU_CORNER.width - 200, height: 50 });
+});
+
+test("a resize that stays clear of the menu button is left as asked", () => {
+  const from = { left: 100, top: 10, width: 100, height: 50 };
+  assert.deepEqual(stopAtCorner(from, { ...from, width: 250 }, pane), { ...from, width: 250 });
 });
