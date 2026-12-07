@@ -25,7 +25,7 @@ skin.js     sets window.orbSkin = { init?(canvas, ctx, env), draw(ctx, frame) }
 - `states`: the states the skin draws, out of `idle`, `wake_word`, `listening`, `transcribing`, `thinking`,
   `working`, `waiting`, `speaking`. Left out, it is the first five. A state the skin does not list is drawn as its
   stand-in: `wake_word` as `listening`, `working` as `thinking`, `waiting` as `idle`.
-- `options`: choices the user makes from the orb's bar (hover it) or by the option's key while the window has focus.
+- `options`: choices the user makes in the orb's settings panel or by the option's key while the window has focus.
   A choice is kept in the user's config for that repo. Left out, there are none.
 
 `draw(ctx, frame)` is called once per animation frame. It must clear and draw the whole frame, and draw well at any
@@ -39,7 +39,7 @@ frame = {
   width:   px       // canvas size in CSS pixels
   height:  px
   dpr:     number   // canvas pixels per CSS pixel; a WebGL skin sizes its drawing buffer by this, not devicePixelRatio
-  scale:   0.5..2   // the size the user picked from the bar; 1 is the skin's own fit, larger may crop
+  scale:   0.5..2   // the size the user picked in settings; 1 is the skin's own fit, larger may crop
   options: { background: "nebula", ... }   // the current choice per option
 }
 ```
