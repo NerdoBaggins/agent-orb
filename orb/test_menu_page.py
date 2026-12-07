@@ -733,3 +733,20 @@ def test_a_themes_bar_btn_rules_style_the_menu_rows(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
     assert seen == {"rest": ["rgb(1, 2, 3)", "rgb(4, 5, 6)", "9px"], "hovered": "rgb(7, 8, 9)"}
+
+
+@pytest.mark.timeout(60)
+def test_the_unread_row_in_the_menu_is_written_in_a_colour_other_than_its_background(tmp_path):
+    server = attached(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("() => { document.hasFocus = () => false; }")
+        await server.broadcast({"type": "session", "busy": False, "doing": None, "feed": [], "order": [], "unread": 3, "since": None})
+        await page.wait_for_timeout(400)
+        await open_menu(page)
+        seen.update(await page.evaluate("""() => { const s = getComputedStyle(document.getElementById('bar-unread'));
+            return {text: s.color, background: s.backgroundColor}; }"""))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["text"] != seen["background"]
