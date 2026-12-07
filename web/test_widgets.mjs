@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels } = createRequire(import.meta.url)("./widgets.js");
+const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction } = createRequire(import.meta.url)("./widgets.js");
 
 const pane = { width: 400, height: 200 };
 
@@ -125,4 +125,41 @@ test("a widget nearer the right or bottom edge keeps its distance from that edge
 test("with no reference or a pane with no size, the place is left as it is", () => {
   assert.deepEqual(scaledPlace(upper, null, { width: 800, height: 400 }), upper);
   assert.deepEqual(scaledPlace(upper, reference, { width: 0, height: 0 }), upper);
+});
+
+const start = { left: 100, top: 50, width: 200, height: 80 };
+const stage = { width: 400, height: 200 };
+
+test("dragging the bottom edge changes only the height", () => {
+  assert.deepEqual(resizedFromEdge("bottom", start, 37, 20, stage), { left: 100, top: 50, width: 200, height: 100 });
+});
+
+test("dragging the right edge changes only the width", () => {
+  assert.deepEqual(resizedFromEdge("right", start, 30, 99, stage), { left: 100, top: 50, width: 230, height: 80 });
+});
+
+test("dragging the left edge changes the width and keeps the right edge where it was", () => {
+  const out = resizedFromEdge("left", start, -40, 99, stage);
+  assert.deepEqual(out, { left: 60, top: 50, width: 240, height: 80 });
+  assert.equal(out.left + out.width, start.left + start.width);
+});
+
+test("an edge dragged past the minimum stops at it, the opposite edge still in place", () => {
+  assert.equal(resizedFromEdge("bottom", start, 0, -500, stage).height, MIN_HEIGHT);
+  assert.equal(resizedFromEdge("right", start, -500, 0, stage).width, MIN_WIDTH);
+  const left = resizedFromEdge("left", start, 500, 0, stage);
+  assert.equal(left.width, MIN_WIDTH);
+  assert.equal(left.left + left.width, 300);
+});
+
+test("an edge dragged past the pane stops at the pane edge without moving the widget", () => {
+  assert.deepEqual(resizedFromEdge("right", start, 900, 0, stage).width, 300);
+  assert.equal(resizedFromEdge("bottom", start, 0, 900, stage).height, 150);
+  const left = resizedFromEdge("left", start, -900, 0, stage);
+  assert.deepEqual([left.left, left.width], [0, 300]);
+});
+
+test("only the top edge says it moves the widget; the others say they resize it", () => {
+  assert.equal(edgeAction("top"), "drag to move");
+  for (const side of ["left", "right", "bottom"]) assert.equal(edgeAction(side), "drag to resize");
 });
