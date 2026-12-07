@@ -1537,7 +1537,7 @@
     return false;
   }
   addEventListener("keydown", (ev) => {
-    if (ev.code !== "Escape" || ev.repeat) return;
+    if (ev.code !== "Escape" || ev.repeat || ev.defaultPrevented) return;
     if (inTextField(ev.target) ? dismissOverlay() : escapeKey()) ev.preventDefault();
   });
   const divider = $("divider");
@@ -1826,7 +1826,7 @@
   typedBox.toggle.addEventListener("click", () => (typedBox.field.hidden ? typedBox.show() : typedBox.hide()));
   typedBox.field.addEventListener("keydown", (ev) => {
     if (ev.key === "Tab") typedBox.release();
-    if (ev.key === "Escape" && !ev.isComposing) typedBox.hide();
+    if (ev.key === "Escape" && !ev.isComposing) { ev.preventDefault(); typedBox.hide(); }
     else if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) typedBox.submit(); }
   });
   addEventListener("keydown", (ev) => {

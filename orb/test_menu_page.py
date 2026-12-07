@@ -678,3 +678,20 @@ def test_a_notice_stays_off_a_panel_that_fills_the_window(tmp_path):
 
     asyncio.run(run_page(tmp_path, [("demo", PANEL)], act, server))
     assert seen == {"notice": False}
+
+
+@pytest.mark.timeout(60)
+def test_escape_in_the_typed_box_closes_the_box_and_leaves_arranging_on(tmp_path):
+    server = with_widget(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await arrange(page)
+        await open_menu(page)
+        await page.click("#type-toggle")
+        await page.keyboard.press("Escape")
+        seen["after"] = [await page.is_visible("#typed"), await page.is_visible("#arrange-done")]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"after": [False, True]}
