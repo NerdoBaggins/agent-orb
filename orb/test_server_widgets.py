@@ -47,6 +47,20 @@ def test_turning_a_widget_on_broadcasts_it_serves_it_with_the_panel_api_and_save
     run(go())
 
 
+def test_a_widgets_other_page_gets_the_panel_api_only_when_it_is_asked_for_as_a_pop_out(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        folder = installed_widget(server)
+        (folder / "detail.html").write_text("<html><head></head><body>d</body></html>", encoding="utf-8")
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            await turn(c, "context", True)
+            address = (await next_json(ws, of_type("widget")))["url"].replace("index.html", "detail.html")
+            assert "panel.js" in await (await c.get(address, params={"popout": "1"})).text()
+            assert "panel.js" not in await (await c.get(address)).text()
+    run(go())
+
+
 def test_a_widget_that_is_not_installed_is_refused_by_name(tmp_path):
     async def go():
         server = make(tmp_path)

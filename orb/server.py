@@ -921,7 +921,7 @@ class OrbServer:
         if not page or path not in page["files"]:
             raise web.HTTPNotFound(text="no such page file")
         data = page["files"][path]
-        if path == "index.html":
+        if path == "index.html" or "popout" in request.query:
             return web.Response(text=self.inject_panel_api(data.decode("utf-8", "replace")), content_type="text/html",
                                 headers={"Cache-Control": "no-store"})
         return web.Response(body=data, content_type=mimetypes.guess_type(path)[0] or "application/octet-stream")

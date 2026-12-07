@@ -108,6 +108,21 @@ function harness({ active = true } = {}) {
   h.api.command("context");
   assert.equal(h.posted[1].argument, "");
 }
+// a pop-out needs a click, posts the file, the data and the size, and resolves once the window is up
+{
+  const idle = harness({ active: false });
+  await assert.rejects(idle.api.popout("detail.html", { n: 1 }), /click or key press/);
+  assert.equal(idle.posted.length, 0);
+  const h = harness();
+  const p = h.api.popout("detail.html", { n: 1 }, { width: 500, height: 300 });
+  assert.deepEqual(h.posted, [{ orb: "popout", id: h.posted[0].id, file: "detail.html", data: { n: 1 }, width: 500, height: 300 }]);
+  h.deliver({ orb: "result", id: h.posted[0].id });
+  await p;
+  const p2 = h.api.popout("detail.html");
+  assert.deepEqual([h.posted[1].data, h.posted[1].width, h.posted[1].height], [null, undefined, undefined]);
+  h.deliver({ orb: "reject", id: h.posted[1].id, error: "the pop-out window was blocked" });
+  await assert.rejects(p2, /blocked/);
+}
 console.log("panel api ok");
 // Escape pressed inside the panel reaches the orb, unless the panel handled it or the user is typing
 {
