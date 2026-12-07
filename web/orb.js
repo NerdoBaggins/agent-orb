@@ -672,7 +672,7 @@
       if (m.orb === "popout") {
         const source = ev.source;
         const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
-        if (active) popouts.request(frame, m).then(answer);
+        if (active) setTimeout(() => answer(popouts.show(frame, m)), 0);
         else answer("orb.popout works only during a click or key press");
         return;
       }
@@ -737,7 +737,6 @@
 
   const popouts = {
     open: new Map(),
-    last: Promise.resolve(),
     live() {
       for (const [key, p] of this.open) if (p.view.closed) this.open.delete(key);
       return this.open;
@@ -746,16 +745,11 @@
       const p = [...this.live().values()].find((p) => p.iframe && p.iframe.contentWindow === source);
       return p ? { kind: p.kind, name: p.name, iframe: p.iframe, view: p.view, url: p.url, popout: p } : null;
     },
-    request(frame, m) {
-      this.last = this.last.then(() => this.show(frame, m));
-      return this.last;
-    },
-    async show({ kind, name, url }, m) {
-      const address = popoutUrl(url, m.file);
+    show({ kind, name, url }, m) {
+      const page = (kind === "panel" ? orb.panels : orb.widgets).get(name);
+      if (orb.closing || !page) return `the ${kind} ${name} has closed`;
+      const address = popoutUrl(url, page.files, m.file);
       if (!address) return "orb.popout shows one of the page's own .html files";
-      const found = await fetch(address, { method: "HEAD" }).then((response) => response.ok, () => false);
-      if (!found) return `orb.popout found no page file ${m.file}`;
-      if (!(kind === "panel" ? orb.panels : orb.widgets).has(name)) return `the ${kind} ${name} has closed`;
       const key = `${kind}/${name}`;
       let p = this.live().get(key);
       if (!p) {
@@ -835,7 +829,7 @@
       const size = { width: w.width, height: w.height };
       const placed = w.x != null && w.y != null;
       if (existing) {
-        Object.assign(existing, { data: w.data, data_at: w.data_at, description: w.description, corner: w.corner, size });
+        Object.assign(existing, { files: w.files, data: w.data, data_at: w.data_at, description: w.description, corner: w.corner, size });
         existing.place = placed ? { x: w.x, y: w.y, ...size, ...paneOf(w) } : null;
         existing.iframe.src = `${w.url}?v=${Date.now()}`;
         this.stale(w.name, w.feed_error);
@@ -858,7 +852,7 @@
       grip.title = "drag to resize";
       frame.append(edges[0], iframe, ...edges.slice(1), grip);
       $("widgets").appendChild(frame);
-      orb.widgets.set(w.name, { name: w.name, url: w.url, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
+      orb.widgets.set(w.name, { name: w.name, url: w.url, files: w.files, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
                                 place: placed ? { x: w.x, y: w.y, ...size, ...paneOf(w) } : null, refPane: null, frame, iframe, edges, feed_error: null, page_error: null });
       this.drag(w.name, edges[0], (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
       edges.slice(1).forEach((edge, i) => this.drag(w.name, edge, (start, dx, dy, pane) => resizedFromEdge(WIDGET_SIDES[i + 1], start, dx, dy, pane)));
@@ -1355,7 +1349,7 @@
       const existing = orb.panels.get(p.name);
       if (existing) {
         existing.tab.querySelector(".tab-title").textContent = p.title;
-        Object.assign(existing, { data: p.data, data_at: p.data_at });
+        Object.assign(existing, { files: p.files, data: p.data, data_at: p.data_at });
         this.stale(p.name, p.feed_error);
         if (existing.iframe) existing.iframe.src = `${p.url}?v=${Date.now()}`;
         if (!p.in_place) this.activate(p.name);
