@@ -9,7 +9,8 @@ that has one adds it under Unreleased.
 
 - `orb.popout(file, data)`: a panel or widget opens one of its own pages in a separate window, from a click or key
   press, with the same theme and `orb.*` functions and the data it passes as `orb.data`. One window per panel or widget;
-  `Escape` closes it. [#371](https://github.com/NerdoBaggins/agent-orb/issues/371)
+  `Escape` ends any speech, then closes it, unless you are typing or the page uses the key.
+  [#371](https://github.com/NerdoBaggins/agent-orb/issues/371)
 - A widget's bottom edge resizes its height alone, and its left and right edges resize its width alone; the top edge
   still moves it and the bottom-right grip still resizes both. [#370](https://github.com/NerdoBaggins/agent-orb/issues/370)
 - A built-in `agents` widget: how many agents the attached session is running in the background, with each one's
