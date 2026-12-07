@@ -1,6 +1,6 @@
 // Injected into every panel by the orb server. Gives the panel `orb.send`, `orb.speak`, `orb.stop`, `orb.action`, `orb.command`, `orb.state`,
-// `orb.popout`, `orb.data` (what the user's feed for this panel last wrote; in a pop-out window, what the page that
-// opened it passed) and `orb.on("state" | "data", fn)`; the only way out of the sandbox is postMessage to the orb page. `createOrbApi` is exported for tests.
+// `orb.data` (what the user's feed for this panel last wrote) and `orb.on("state" | "data", fn)`;
+// the only way out of the sandbox is postMessage to the orb page. `createOrbApi` is exported for tests.
 // The sandbox gives the panel no origin, so the browser's storage throws on first touch; a page written for a normal
 // tab would die there. Storage that throws is replaced with one that lives as long as the panel.
 if (typeof window !== "undefined") {
@@ -99,13 +99,12 @@ if (typeof window !== "undefined") {
       stop() {
         post({ orb: "stop" });
       },
-      // Opens one of this page's own HTML files in a window of its own, with `data` as that page's `orb.data`.
       popout(file, data, options) {
         if (!isActive()) return Promise.reject(new Error("orb.popout works only during a click or key press"));
         const id = `${load}:${++seq}`;
         return new Promise((resolve, reject) => {
           pending.set(id, { resolve, reject });
-          post({ orb: "popout", id, file: String(file), data: data === undefined ? null : data,
+          post({ orb: "popout", id, file, data: data === undefined ? null : data,
                  width: options && options.width, height: options && options.height });
         });
       },

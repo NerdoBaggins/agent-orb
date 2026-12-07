@@ -1,7 +1,7 @@
 // The orb page. One WebSocket to the orb server; the token comes from the launched URL and is appended to every
 // request. Push-to-talk streams 16 kHz float32 frames up; rendered sentences come down as binary frames
 // (uint32 sample rate + float32 PCM) and play through Web Audio. Panels are sandboxed iframes that reach the
-// session only through postMessage to this page. A pop-out window holds one more such frame, which this page runs.
+// session only through postMessage to this page.
 (() => {
   const token = document.body.dataset.token;
   const $ = (id) => document.getElementById(id);
@@ -670,8 +670,10 @@
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape(frame.popout) : escapeKey(); return; }
       const active = userActive(frame.view) && frame.view.document.activeElement === frame.iframe;
       if (m.orb === "popout") {
-        const refusal = active ? popouts.show(frame, m) : "orb.popout works only during a click or key press";
-        ev.source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
+        const source = ev.source;
+        const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
+        if (active) popouts.request(frame, m).then(answer);
+        else answer("orb.popout works only during a click or key press");
         return;
       }
       if (m.orb === "action") {
@@ -734,7 +736,8 @@
   }
 
   const popouts = {
-    open: new Map(), // "kind/name" -> { kind, name, url, view, document, iframe, data }
+    open: new Map(),
+    last: Promise.resolve(),
     live() {
       for (const [key, p] of this.open) if (p.view.closed) this.open.delete(key);
       return this.open;
@@ -743,29 +746,40 @@
       const p = [...this.live().values()].find((p) => p.iframe && p.iframe.contentWindow === source);
       return p ? { kind: p.kind, name: p.name, iframe: p.iframe, view: p.view, url: p.url, popout: p } : null;
     },
-    show({ kind, name, url }, m) {
+    request(frame, m) {
+      this.last = this.last.then(() => this.show(frame, m));
+      return this.last;
+    },
+    async show({ kind, name, url }, m) {
       const address = popoutUrl(url, m.file);
       if (!address) return "orb.popout shows one of the page's own .html files";
+      const found = await fetch(address, { method: "HEAD" }).then((response) => response.ok, () => false);
+      if (!found) return `orb.popout found no page file ${m.file}`;
+      if (!(kind === "panel" ? orb.panels : orb.widgets).has(name)) return `the ${kind} ${name} has closed`;
       const key = `${kind}/${name}`;
       let p = this.live().get(key);
       if (!p) {
         const view = window.open("", "_blank", popoutFeatures(m));
         if (!view) return "the pop-out window was blocked";
-        p = { kind, name, url, view, document: null, iframe: null, data: null };
+        p = { kind, name, url, view, address: null, document: null, iframe: null, data: null };
         this.open.set(key, p);
       }
+      Object.assign(p, { address: new URL(address, location.href).href, data: m.data });
+      this.mount(p);
+      p.view.focus();
+      return null;
+    },
+    mount(p) {
       this.wire(p);
-      const iframe = sandboxedFrame(new URL(address, location.href).href, p.document);
+      const iframe = sandboxedFrame(p.address, p.document);
       iframe.style.cssText = "display:block;border:0;width:100vw;height:100vh";
       iframe.addEventListener("load", () => {
         postData(p);
         iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
         iframe.focus();
       });
-      Object.assign(p, { url, iframe, data: m.data });
+      p.iframe = iframe;
       p.document.body.replaceChildren(iframe);
-      p.view.focus();
-      return null;
     },
     wire(p) {
       if (p.document === p.view.document) return;
@@ -774,6 +788,10 @@
       p.document.body.style.cssText = `margin:0;overflow:hidden;background:${getComputedStyle(document.documentElement).getPropertyValue("--orb-bg")}`;
       p.view.addEventListener("message", (ev) => panelsBridge.handle(ev));
       p.view.addEventListener("keydown", (ev) => { if (ev.code === "Escape" && !ev.repeat) this.escape(p); });
+      p.view.addEventListener("pagehide", () => {
+        p.iframe = null;
+        setTimeout(() => this.mount(p), 0);
+      });
     },
     escape(p) {
       if (orb.state === "speaking") stopNow();
