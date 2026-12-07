@@ -127,9 +127,16 @@ orb.speak(text)                  // reads text aloud in the orb's voice, no agen
 orb.stop()                       // stops the orb: speech, or the turn in flight
 orb.action(name, args)           // runs the user's action for this panel; resolves with its JSON answer
 orb.command(name, argument)      // from a click: runs a built-in agent command (below); resolves once it ran
+orb.popout(file, data, {width, height})  // from a click: opens this page's own file in a window of its own (below)
 orb.state                        // "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 orb.on("state", fn)              // follow it, e.g. to show what the orb is doing
 ```
+
+**A pop-out window** is for what does not fit: a widget's detail view, a long list. Write it as another HTML file
+beside `index.html` and call `orb.popout("detail.html", data)` from a click. The window's page gets everything a panel
+gets, receives `data` as `orb.data` (use `orb.on("data", draw)`; the feed does not reach it), and is rejected without
+a click. A panel or widget has one such window, reused by later calls; `Escape` closes it, and so does closing the
+panel or widget or reloading the orb. A speaker button there works as anywhere else.
 
 Never call `focus()` in a loop: a page that takes the focus from the orb's text box three times in a second is closed.
 
@@ -183,8 +190,8 @@ tab. When the user asks for one ("put a meter on the orb", "I want a clock in th
   this repo only, a folder in the user's
   `widget_dirs`, or `~/.config/orb/widgets/<name>/` for every repo. Run `orb widgets list` first: a widget with a
   matching description already exists, or the name is taken by one in a narrower scope.
-- The page gets exactly what a panel gets (the theme tokens, `orb.send`, `orb.speak`, `orb.action`, `orb.command`, `orb.state`,
-  `orb.data`, `orb.on`), so build it the same way. Keep it small and legible at its size; show the data's age.
+- The page gets exactly what a panel gets (the theme tokens, `orb.send`, `orb.speak`, `orb.action`, `orb.command`, `orb.popout`,
+  `orb.state`, `orb.data`, `orb.on`), so build it the same way. Keep it small and legible at its size; show the data's age.
 - **An installed widget is off until the user turns it on**: the bar's `widgets` menu, or
   `uv run --project "<ORB_ROOT>" python -m orb widget on <name>` when the user asks you to. `orb widget off <name>`
   hides it.
