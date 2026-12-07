@@ -695,3 +695,21 @@ def test_escape_in_the_typed_box_closes_the_box_and_leaves_arranging_on(tmp_path
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen == {"after": [False, True]}
+
+
+@pytest.mark.timeout(60)
+def test_the_resize_corner_of_the_smallest_covered_widget_resizes_it_rather_than_hiding_it(tmp_path):
+    server = with_widget(tmp_path, size={"width": 48, "height": 24})
+    server.remember_widget("clock", {"x": 400 / 1400, "y": 300 / 900, "width": 48, "height": 24})
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await arrange(page)
+        corner = await box(page, ".widget-cover-corner")
+        await drag(page, corner["x"] + corner["w"] / 2, corner["y"] + corner["h"] / 2, 30, 20)
+        widget = await box(page, ".widget")
+        seen["size"] = (round(widget["w"]), round(widget["h"]))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"size": (78, 44)}

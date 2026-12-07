@@ -362,7 +362,8 @@ body.arranging .widget-cover { display: block; }
 .widget-cover-left { left: 0; }
 .widget-cover-right { right: 0; }
 .widget-cover-corner { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: var(--orb-accent); }
+/* In from the right by more than the resize corner's width, so the two never meet however short the widget. */
 .widget-cover-hide {
-  position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
+  position: absolute; top: 4px; right: 14px; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
   font: 13px/1 var(--orb-font); color: var(--orb-err); background: var(--orb-surface); border: 1px solid var(--orb-err);
 }
