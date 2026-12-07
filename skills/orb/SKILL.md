@@ -188,14 +188,14 @@ tab. When the user asks for one ("put a meter on the orb", "I want a clock in th
 ```
 
 - `size` and `corner` (`top-left`, `top-right`, `bottom-left`, `bottom-right`) are only the start; the user drags
-  it by its top edge and resizes it by its bottom, left and right edges (one dimension) or its bottom-right grip (both), and the orb remembers the place for this repo. A widget grows and shrinks with the orb pane, in proportion to the pane it was placed in.
+  it by its top edge and resizes it by its bottom, left and right edges (one dimension) or its bottom-right grip (both), or uses the menu's `Arrange widgets`, which moves it by a drag anywhere on it; no widget can cover the menu button in the top-right corner, and the orb remembers the place for this repo. A widget grows and shrinks with the orb pane, in proportion to the pane it was placed in.
 - Save it where you would save a panel, by who should see it: `~/.config/orb/repos/<repo id>/widgets/<name>/` for
   this repo only, a folder in the user's
   `widget_dirs`, or `~/.config/orb/widgets/<name>/` for every repo. Run `orb widgets list` first: a widget with a
   matching description already exists, or the name is taken by one in a narrower scope.
 - The page gets exactly what a panel gets (the theme tokens, `orb.send`, `orb.speak`, `orb.action`, `orb.command`, `orb.popout`,
   `orb.state`, `orb.data`, `orb.on`), so build it the same way. Keep it small and legible at its size; show the data's age.
-- **An installed widget is off until the user turns it on**: the bar's `widgets` menu, or
+- **An installed widget is off until the user turns it on**: `widgets` in the orb's menu (the button in its top-right corner), or
   `uv run --project "<ORB_ROOT>" python -m orb widget on <name>` when the user asks you to. `orb widget off <name>`
   hides it.
 - **Its data is the user's feed, in the same place a panel's goes**, `~/.config/orb/feeds/<name>/` (or the

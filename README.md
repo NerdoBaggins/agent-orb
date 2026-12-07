@@ -25,7 +25,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 
 - **Push to talk**: hold the button, or Space with the window focused, and speak; the reply is read aloud.
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
-- **Voice and speed**: pick the speech engine and its voice from the bar, set the speed with a slider; saved per repo.
+- **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
 - **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn.
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
@@ -127,30 +127,40 @@ the orb's own.
 There is one orb per agent per repo. Opening it again while it is running reopens its window if you closed it;
 otherwise it prints the open orb's address.
 
-### The bar
+### The menu
 
-A faint pill in the top-right corner (of the orb's side when panels share the window) shows a dot in the orb's state
-colour, the wake word when one is on, a count of replies you missed, and what the agent is running in the
-background. Hover it to open the rest:
+One small button sits in the top-right corner (of the orb's side when panels share the window). Its dot is the orb's
+state colour; badges show how many replies you missed and that speech is muted, a ring that the wake word is
+listening, and a dashed border that the orb is not attached, which a notice over the orb also explains. Hovering does
+nothing. Click it to open the menu; click it again, click anywhere else or press `Escape` to close it.
 
-| Control | What it does |
+| In the menu | What it does |
 |---|---|
-| Session name | the session the orb is attached to (Claude Code's `/rename` name, Copilot's session name), following a rename within a few seconds |
-| Transcript | shows or hides the transcript (`T`) |
+| Header | the repo, the session the orb is attached to (Claude Code's `/rename` name, Copilot's session name, following a rename within a few seconds), the wake word, and the missed replies (click to mark them seen) |
+| Running | what the agent is running in the background and for how long; only while something runs |
+| Panels… | every panel you can open ([Panels](#panels)) |
+| Panels on screen | hides the open panels, or brings them back (`P`); only while a panel is open |
 | Release notes | shows or hides what changed in each release, with a speaker button on every change and release that explains it aloud and stops it when pressed again (`R`) |
+| Settings | shows or hides the settings panel |
+| Transcript | shows or hides the transcript (`T`) |
 | Type | shows or hides the box to type a request in (`Enter` opens it) |
-| Voice | mutes or unmutes speech (`M`) |
+| Widgets | ticks your installed widgets on or off; `Arrange widgets` moves and resizes them ([Widgets](#widgets)) |
+| Mute | mutes or unmutes speech (`M`) |
 | Speed | the voice speed, from 0.7 to 1.6 |
-| Size | the orb's size, marked at normal; each skin keeps its own |
-| Hearing | every installed transcription engine; switching loads it at once |
-| Speech | every installed voice engine; switching loads it at once |
-| Voice menu | the current engine's voices, when it offers them; each engine keeps its own choice |
-| Stream speech | plays a sentence while the engine is still rendering it, so speech starts sooner (see [Streaming speech](#streaming-speech)); greyed, with the reason, when the engine does not stream |
-| Skin | every installed skin (`B` cycles them) |
-| Theme | every installed theme |
-| Widgets | ticks your installed widgets on or off |
 
-Everything you change here is saved for this repo only.
+What you set once is under `Look and speech` in the settings panel:
+
+| Setting | What it does |
+|---|---|
+| Hearing | every installed transcription engine; switching loads it at once |
+| Size | the orb's size, marked at normal; each skin keeps its own |
+| Skin | every installed skin (`B` cycles them), and the skin's own options |
+| Speech | every installed voice engine; switching loads it at once |
+| Stream speech | plays a sentence while the engine is still rendering it, so speech starts sooner (see [Streaming speech](#streaming-speech)); greyed, with the reason, when the engine does not stream |
+| Theme | every installed theme |
+| Voice | the current engine's voices, when it offers them; each engine keeps its own choice |
+
+Everything you change in either place is saved for this repo only.
 
 ### Keyboard shortcuts
 
@@ -165,7 +175,7 @@ They work while the orb window has focus and you are not typing in a text field.
 | `Enter` | open the box to type a request in, unless a control, panel or widget has focus | — |
 | `B` | next skin | `skin_key` |
 | `P` | hide the open panels, and bring them back as they were | `panels_key` |
-| `Escape` | close the box you are typing in; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn | — |
+| `Escape` | close the box you are typing in, the menu or the arrange mode; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn | — |
 
 A skin can add keys of its own for its options.
 
@@ -175,7 +185,7 @@ With no panels, the orb has the whole window. With panels open, the orb takes ab
 
 - Drag the divider to resize; dropped near an edge, it gives that side the whole window.
 - Double-click the orb and it takes the whole window. Double-click a panel's tab and that panel does, with the orb out
-  of sight and a dot in the bar carrying its state. Either again, or `Escape`, restores the split.
+  of sight and the menu button's dot carrying its state. Either again, or `Escape`, restores the split.
 
 ## Everyday use
 
@@ -185,12 +195,12 @@ finishes. The transcript lists everything: what was typed (in the orb or the ter
 steps between them folded into one line.
 
 **Replies you missed.** A reply that finishes while the window is unfocused counts as new, spoken or not: a badge
-shows in the bar and the title, cleared when you look at the window, and "what did I miss?" reads them aloud.
+shows on the menu button and in the title, cleared when you look at the window, and "what did I miss?" reads them aloud.
 
 **Talking while it works.** While the session is busy, the orb answers repeat, status and "what did I miss?" itself,
 and holds anything else to send as your next request when the turn ends.
 
-**Muting.** The `voice` button in the bar or `M` mutes the orb: speech stops at once, nothing is rendered while
+**Muting.** `Mute` in the menu or `M` mutes the orb: speech stops at once, nothing is rendered while
 muted, and a reply that arrives muted is not read on unmute.
 
 **Closing.** Closing the window ends the orb: the server exits 20 seconds after its last window goes, and `orb stop`
@@ -326,8 +336,8 @@ a choice made in one repo stays there.
 | `skin` | `pulse` |
 | `skin_options` | `{}` — `{<skin>: {<option>: <value>}}` |
 | `skin_sizes` | `{}` — `{<skin>: <scale, 0.5 to 2>}`, set from the size slider |
-| `skin_key` | `KeyB` — cycles through the installed skins; the bar's `skin` menu picks one |
-| `theme` | `default` — styles the controls and every panel; the bar's `theme` menu picks one |
+| `skin_key` | `KeyB` — cycles through the installed skins; the `skin` menu in settings picks one |
+| `theme` | `default` — styles the controls and every panel; the `theme` menu in settings picks one |
 | `speak` | `true` |
 | `mute_key` | `KeyM` |
 | `panels_key` | `KeyP` — hides the open panels, and brings them back as they were |
@@ -389,14 +399,14 @@ size in pixels the window opens at, kept within 240–1200 by 160–900; they ar
 **Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`), in any of the panel
 folders in [Where your things live](#where-your-things-live). A saved panel reloads itself when its files change.
 
-**The bar's `panels` menu** lists every panel you can open, sorted by title: the built-in `transcript`, `releases` and
+**The menu's `Panels…` list** shows every panel you can open, sorted by title: the built-in `transcript`, `releases` and
 `settings`, and every saved panel. Each row shows where it comes from (built in, yours for this repo, a custom folder
 from `panel_dirs`, or global) and its folder on hover, and `open folder` shows it in your file manager. Click a row to
 show the panel, or to close it if it is open. A panel with the same name as one earlier in the search order is listed
 struck through: showing that name opens the earlier one.
 
-**The `settings` panel** (the bar's `settings` button) is for what you set once, not what you pick quickly. It is a
-list of collapsible sections, which for now are the folders the orb searches: panel, skin, theme and widget folders.
+**The `settings` panel** (the menu's `Settings` row) is for what you set once, not what you pick quickly. Under
+`Look and speech` ([The menu](#the-menu)) it has collapsible sections for the folders the orb searches: panel, skin, theme and widget folders.
 Each section starts closed with a summary on its header (`2 extra · 1 missing`), except one with a missing folder, which
 starts open; the sections you leave open are remembered, and `open all` or `close all` does every one. A section lists
 your extra folders first and adds or removes one in your file for this repo
@@ -454,9 +464,13 @@ folder with an `index.html` and a `widget.json`:
 `size` and `corner` (`top-left`, `top-right`, `bottom-left`, `bottom-right`) are optional: 160 by 48 pixels in the
 top-left corner unless set. Widgets live in the widget folders in [Where your things live](#where-your-things-live).
 
-An installed widget is off until you tick it on in the bar's `widgets` menu (or `orb widget on <name>`). Then it
+An installed widget is off until you tick it on under `widgets` in the menu (or `orb widget on <name>`). Then it
 appears at its corner, drags by its top edge, resizes by its bottom, left and right edges (one dimension) or its bottom-right grip (both), and the orb remembers where you put it
-for this repo. It hides with the orb when a panel takes the whole window.
+for this repo. It hides with the orb when a panel takes the whole window. No widget can cover the menu button: one
+moved or resized toward that corner stops short of it.
+
+**Arrange widgets**, in the menu while a widget is shown, covers each one: drag anywhere on it to move it, any edge or
+its bottom-right corner to resize it, and `×` to hide it. `Done` or `Escape` ends it.
 
 A widget's page gets what a panel's gets: the theme, `orb.send`, `orb.speak`, `orb.action`, `orb.command`, `orb.popout`,
 `orb.state` and `orb.data`. Its data comes from your own feed under the same name a panel's would
@@ -470,7 +484,7 @@ off until you tick it on like any other.
 ## Skins
 
 A skin draws the orb. Drop a skin folder in one of the skin folders in
-[Where your things live](#where-your-things-live); it appears in the bar's `skin` menu, and `skin_key` cycles through
+[Where your things live](#where-your-things-live); it appears in the `skin` menu in settings, and `skin_key` cycles through
 every installed skin. The choice is saved for this repo. `pulse` is the default. How to write one:
 `skins/README.md`.
 
@@ -495,7 +509,7 @@ A skin draws the orb; a theme styles everything around it. A theme is a folder i
 ```
 theme.json   {"name", "version", "description", "tokens": {"accent": "#00e5ff", ...}, "skin": "<name>",
               "tts": {"engine": "<engine>", "<engine>": {"voice": "<voice id>"}}}
-orb.css      optional: the orb's controls (the corner pill, mic, stop button, caption, panel tabs)
+orb.css      optional: the orb's controls (the menu and its button, mic, stop button, caption, panel tabs)
 panels.css   optional: every panel
 ```
 
@@ -507,15 +521,16 @@ unless set), `mono`. A theme's tokens are written after the defaults and its she
 tokens recolors everything; a panel's own styles still come last and win. A selector that names something the orb no
 longer has styles nothing.
 
-**Switching.** The bar's `theme` menu switches it for this repo. When the theme names a skin that is installed, the
+**Switching.** The `theme` menu in settings switches it for this repo. When the theme names a skin that is installed, the
 skin switches with it, once: picking another skin afterwards keeps the theme. A theme's `tts` works the same way: the
 engine and voice it names switch with it when that engine is installed and loads, and are saved for this repo; a voice
 picked afterwards stays. When they cannot be used, the current voice keeps speaking and the orb says why, and
 `orb doctor` flags a theme naming an engine that is not installed. `default` is the original look, names `pulse` and
 speaks in the built-in `kokoro`, with whichever voice was last picked for it.
 
-**What an `orb.css` can name:** `#typed` (the box to type in), `.bar` (the corner pill) with `.bar-title`, `.bar-btn`, `.bar-options` and
-`#bar-state` (its state dot); `#mic`, `#stop`, `#caption`, `#hint` and `#notice` under the orb; `#panels`, `#tabs`,
+**What an `orb.css` can name:** `#typed` (the box to type in); `#menu-button` and `#bar-state` (its state dot);
+`.bar` (the menu) with `.bar-title` and `.bar-btn` (its rows); `.bar-options` (the pickers in settings);
+`#panels-list`; `#link-trouble`; `#mic`, `#stop`, `#caption`, `#hint` and `#notice` under the orb; `#panels`, `#tabs`,
 `.tab` and `.tab.active`, and `#divider` beside it; `#tasks-list`; and `body[data-state="listening"]` and the other
 states.
 
@@ -535,7 +550,7 @@ whatever it is written to do: one that wraps a cloud service sends your recorded
 reply's text (voice) to that service, under its terms. Check what an engine calls before you install it; an `env`
 entry naming an API key is the usual sign that it talks to one.
 
-**Choosing one.** `stt.engine` and `tts.engine` in your config name the engines, or pick from the bar's `hearing`
+**Choosing one.** `stt.engine` and `tts.engine` in your config name the engines, or pick from the settings panel's `hearing`
 and `speech` menus. Your folder is searched first. An engine that is missing, fails to load or dies gives way to the
 built-in default and the orb says why. A repo can neither name nor provide one.
 
@@ -561,7 +576,7 @@ loopback interface only, and what an orb says to it is accepted only with a secr
 - **Requests queue.** An engine answers one request at a time, so two orbs transcribing at the same moment take turns.
   A clip is short, so the wait is short.
 - **Fallback stays per orb.** An engine that fails is replaced by the built-in default for the orb that saw it fail;
-  switching engines from the bar's menus moves only that orb. The built-in default answering for a failed engine is
+  switching engines in an orb's settings moves only that orb. The built-in default answering for a failed engine is
   shared like any other.
 - **`share`.** An engine whose work happens elsewhere, so that sharing only makes two orbs' sentences take turns, sets
   `"share": false` in its `engine.json`. The host still runs it, but each orb gets its own process, which closes at
@@ -698,7 +713,7 @@ hands the orb the audio in pieces, and playback starts once a short lead of it i
 rendered, when it is shorter), so a piece that arrives late does not leave a gap.
 
 It is off unless both sides ask for it: the engine says `"stream": true` in its `engine.json`, and you turn on
-`tts.stream` in your config or the bar's `stream speech (start sooner)` box. The box is greyed, with the reason, when
+`tts.stream` in your config or the `stream speech (start sooner)` box in settings. The box is greyed, with the reason, when
 the selected engine does not stream, and the choice is kept for the engines that do. `orb doctor` says `streams` on the
 `tts engine` line when both are on. Turning it off costs nothing else: the orb goes back to one render and one reply per
 sentence.
@@ -831,7 +846,7 @@ never installed into agent-orb itself.
 | `channel/` | the Claude Code channel MCP server (Node, no dependencies) |
 | `copilot/` | the routes of the Copilot extension's door (Node, no dependencies) |
 | `web/` | the orb page, the push-to-talk worklet, the panel API and stylesheet |
-| `engines/` | built-in speech engines, one folder each; `moonshine` and `kokoro` are the defaults (the bar's `hearing` and `speech` menus switch between installed engines), `fake` serves the tests |
+| `engines/` | built-in speech engines, one folder each; `moonshine` and `kokoro` are the defaults (the `hearing` and `speech` menus in settings switch between installed engines), `fake` serves the tests |
 | `skins/` | orb skins; `pulse` is the default |
 | `themes/` | orb themes; `default` is the original look |
 
