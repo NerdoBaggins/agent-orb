@@ -1,6 +1,7 @@
 const MIN_WIDTH = 48;
 const MIN_HEIGHT = 24;
 const CORNER_INSET = 12;
+const MENU_CORNER = { width: 50, height: 46 };  // the pane's top-right, where the menu button is: no widget goes there
 const SCALE_FLOOR = 0.25;  // a widget never shrinks below this fraction of the size it was placed at, so it stays legible
 
 // The pane a place was made in, or null when the place does not say.
@@ -43,7 +44,28 @@ function clampPlace(place, pane) {
   const height = Math.min(Math.max(place.height, MIN_HEIGHT), pane.height);
   const x = Math.min(Math.max(place.x, 0), 1 - width / pane.width);
   const y = Math.min(Math.max(place.y, 0), 1 - height / pane.height);
-  return { x, y, width, height };
+  return clearOfMenu({ x, y, width, height }, pane);
+}
+
+// A place over the menu button moves the shorter way out, down or left; one too big for either is cut to fit below it.
+function clearOfMenu(place, pane) {
+  const left = pane.width - MENU_CORNER.width, top = MENU_CORNER.height;
+  const over = place.x * pane.width + place.width - left, under = top - place.y * pane.height;
+  if (over <= 0 || under <= 0) return place;
+  const fitsBelow = top + place.height <= pane.height, fitsBeside = place.width <= left;
+  if (fitsBelow && (!fitsBeside || under <= over)) return { ...place, y: top / pane.height };
+  if (fitsBeside) return { ...place, x: (left - place.width) / pane.width };
+  if (pane.height - top < MIN_HEIGHT) return place;
+  return { ...place, y: top / pane.height, height: pane.height - top };
+}
+
+// A resize stops at the menu button's corner instead of moving the widget: one that began below it stops growing
+// upward, one that began beside it stops growing rightward.
+function stopAtCorner(start, resized, pane) {
+  const left = pane.width - MENU_CORNER.width, top = MENU_CORNER.height;
+  if (resized.left + resized.width <= left || resized.top >= top) return resized;
+  if (start.top >= top) return { ...resized, top, height: resized.top + resized.height - top };
+  return { ...resized, width: left - resized.left };
 }
 
 function cornerPlace(corner, size, pane) {
@@ -74,8 +96,12 @@ function resizedFromEdge(side, start, dx, dy, pane) {
     const width = Math.min(Math.max(start.width - dx, MIN_WIDTH), start.left + start.width);
     return { ...start, left: start.left + start.width - width, width };
   }
+  if (side === "top") {
+    const height = Math.min(Math.max(start.height - dy, MIN_HEIGHT), start.top + start.height);
+    return { ...start, top: start.top + start.height - height, height };
+  }
   if (side === "right") return { ...start, width: Math.min(Math.max(start.width + dx, MIN_WIDTH), pane.width - start.left) };
   return { ...start, height: Math.min(Math.max(start.height + dy, MIN_HEIGHT), pane.height - start.top) };
 }
 
-if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, WIDGET_SIDES };
+if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, WIDGET_SIDES, MENU_CORNER, stopAtCorner };
