@@ -340,7 +340,7 @@ button.dir-path:hover, button.dir-path:focus-visible { text-decoration: underlin
 
 /* Arranging: every widget is covered, so a drag anywhere on it moves it and its page takes no pointer. */
 #arrange-done {
-  position: absolute; top: 10px; z-index: 3; padding: 4px 14px; font: inherit; font-size: 12px; cursor: pointer;
+  position: absolute; top: 10px; z-index: 1; padding: 4px 14px; font: inherit; font-size: 12px; cursor: pointer;
   background: var(--orb-surface); color: var(--orb-accent); border: 1px solid var(--orb-accent); border-radius: 6px;
 }
 #arrange-done[hidden] { display: none; }
