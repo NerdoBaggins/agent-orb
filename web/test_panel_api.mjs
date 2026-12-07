@@ -142,13 +142,27 @@ function harness({ active = true } = {}) {
   await later;
 }
 {
-  const posted = [];
-  const api = createOrbApi({ post: (m) => { if (typeof m.data === "function") throw new Error("could not be cloned"); posted.push(m); },
-                             isActive: () => true, listen: () => {}, onKey: () => {} });
-  await assert.rejects(api.popout("detail.html", () => {}), /could not be cloned/);
-  api.popout("detail.html", { n: 1 });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const h = harness();
+  const data = { title: "Standup", people: ["a"] };
+  h.api.popout("detail.html", data);
+  data.title = "changed";
+  data.people.push("b");
+  await tick();
+  assert.deepEqual(h.posted[0].data, { title: "Standup", people: ["a"] }, "a pop-out gets the data as it was when asked");
+  const last = { title: "second" };
+  h.api.popout("detail.html", { title: "first" });
+  h.api.popout("detail.html", last);
+  last.title = "changed";
+  await tick();
+  assert.deepEqual(h.posted[1].data, { title: "second" });
+}
+{
+  const h = harness();
+  await assert.rejects(h.api.popout("detail.html", () => {}), /could not be cloned/);
+  h.api.popout("detail.html", { n: 1 });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(posted.length, 1, "a pop-out that could not be posted does not hold up the next");
+  assert.equal(h.posted.length, 1, "a pop-out that could not be copied does not hold up the next");
 }
 console.log("panel api ok");
 // Escape pressed inside the panel reaches the orb, unless the panel handled it or the user is typing
