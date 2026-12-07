@@ -136,8 +136,7 @@ orb.on("state", fn)              // follow it, e.g. to show what the orb is doin
 beside `index.html` and call `orb.popout("detail.html", data)` from a click. The window's page gets everything a panel
 gets and receives `data` as `orb.data` (use `orb.on("data", draw)`; the feed does not reach it). The call is rejected
 without a click and for a file the page does not have; a one-off panel's own HTML file is served as `index.html`, so
-its original name is not one. Make `orb.popout` the last `orb` call of a click or key press: a call that needs one and
-is made after an `await` that follows it is refused. A panel or widget has one such window, reused by later calls. `{width, height}` is its
+its original name is not one. A panel or widget has one such window, reused by later calls. `{width, height}` is its
 size when it opens, kept within 240–1200 by 160–900, and is ignored while it is already open. `Escape` closes it,
 except while the user is typing in a field or when the page calls `preventDefault()` on the key, and while the orb is
 speaking the first press only ends the speech. Closing the panel or widget or reloading the orb closes it too.
