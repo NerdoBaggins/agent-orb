@@ -422,7 +422,7 @@
         break;
       case "closing":
         orb.closing = true;
-        popouts.closeAll();
+        popouts.dismiss();
         setAttached(false, "orb stopped");
         notice("orb stopped; this window can be closed");
         break;
@@ -642,8 +642,8 @@
   mic.addEventListener("pointercancel", micRelease);
   addEventListener("mouseup", micRelease);
 
-  function userActive(view = window) {
-    return !!(view.navigator.userActivation && view.navigator.userActivation.isActive);
+  function userActive() {
+    return !!(navigator.userActivation && navigator.userActivation.isActive);
   }
   function ask(text, { kind, page }, { speak, ref, active }) {
     send({ type: "ask", text, speak, ref, active, kind, page });
@@ -680,7 +680,7 @@
     frameOf(source) {
       for (const [kind, pages] of [["panel", orb.panels], ["widget", orb.widgets]]) {
         const found = [...pages.entries()].find(([, p]) => p.iframe && p.iframe.contentWindow === source);
-        if (found) return { kind, name: found[0], iframe: found[1].iframe, view: window, url: found[1].url };
+        if (found) return { kind, name: found[0], iframe: found[1].iframe, url: found[1].url };
       }
       return popouts.frameOf(source);
     },
@@ -690,8 +690,8 @@
       const frame = this.frameOf(ev.source);
       if (!frame) return;
       if (m.orb === "stop") { stopNow(); return; }
-      if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape(frame.popout) : escapeKey(); return; }
-      const active = userActive(frame.view) && frame.view.document.activeElement === frame.iframe;
+      if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }
+      const active = userActive() && document.activeElement === frame.iframe;
       if (m.orb === "popout") {
         const source = ev.source;
         const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
@@ -743,8 +743,8 @@
   };
   addEventListener("message", (ev) => panelsBridge.handle(ev));
 
-  function sandboxedFrame(url, owner = document) {
-    const iframe = owner.createElement("iframe");
+  function sandboxedFrame(url) {
+    const iframe = document.createElement("iframe");
     iframe.sandbox = "allow-scripts allow-forms allow-popups allow-modals";
     iframe.referrerPolicy = "no-referrer";
     iframe.src = url;
@@ -758,70 +758,57 @@
   }
 
   const popouts = {
-    open: new Map(),
+    box: $("popout"),
+    shown: null,
     live() {
-      for (const [key, p] of this.open) if (p.view.closed) this.open.delete(key);
-      return this.open;
+      return this.shown ? [this.shown] : [];
     },
     frameOf(source) {
-      const p = [...this.live().values()].find((p) => p.iframe && p.iframe.contentWindow === source);
-      return p ? { kind: p.kind, name: p.name, iframe: p.iframe, view: p.view, url: p.url, popout: p } : null;
+      const p = this.shown;
+      return p && p.iframe.contentWindow === source ? { ...p, popout: true } : null;
     },
     show({ kind, name, url }, m) {
       const page = (kind === "panel" ? orb.panels : orb.widgets).get(name);
       if (orb.closing) return "the orb has stopped";
       const address = popoutUrl(url, page.files, m.file);
       if (!address) return "orb.popout shows one of the page's own .html files";
-      const key = `${kind}/${name}`;
-      let p = this.live().get(key);
-      if (!p) {
-        const view = window.open("", "_blank", popoutFeatures(m));
-        if (!view) return "the pop-out window was blocked";
-        p = { kind, name, url, view, address: null, document: null, iframe: null, data: null };
-        this.open.set(key, p);
-      }
-      Object.assign(p, { address: new URL(address, location.href).href, data: m.data });
-      this.mount(p);
-      p.view.focus();
+      const p = { kind, name, url, data: m.data, iframe: sandboxedFrame(address) };
+      p.iframe.addEventListener("load", () => {
+        postData(p);
+        p.iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
+        p.iframe.focus();
+      });
+      const { width, height } = popoutSize(m);
+      this.box.style.setProperty("--popout-width", `${width}px`);
+      this.box.style.setProperty("--popout-height", `${height}px`);
+      $("popout-name").textContent = name;
+      this.shown?.iframe.remove();
+      this.shown = p;
+      this.box.append(p.iframe);
+      this.box.showModal();
       return null;
     },
-    mount(p) {
-      this.wire(p);
-      const iframe = sandboxedFrame(p.address, p.document);
-      iframe.style.cssText = "display:block;border:0;width:100vw;height:100vh";
-      iframe.addEventListener("load", () => {
-        postData(p);
-        iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
-        iframe.focus();
-      });
-      p.iframe = iframe;
-      p.document.body.replaceChildren(iframe);
-    },
-    wire(p) {
-      if (p.document === p.view.document) return;
-      p.document = p.view.document;
-      p.document.title = `${p.name} · orb`;
-      p.document.body.style.cssText = `margin:0;overflow:hidden;background:${getComputedStyle(document.documentElement).getPropertyValue("--orb-bg")}`;
-      p.view.addEventListener("message", (ev) => panelsBridge.handle(ev));
-      p.view.addEventListener("keydown", (ev) => { if (ev.code === "Escape" && !ev.repeat) this.escape(p); });
-      p.view.addEventListener("pagehide", () => {
-        p.iframe = null;
-        setTimeout(() => this.mount(p), 0);
-      });
-    },
-    escape(p) {
+    escape() {
       if (orb.state === "speaking") stopNow();
-      else p.view.close();
+      else this.dismiss();
+    },
+    dismiss() {
+      this.shown?.iframe.remove();
+      this.shown = null;
+      this.box.close();
     },
     close(kind, name) {
-      this.open.get(`${kind}/${name}`)?.view.close();
-      this.open.delete(`${kind}/${name}`);
-    },
-    closeAll() {
-      for (const p of [...this.open.values()]) this.close(p.kind, p.name);
+      if (this.shown?.kind === kind && this.shown.name === name) this.dismiss();
     },
   };
-  addEventListener("pagehide", () => popouts.closeAll());
+  $("popout-close").addEventListener("click", () => popouts.dismiss());
+  popouts.box.addEventListener("click", (ev) => { if (ev.target === popouts.box) popouts.dismiss(); });
+  addEventListener("keydown", (ev) => {
+    if (ev.code !== "Escape" || !popouts.box.open) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    if (!ev.repeat) popouts.escape();
+  }, true);
 
   function paneOf(w) {
     return w.pane_width > 0 && w.pane_height > 0 ? { pane_width: w.pane_width, pane_height: w.pane_height } : {};

@@ -30,7 +30,7 @@ DETAIL = """<!doctype html><html><head></head><body style="margin:0">
   send.onclick = () => orb.send("about this").then((r) => { reply.textContent = r; });
   speak.onclick = () => orb.speak("a long sentence to read ".repeat(40));
   again.onclick = () => orb.popout("detail.html", {title: "From the pop-out"});
-</script></body></html>"""
+</script><input id="field"><div style="width:100px;height:1500px"></div><button id="last">last</button></body></html>"""
 AFTER_POPOUT = {
     "send": "orb.send('after the popout', {speak: false})",
     "speak": "orb.speak('after the popout')",
@@ -76,33 +76,36 @@ def opener(page):
     return next(f for f in page.frames if f.url.endswith("/context/index.html"))
 
 
-async def shown(popup, title="Standup"):
+MODAL = "#popout"
+
+
+async def shown(page, title="Standup"):
     for _ in range(100):
-        for frame in popup.frames:
+        for frame in page.frames:
             with contextlib.suppress(playwright.Error):
-                if frame is not popup.main_frame and await frame.evaluate("document.getElementById('title')?.textContent") == title:
+                if "popout=1" in frame.url and await frame.evaluate("document.getElementById('title')?.textContent") == title:
                     return frame
         await asyncio.sleep(0.1)
-    pytest.fail(f"the window never showed {title!r}")
+    pytest.fail(f"the modal never showed {title!r}")
 
 
 async def pop_out(page):
-    async with page.expect_popup() as opening:
-        await opener(page).click("#go")
-    popup = await opening.value
-    return popup, await shown(popup)
+    await opener(page).click("#go")
+    return await shown(page)
+
+
+async def is_open(page):
+    return await page.is_visible(MODAL)
+
+
+async def gone(page):
+    await page.wait_for_selector(MODAL, state="hidden", timeout=5000)
+    await page.wait_for_function("document.querySelectorAll('#popout iframe').length === 0", timeout=5000)
+    return True
 
 
 async def text_becomes(frame, selector, text):
     await frame.wait_for_function("([s, t]) => document.querySelector(s).textContent === t", arg=[selector, text])
-
-
-async def gone(popup):
-    for _ in range(50):
-        if popup.is_closed():
-            return True
-        await asyncio.sleep(0.1)
-    return False
 
 
 def run(check):
@@ -113,33 +116,35 @@ def run(check):
     return go
 
 
-def test_a_click_opens_the_pages_file_in_a_window_with_the_data_the_api_and_the_openers_sandbox(tmp_path):
+def test_a_click_shows_the_pages_file_in_a_modal_with_the_data_the_api_and_the_openers_sandbox(tmp_path):
     async def check(server, page):
-        popup, frame = await pop_out(page)
+        frame = await pop_out(page)
         await text_becomes(opener(page), "#said", "opened")
-        sandbox = "document.querySelector('iframe').sandbox.value"
-        assert await popup.evaluate(sandbox) == await page.evaluate(sandbox)
+        sandbox = lambda selector: page.eval_on_selector(selector, "f => f.sandbox.value")
+        assert await sandbox("#popout iframe") == await sandbox(".widget iframe")
         assert await frame.evaluate("self.origin") == "null"
         assert await frame.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--orb-bg').trim()") != ""
+        assert await page.eval_on_selector(MODAL, "d => d.matches(':modal')")
+        assert page.context.pages == [page]
         await server.set_state("thinking")
         await text_becomes(frame, "#state", "thinking")
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_window_opened_while_the_orb_is_busy_starts_with_that_state_and_has_the_keyboard_in_its_page(tmp_path):
+def test_a_modal_opened_while_the_orb_is_busy_starts_with_that_state_and_has_the_keyboard_in_its_page(tmp_path):
     async def check(server, page):
         await server.set_state("thinking")
-        popup, frame = await pop_out(page)
+        frame = await pop_out(page)
         await text_becomes(frame, "#state", "thinking")
-        await popup.wait_for_function("document.activeElement.tagName === 'IFRAME'")
+        await page.wait_for_function("document.activeElement === document.querySelector('#popout iframe')")
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_send_from_the_window_is_marked_as_the_openers_and_gets_its_reply(tmp_path):
+def test_a_send_from_the_modal_is_marked_as_the_openers_and_gets_its_reply(tmp_path):
     async def check(server, page):
-        _, frame = await pop_out(page)
+        frame = await pop_out(page)
         await frame.click("#send")
         await page.wait_for_timeout(500)
         assert [text for text, _ in server.link.sent] == ['[sent by the orb widget "context", not spoken] about this']
@@ -149,80 +154,86 @@ def test_a_send_from_the_window_is_marked_as_the_openers_and_gets_its_reply(tmp_
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_page_nobody_clicked_opens_no_window_though_another_page_was_clicked(tmp_path):
+def test_a_page_nobody_clicked_opens_no_modal_though_another_page_was_clicked(tmp_path):
     async def check(server, page):
         await turn(server, "panel", {"name": "p", "title": "p", "files": {"index.html": base64.b64encode(b"<button id=b>b</button>").decode()}})
         await page.wait_for_selector("iframe.panel-body")
         panel = next(f for f in page.frames if f.url.endswith("/p/index.html"))
         await panel.click("#b")
         await page.wait_for_timeout(500)
-        assert page.context.pages == [page]
+        assert not await is_open(page)
 
     asyncio.run(run(check)(tmp_path, html=UNCLICKED))
 
 
-def test_later_clicks_and_a_call_from_the_window_reuse_the_one_window(tmp_path):
+def test_a_later_call_replaces_what_the_one_modal_shows(tmp_path):
     async def check(server, page):
-        popups = []
-        page.on("popup", lambda popup: popups.append(popup))
-        popup, frame = await pop_out(page)
+        frame = await pop_out(page)
         await frame.click("#again")
-        await shown(popup, "From the pop-out")
-        await opener(page).click("#go")
-        await shown(popup)
-        assert len(popups) == 1
+        await shown(page, "From the pop-out")
+        assert await page.locator("#popout iframe").count() == 1
+        assert await is_open(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_window_the_user_reloaded_works_again_at_the_next_click(tmp_path):
+def test_another_pages_call_takes_over_the_modal_and_its_sends_are_marked_as_that_pages(tmp_path):
     async def check(server, page):
-        popup, _ = await pop_out(page)
-        await popup.reload()
-        await on_go(opener(page), "() => open_('detail.html', 'Again')")
-        await opener(page).click("#go")
-        frame = await shown(popup, "Again")
+        panel = await report_panel(server, page)
+        await pop_out(page)
+        await page.click("#popout-close")
+        await panel.click("#go")
+        frame = await shown(page)
         await frame.click("#send")
         await page.wait_for_timeout(500)
-        assert len(server.link.sent) == 1
+        assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "report", not spoken] about this']
+        await turn(server, "widget", {"name": "context", "on": False})
+        await page.wait_for_timeout(500)
+        assert await is_open(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_file_outside_the_pages_folder_is_refused_and_opens_nothing(tmp_path):
+@pytest.mark.parametrize("file", ["../other/index.html", "nope.html"])
+def test_a_file_that_is_not_the_pages_own_is_refused_and_opens_nothing(tmp_path, file):
     async def check(server, page):
-        popups = []
-        page.on("popup", lambda popup: popups.append(popup))
-        await opener(page).click("#out")
-        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
-        assert popups == []
-
-    asyncio.run(run(check)(tmp_path))
-
-
-def test_a_window_the_browser_refuses_rejects_the_call(tmp_path):
-    async def check(server, page):
-        await page.evaluate("window.open = () => null")
+        await on_go(opener(page), f"() => open_('{file}')")
         await opener(page).click("#go")
-        await text_becomes(opener(page), "#said", "the pop-out window was blocked")
+        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
+        assert not await is_open(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_escape_in_the_window_ends_speech_first_and_then_closes_it_without_ending_a_turn(tmp_path):
+async def speaking_in_the_modal(server, page):
+    frame = await pop_out(page)
+    server.tts.seconds_per_word = 0.5
+    await frame.click("#speak")
+    await text_becomes(frame, "#state", "speaking")
+    return frame
+
+
+async def focus_the_page(page):
+    await page.focus("#popout-close")
+
+
+async def keep_the_frame(page):
+    pass
+
+
+@pytest.mark.parametrize("focus", [keep_the_frame, focus_the_page])
+def test_escape_ends_speech_first_and_then_closes_the_modal_without_ending_a_turn(tmp_path, focus):
     async def check(server, page):
-        popup, frame = await pop_out(page)
-        server.tts.seconds_per_word = 0.5
-        await frame.click("#speak")
-        await text_becomes(frame, "#state", "speaking")
-        await popup.keyboard.press("Escape")
+        frame = await speaking_in_the_modal(server, page)
+        await focus(page)
+        await page.keyboard.press("Escape")
         await text_becomes(frame, "#state", "idle")
-        assert not popup.is_closed()
+        assert await is_open(page)
         await frame.click("#send")
         await text_becomes(frame, "#state", "thinking")
-        with contextlib.suppress(playwright.Error):
-            await popup.keyboard.press("Escape")
-        assert await gone(popup)
+        await focus(page)
+        await page.keyboard.press("Escape")
+        assert await gone(page)
         await page.wait_for_timeout(500)
         assert server.state == "thinking"
         assert server.pending
@@ -230,13 +241,115 @@ def test_escape_in_the_window_ends_speech_first_and_then_closes_it_without_endin
     asyncio.run(run(check)(tmp_path))
 
 
-def test_escape_on_the_window_itself_closes_it(tmp_path):
+def test_a_held_escape_on_the_orb_page_ends_speech_without_closing_the_modal(tmp_path):
     async def check(server, page):
-        popup, _ = await pop_out(page)
-        await popup.evaluate("document.activeElement.blur()")
-        with contextlib.suppress(playwright.Error):
-            await popup.keyboard.press("Escape")
-        assert await gone(popup)
+        frame = await speaking_in_the_modal(server, page)
+        await focus_the_page(page)
+        await page.keyboard.down("Escape")
+        await text_becomes(frame, "#state", "idle")
+        await page.keyboard.down("Escape")
+        await page.keyboard.up("Escape")
+        await page.wait_for_timeout(500)
+        assert await is_open(page)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def typing(frame):
+    await frame.click("#field")
+
+
+async def page_takes_escape(frame):
+    await frame.evaluate("addEventListener('keydown', (ev) => ev.preventDefault())")
+    await frame.click("#title")
+
+
+@pytest.mark.parametrize("keeps", [typing, page_takes_escape])
+def test_an_escape_the_modals_page_keeps_neither_ends_speech_nor_closes_it(tmp_path, keeps):
+    async def check(server, page):
+        frame = await speaking_in_the_modal(server, page)
+        await keeps(frame)
+        await page.keyboard.press("Escape")
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(500)
+        assert server.state == "speaking"
+        assert await is_open(page)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_escape_closes_only_the_modal_and_leaves_the_view_behind_it(tmp_path):
+    async def check(server, page):
+        panel = await report_panel(server, page)
+        await page.dblclick(".tab")
+        await page.wait_for_selector("#stage.mode-panel")
+        await panel.click("#go")
+        await shown(page)
+        await focus_the_page(page)
+        await page.keyboard.press("Escape")
+        assert await gone(page)
+        assert await page.locator("#stage.mode-panel").count() == 1
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def close_button(page):
+    await page.click("#popout-close")
+
+
+async def backdrop(page):
+    await page.mouse.click(5, 5)
+
+
+@pytest.mark.parametrize("close", [close_button, backdrop])
+def test_the_user_closes_the_modal_with_a_click(tmp_path, close):
+    async def check(server, page):
+        await pop_out(page)
+        await close(page)
+        assert await gone(page)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_click_on_the_modals_heading_leaves_it_open(tmp_path):
+    async def check(server, page):
+        await pop_out(page)
+        await page.click("#popout-name")
+        await page.wait_for_timeout(300)
+        assert await is_open(page)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def popped_at(page, width, height):
+    await on_go(opener(page), f"() => orb.popout('detail.html', {{title: 'Standup'}}, {{width: {width}, height: {height}}})")
+    await pop_out(page)
+    return await page.locator("#popout iframe").bounding_box()
+
+
+def test_the_modals_page_takes_the_size_asked_for_and_a_later_call_resizes_it(tmp_path):
+    async def check(server, page):
+        box = await popped_at(page, 500, 300)
+        assert (round(box["width"]), round(box["height"])) == (500, 300)
+        await page.click("#popout-close")
+        box = await popped_at(page, 620, 410)
+        assert (round(box["width"]), round(box["height"])) == (620, 410)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+@pytest.mark.parametrize("window", [(340, 600), (700, 260)])
+def test_the_modal_stays_inside_a_small_orb_window_and_its_page_scrolls(tmp_path, window):
+    async def check(server, page):
+        await page.set_viewport_size({"width": window[0], "height": window[1]})
+        await popped_at(page, 1200, 900)
+        for selector in (MODAL, "#popout-close", "#popout iframe"):
+            box = await page.locator(selector).bounding_box()
+            assert box["x"] >= 0 and box["y"] >= 0, selector
+            assert box["x"] + box["width"] <= window[0] and box["y"] + box["height"] <= window[1], selector
+        frame = await shown(page)
+        await frame.click("#last", timeout=3000)
+        assert await frame.evaluate("scrollY") > 0
 
     asyncio.run(run(check)(tmp_path))
 
@@ -267,19 +380,19 @@ async def reaches_the_server(server, frame, call):
 
 
 @pytest.mark.parametrize("call", AFTER_POPOUT)
-def test_a_call_made_after_popout_in_the_click_that_opens_the_window_is_not_lost(tmp_path, call):
+def test_a_call_made_after_popout_in_the_click_that_opens_the_modal_is_not_lost(tmp_path, call):
     async def check(server, page):
-        async with page.expect_popup():
-            await popout_then(opener(page), AFTER_POPOUT[call])
+        await popout_then(opener(page), AFTER_POPOUT[call])
+        await shown(page)
         await page.wait_for_timeout(1000)
         await reaches_the_server(server, opener(page), call)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_send_made_after_popout_by_the_page_the_window_is_about_to_replace_reaches_the_session(tmp_path):
+def test_a_send_made_after_popout_by_the_page_the_modal_is_about_to_replace_reaches_the_session(tmp_path):
     async def check(server, page):
-        popup, frame = await pop_out(page)
+        frame = await pop_out(page)
         await popout_then(frame, AFTER_POPOUT["send"])
         await page.wait_for_timeout(1000)
         await reaches_the_server(server, None, "send")
@@ -287,26 +400,12 @@ def test_a_send_made_after_popout_by_the_page_the_window_is_about_to_replace_rea
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_second_popout_in_the_click_that_opens_the_window_is_the_one_shown(tmp_path):
+def test_a_second_popout_in_one_click_is_the_one_shown(tmp_path):
     async def check(server, page):
         await on_go(opener(page), "() => { open_('detail.html', 'first'); open_('detail.html', 'second'); }")
-        async with page.expect_popup() as opening:
-            await opener(page).click("#go")
-        await shown(await opening.value, "second")
-        await text_becomes(opener(page), "#said", "opened")
-        assert len(page.context.pages) == 2
-
-    asyncio.run(run(check)(tmp_path))
-
-
-def test_a_file_the_page_does_not_have_is_refused_and_opens_nothing(tmp_path):
-    async def check(server, page):
-        popups = []
-        page.on("popup", lambda popup: popups.append(popup))
-        await on_go(opener(page), "() => open_('nope.html')")
         await opener(page).click("#go")
-        await text_becomes(opener(page), "#said", NOT_ITS_FILE)
-        assert popups == []
+        await shown(page, "second")
+        await text_becomes(opener(page), "#said", "opened")
 
     asyncio.run(run(check)(tmp_path))
 
@@ -317,8 +416,7 @@ def test_a_call_waits_on_no_request_to_the_server(tmp_path):
             await asyncio.Event().wait()
 
         await page.route("**/detail.html?popout=1", lambda route: never(route) if route.request.method == "HEAD" else route.continue_())
-        async with page.expect_popup(timeout=5000):
-            await opener(page).click("#go")
+        await opener(page).click("#go")
         await text_becomes(opener(page), "#said", "opened")
 
     asyncio.run(run(check)(tmp_path))
@@ -330,21 +428,18 @@ def test_a_malformed_name_is_refused_and_leaves_later_calls_working(tmp_path):
         await opener(page).click("#go")
         await text_becomes(opener(page), "#said", NOT_ITS_FILE)
         await on_go(opener(page), "() => open_('detail.html')")
-        async with page.expect_popup(timeout=5000):
-            await opener(page).click("#go")
+        await pop_out(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_click_after_the_orb_said_it_is_stopping_opens_no_window(tmp_path):
+def test_a_click_after_the_orb_said_it_is_stopping_opens_no_modal(tmp_path):
     async def check(server, page):
-        popups = []
-        page.on("popup", lambda popup: popups.append(popup))
         await server.broadcast({"type": "closing"})
         await page.wait_for_timeout(300)
         await opener(page).click("#go")
-        await page.wait_for_timeout(1000)
-        assert popups == []
+        await text_becomes(opener(page), "#said", "the orb has stopped")
+        assert not await is_open(page)
 
     asyncio.run(run(check)(tmp_path))
 
@@ -359,105 +454,44 @@ def test_a_panel_shown_again_with_another_file_can_pop_it_out(tmp_path):
         await show(index=OPENER)
         await show(index=OPENER, detail=DETAIL)
         panel = next(f for f in page.frames if "/report/index.html" in f.url)
-        async with page.expect_popup(timeout=5000) as opening:
-            await panel.click("#go")
-        await shown(await opening.value)
+        await panel.click("#go")
+        await shown(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_the_orb_page_opens_the_window_as_soon_as_it_is_asked(tmp_path):
-    async def check(server, page):
-        await page.evaluate(DELAY_DEFERRED_WORK)
-        async with page.expect_popup(timeout=1000):
-            await opener(page).click("#go")
-
-    asyncio.run(run(check)(tmp_path))
-
-
-async def reloaded(page):
-    popup, _ = await pop_out(page)
-    await popup.reload()
+async def report_panel(server, page):
+    files = {name: base64.b64encode(text.encode()).decode() for name, text in (("index.html", OPENER), ("detail.html", DETAIL))}
+    await turn(server, "panel", {"name": "report", "title": "report", "files": files})
+    await page.wait_for_selector("iframe.panel-body")
     await page.wait_for_timeout(500)
-    return popup
-
-
-DELAY_DEFERRED_WORK = """() => {
-  const later = window.setTimeout;
-  window.setTimeout = (fn, ms, ...rest) => later(fn, ms === 0 ? 2000 : ms, ...rest);
-}"""
-
-
-def test_a_state_change_before_a_reloaded_window_is_redrawn_raises_no_error(tmp_path):
-    async def check(server, page):
-        errors = []
-        page.on("pageerror", lambda error: errors.append(error))
-        await page.evaluate(DELAY_DEFERRED_WORK)
-        await reloaded(page)
-        await server.set_state("thinking")
-        await page.wait_for_function("document.body.dataset.state === 'thinking'")
-        await page.wait_for_timeout(300)
-        assert errors == []
-
-    asyncio.run(run(check)(tmp_path))
-
-
-def test_a_reloaded_window_shows_its_page_again_with_its_data(tmp_path):
-    async def check(server, page):
-        popup = await reloaded(page)
-        await shown(popup)
-
-    asyncio.run(run(check)(tmp_path))
-
-
-def test_escape_still_closes_a_reloaded_window(tmp_path):
-    async def check(server, page):
-        popup = await reloaded(page)
-        await popup.evaluate("document.activeElement.blur()")
-        with contextlib.suppress(playwright.Error):
-            await popup.keyboard.press("Escape")
-        assert await gone(popup)
-
-    asyncio.run(run(check)(tmp_path))
+    return next(f for f in page.frames if f.url.endswith("/report/index.html"))
 
 
 async def widget_off(server, page):
     await turn(server, "widget", {"name": "context", "on": False})
 
 
-async def orb_reloaded(server, page):
-    await page.reload()
-
-
 async def orb_stopping(server, page):
     await server.broadcast({"type": "closing"})
 
 
-@pytest.mark.parametrize("end", [widget_off, orb_reloaded, orb_stopping])
-def test_the_window_closes_with_what_runs_it(tmp_path, end):
+@pytest.mark.parametrize("end", [widget_off, orb_stopping])
+def test_the_modal_closes_with_what_runs_it(tmp_path, end):
     async def check(server, page):
-        popup, _ = await pop_out(page)
+        await pop_out(page)
         await end(server, page)
-        assert await gone(popup)
+        assert await gone(page)
 
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_panels_window_closes_when_the_panel_does(tmp_path):
+def test_a_panels_modal_closes_when_the_panel_does(tmp_path):
     async def check(server, page):
-        files = {name: base64.b64encode(text.encode()).decode() for name, text in (("index.html", OPENER), ("detail.html", DETAIL))}
-        await turn(server, "panel", {"name": "report", "title": "report", "files": files})
-        await page.wait_for_selector("iframe.panel-body")
-        await page.wait_for_timeout(500)
-        panel = next(f for f in page.frames if f.url.endswith("/report/index.html"))
-        async with page.expect_popup() as opening:
-            await panel.click("#go")
-        popup = await opening.value
-        frame = await shown(popup)
-        await frame.click("#send")
-        await page.wait_for_timeout(500)
-        assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "report", not spoken] about this']
+        panel = await report_panel(server, page)
+        await panel.click("#go")
+        await shown(page)
         await turn(server, "panel/close", {"name": "report"})
-        assert await gone(popup)
+        assert await gone(page)
 
     asyncio.run(run(check)(tmp_path))

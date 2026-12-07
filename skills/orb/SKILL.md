@@ -127,19 +127,21 @@ orb.speak(text)                  // reads text aloud in the orb's voice, no agen
 orb.stop()                       // stops the orb: speech, or the turn in flight
 orb.action(name, args)           // runs the user's action for this panel; resolves with its JSON answer
 orb.command(name, argument)      // from a click: runs a built-in agent command (below); resolves once it ran
-orb.popout(file, data, {width, height})  // from a click: opens this page's own file in a window of its own (below)
+orb.popout(file, data, {width, height})  // from a click: shows this page's own file in a modal over the orb (below)
 orb.state                        // "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 orb.on("state", fn)              // follow it, e.g. to show what the orb is doing
 ```
 
-**A pop-out window** is for what does not fit: a widget's detail view, a long list. Write it as another HTML file
-beside `index.html` and call `orb.popout("detail.html", data)` from a click. The window's page gets everything a panel
+**A pop-out modal** is for what does not fit: a widget's detail view, a long list. Write it as another HTML file
+beside `index.html` and call `orb.popout("detail.html", data)` from a click. The modal's page gets everything a panel
 gets and receives `data` as `orb.data` (use `orb.on("data", draw)`; the feed does not reach it). The call is rejected
 without a click and for a file the page does not have; a one-off panel's own HTML file is served as `index.html`, so
-its original name is not one. A panel or widget has one such window, reused by later calls. `{width, height}` is its
-size when it opens, kept within 240–1200 by 160–900, and is ignored while it is already open. `Escape` closes it,
-except while the user is typing in a field or when the page calls `preventDefault()` on the key, and while the orb is
-speaking the first press only ends the speech. Closing the panel or widget or reloading the orb closes it too.
+its original name is not one. There is one modal inside the orb window, replaced by later calls. `{width, height}` is
+the size of its page, kept within 240–1200 by 160–900 and never larger than the orb window, so lay the page out to
+work from about 300 pixels wide and let it scroll. Its `×` button, a click outside it and `Escape` close it, except
+that `Escape` does nothing while the user is typing in a field or when the page calls `preventDefault()` on the key, and
+while the orb is speaking the first press only ends the speech. Closing the panel or widget or reloading the orb closes
+it too.
 
 Never call `focus()` in a loop: a page that takes the focus from the orb's text box three times in a second is closed.
 
