@@ -1,7 +1,7 @@
 // The orb page. One WebSocket to the orb server; the token comes from the launched URL and is appended to every
 // request. Push-to-talk streams 16 kHz float32 frames up; rendered sentences come down as binary frames
 // (uint32 sample rate + float32 PCM) and play through Web Audio. Panels are sandboxed iframes that reach the
-// session only through postMessage to this page.
+// session only through postMessage to this page. A pop-out window holds one more such frame, which this page runs.
 (() => {
   const token = document.body.dataset.token;
   const $ = (id) => document.getElementById(id);
@@ -399,6 +399,7 @@
         break;
       case "closing":
         orb.closing = true;
+        popouts.closeAll();
         setAttached(false, "orb stopped");
         notice("orb stopped; this window can be closed");
         break;
@@ -618,8 +619,8 @@
   mic.addEventListener("pointercancel", micRelease);
   addEventListener("mouseup", micRelease);
 
-  function userActive() {
-    return !!(navigator.userActivation && navigator.userActivation.isActive);
+  function userActive(view = window) {
+    return !!(view.navigator.userActivation && view.navigator.userActivation.isActive);
   }
   function ask(text, { kind, page }, { speak, ref, active }) {
     send({ type: "ask", text, speak, ref, active, kind, page });
@@ -656,18 +657,23 @@
     frameOf(source) {
       for (const [kind, pages] of [["panel", orb.panels], ["widget", orb.widgets]]) {
         const found = [...pages.entries()].find(([, p]) => p.iframe && p.iframe.contentWindow === source);
-        if (found) return { kind, name: found[0], iframe: found[1].iframe };
+        if (found) return { kind, name: found[0], iframe: found[1].iframe, view: window, url: found[1].url };
       }
-      return null;
+      return popouts.frameOf(source);
     },
     handle(ev) {
       const m = ev.data || {};
-      if (!["send", "speak", "stop", "action", "command", "key"].includes(m.orb)) return;
+      if (!["send", "speak", "stop", "action", "command", "key", "popout"].includes(m.orb)) return;
       const frame = this.frameOf(ev.source);
       if (!frame) return;
       if (m.orb === "stop") { stopNow(); return; }
-      if (m.orb === "key") { if (m.code === "Escape") escapeKey(); return; }
-      const active = userActive() && document.activeElement === frame.iframe;
+      if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape(frame.popout) : escapeKey(); return; }
+      const active = userActive(frame.view) && frame.view.document.activeElement === frame.iframe;
+      if (m.orb === "popout") {
+        const refusal = active ? popouts.show(frame, m) : "orb.popout works only during a click or key press";
+        ev.source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
+        return;
+      }
       if (m.orb === "action") {
         const ref = `action:${this.window}:${++this.seq}`;
         this.pending.set(ref, { source: ev.source, id: m.id });
@@ -706,15 +712,15 @@
       p.source.postMessage({ orb: "reject", id: p.id, error }, "*");
     },
     broadcastState(state) {
-      for (const pages of [orb.panels, orb.widgets]) {
+      for (const pages of [orb.panels, orb.widgets, popouts.live()]) {
         for (const p of pages.values()) if (p.iframe) p.iframe.contentWindow.postMessage({ orb: "state", state }, "*");
       }
     },
   };
   addEventListener("message", (ev) => panelsBridge.handle(ev));
 
-  function sandboxedFrame(url) {
-    const iframe = document.createElement("iframe");
+  function sandboxedFrame(url, owner = document) {
+    const iframe = owner.createElement("iframe");
     iframe.sandbox = "allow-scripts allow-forms allow-popups allow-modals";
     iframe.referrerPolicy = "no-referrer";
     iframe.src = url;
@@ -726,6 +732,62 @@
       p.iframe.contentWindow.postMessage({ orb: "data", data: p.data, at: p.data_at }, "*");
     }
   }
+
+  const popouts = {
+    open: new Map(), // "kind/name" -> { kind, name, url, view, document, iframe, data }
+    live() {
+      for (const [key, p] of this.open) if (p.view.closed) this.open.delete(key);
+      return this.open;
+    },
+    frameOf(source) {
+      const p = [...this.live().values()].find((p) => p.iframe && p.iframe.contentWindow === source);
+      return p ? { kind: p.kind, name: p.name, iframe: p.iframe, view: p.view, url: p.url, popout: p } : null;
+    },
+    show({ kind, name, url }, m) {
+      const address = popoutUrl(url, m.file);
+      if (!address) return "orb.popout shows one of the page's own .html files";
+      const key = `${kind}/${name}`;
+      let p = this.live().get(key);
+      if (!p) {
+        const view = window.open("", "_blank", popoutFeatures(m));
+        if (!view) return "the pop-out window was blocked";
+        p = { kind, name, url, view, document: null, iframe: null, data: null };
+        this.open.set(key, p);
+      }
+      this.wire(p);
+      const iframe = sandboxedFrame(new URL(address, location.href).href, p.document);
+      iframe.style.cssText = "display:block;border:0;width:100vw;height:100vh";
+      iframe.addEventListener("load", () => {
+        postData(p);
+        iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
+        iframe.focus();
+      });
+      Object.assign(p, { url, iframe, data: m.data });
+      p.document.body.replaceChildren(iframe);
+      p.view.focus();
+      return null;
+    },
+    wire(p) {
+      if (p.document === p.view.document) return;
+      p.document = p.view.document;
+      p.document.title = `${p.name} · orb`;
+      p.document.body.style.cssText = `margin:0;overflow:hidden;background:${getComputedStyle(document.documentElement).getPropertyValue("--orb-bg")}`;
+      p.view.addEventListener("message", (ev) => panelsBridge.handle(ev));
+      p.view.addEventListener("keydown", (ev) => { if (ev.code === "Escape" && !ev.repeat) this.escape(p); });
+    },
+    escape(p) {
+      if (orb.state === "speaking") stopNow();
+      else p.view.close();
+    },
+    close(kind, name) {
+      this.open.get(`${kind}/${name}`)?.view.close();
+      this.open.delete(`${kind}/${name}`);
+    },
+    closeAll() {
+      for (const p of [...this.open.values()]) this.close(p.kind, p.name);
+    },
+  };
+  addEventListener("pagehide", () => popouts.closeAll());
 
   function paneOf(w) {
     return w.pane_width > 0 && w.pane_height > 0 ? { pane_width: w.pane_width, pane_height: w.pane_height } : {};
@@ -778,7 +840,7 @@
       grip.title = "drag to resize";
       frame.append(edges[0], iframe, ...edges.slice(1), grip);
       $("widgets").appendChild(frame);
-      orb.widgets.set(w.name, { name: w.name, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
+      orb.widgets.set(w.name, { name: w.name, url: w.url, description: w.description, data: w.data, data_at: w.data_at, corner: w.corner, size,
                                 place: placed ? { x: w.x, y: w.y, ...size, ...paneOf(w) } : null, refPane: null, frame, iframe, edges, feed_error: null, page_error: null });
       this.drag(w.name, edges[0], (start, dx, dy) => ({ ...start, left: start.left + dx, top: start.top + dy }));
       edges.slice(1).forEach((edge, i) => this.drag(w.name, edge, (start, dx, dy, pane) => resizedFromEdge(WIDGET_SIDES[i + 1], start, dx, dy, pane)));
@@ -870,6 +932,7 @@
     close(name) {
       const p = orb.widgets.get(name);
       if (!p) return;
+      popouts.close("widget", name);
       p.frame.remove();
       orb.widgets.delete(name);
       this.renderList();
@@ -1337,6 +1400,7 @@
     close(name) {
       const p = orb.panels.get(name);
       if (!p) return;
+      popouts.close("panel", name);
       p.tab.remove();
       p.box.remove();
       orb.panels.delete(name);
