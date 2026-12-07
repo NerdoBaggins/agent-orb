@@ -102,8 +102,13 @@ if (typeof window !== "undefined") {
       },
       popout(file, data, options) {
         if (!isActive()) return Promise.reject(new Error("orb.popout works only during a click or key press"));
-        const asked = { orb: "popout", file, data: data === undefined ? null : data,
-                        width: options && options.width, height: options && options.height };
+        let asked;
+        try {
+          asked = structuredClone({ orb: "popout", file, data: data === undefined ? null : data,
+                                    width: options && options.width, height: options && options.height });
+        } catch (error) {
+          return Promise.reject(error);
+        }
         if (nextPopout) {
           Object.assign(nextPopout.message, asked);
           return nextPopout.answered;
@@ -113,12 +118,7 @@ if (typeof window !== "undefined") {
           pending.set(message.id, { resolve, reject });
           setTimeout(() => {
             nextPopout = null;
-            try {
-              post(message);
-            } catch (error) {
-              pending.delete(message.id);
-              reject(error);
-            }
+            post(message);
           }, 0);
         });
         nextPopout = { message, answered };
