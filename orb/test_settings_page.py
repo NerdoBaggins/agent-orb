@@ -4,6 +4,8 @@ import json
 import pytest
 
 from orb.config import private_config_path
+from orb.test_menu_page import open_menu
+from orb.test_menu_page import open_settings as open_settings_panel
 from orb.test_panel_bridge import run_page
 from orb.test_server import make
 
@@ -18,8 +20,7 @@ def saved(root, name, title):
 
 
 async def open_settings(page):
-    await page.hover(".bar")
-    await page.click("#settings-toggle")
+    await open_settings_panel(page)
     await page.wait_for_selector("#builtin-settings .settings-sec")
 
 
@@ -81,7 +82,7 @@ def test_which_sections_are_open_is_remembered_when_the_panel_is_closed_and_open
     async def act(page):
         await open_settings(page)
         await page.click(section("theme", ".settings-sec-toggle"))
-        await page.hover(".bar")
+        await open_menu(page)
         await page.click("#settings-toggle")
         await page.wait_for_function("() => !window.orbPage.orb.panels.has('settings')")
         await open_settings(page)
@@ -225,7 +226,7 @@ def test_a_panel_folder_added_in_settings_lists_its_panels_in_the_menu_and_remov
     seen = {}
 
     async def titles(page):
-        await page.hover(".bar")
+        await open_menu(page)
         await page.click("#bar-panels")
         await page.wait_for_selector("#panels-list .panel-pick")
         names = await page.evaluate("() => [...document.querySelectorAll('#panels-list .panel-pick .panel-name')].map(n => n.textContent)")
@@ -239,7 +240,6 @@ def test_a_panel_folder_added_in_settings_lists_its_panels_in_the_menu_and_remov
         await page.click(section("panel", ".dir-add-button"))
         await page.wait_for_selector(section("panel", ".dir-msg.ok"))
         seen["added"] = await titles(page)
-        await page.hover(".bar")
         await page.click(section("panel", ".dir-remove"))
         await page.wait_for_selector(section("panel", ".dir-row.removed"))
         seen["removed"] = await titles(page)
@@ -286,11 +286,10 @@ def test_the_menu_does_not_offer_a_removed_folders_panels_while_its_list_reloads
         await page.fill(section("panel", ".dir-add input"), str(extra))
         await page.click(section("panel", ".dir-add-button"))
         await page.wait_for_selector(section("panel", ".dir-msg.ok"))
-        await page.hover(".bar")
+        await open_menu(page)
         await page.click("#bar-panels")
         await page.wait_for_selector("#panels-list .panel-pick:has-text('Chart')")
         await page.click("#panels-list .panel-menu-close")
-        await page.hover(".bar")
         await page.click(section("panel", ".dir-remove"))
         await page.wait_for_selector(section("panel", ".dir-row.removed"))
 
@@ -299,7 +298,7 @@ def test_the_menu_does_not_offer_a_removed_folders_panels_while_its_list_reloads
             await route.continue_()
 
         await page.route("**/panels", slow)
-        await page.hover(".bar")
+        await open_menu(page)
         await page.click("#bar-panels")
         seen["while_reloading"] = await names(page)
         await page.wait_for_selector("#panels-list .panel-pick")
@@ -372,7 +371,7 @@ def test_open_all_is_remembered_when_the_panel_is_closed_and_opened_again(tmp_pa
     async def act(page):
         await open_settings(page)
         await page.click("#builtin-settings .settings-toggle-all")
-        await page.hover(".bar")
+        await open_menu(page)
         await page.click("#settings-toggle")
         await page.wait_for_function("() => !window.orbPage.orb.panels.has('settings')")
         await open_settings(page)

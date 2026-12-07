@@ -17,7 +17,7 @@ const FOLDER_SECTIONS = [
   {
     kind: "widget", name: "Widget folders", noun: "widgets", where: "the widgets list",
     ask: "In the orb's Settings page, explain the widget folders section to me aloud in a few sentences: what an added folder is, how it differs from the default folders, and which folders I have added right now. Plain language, no file paths read out.",
-    purpose: "Widgets in these folders appear in the bar's widgets list.",
+    purpose: "Widgets in these folders appear in the menu's widgets list.",
   },
 ];
 

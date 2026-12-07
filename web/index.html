@@ -8,52 +8,70 @@
 {{THEME}}
 </head>
 <body data-token="{{TOKEN}}" data-state="idle">
-<header class="bar">
-  <span class="bar-title">ORB</span>
-  <span class="bar-repo" id="repo">{{REPO}}</span>
-  <span class="bar-link" id="attach">connecting…</span>
-  <span id="bar-state" title="The orb's state while it is hidden"></span>
-  <span id="bar-wake" class="bar-wake" hidden></span>
-  <button id="bar-unread" type="button" title="Replies that finished while you were away; click to mark them seen" hidden></button>
-  <span class="bar-tasks-wrap">
-    <button id="bar-tasks" type="button" title="What the agent is running in the background" hidden></button>
-    <div id="tasks-list" hidden></div>
-  </span>
-  <span class="bar-widgets-wrap">
-    <button class="bar-btn" id="bar-widgets" type="button" title="Your widgets over the orb; tick one to show it" hidden>widgets</button>
-    <div id="widgets-list" hidden></div>
-  </span>
-  <span class="bar-panels-wrap">
-    <button class="bar-btn" id="bar-panels" type="button" title="Every panel you can open, and where each comes from">panels</button>
-    <div id="panels-list" hidden></div>
-  </span>
-  <button class="bar-btn" id="settings-toggle" type="button" title="Open the settings panel: the folders the orb searches, and other things you set once">settings</button>
-  <button class="bar-btn" id="transcript-toggle" type="button" title="Show or hide the transcript (T)">transcript</button>
-  <button class="bar-btn" id="releases-toggle" type="button" title="Show or hide the release notes (R)">release notes</button>
-  <button class="bar-btn" id="type-toggle" type="button" title="Show or hide the box to type a request in (Enter opens it)">type</button>
-  <button class="bar-btn" id="voice-toggle" type="button" title="Mute or unmute the orb's speech (M)">voice</button>
-  <label class="bar-speed" title="Voice speed">
-    speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1" aria-label="Voice speed">
-    <span id="speed-value">1.00×</span>
-  </label>
-  <label class="bar-size" title="Orb size; the mark is normal">
-    size <input id="size" type="range" min="0.5" max="2" step="0.05" value="1" list="size-normal" aria-label="Orb size">
-    <datalist id="size-normal"><option value="1"></option></datalist>
-    <span id="size-value">normal</span>
-  </label>
-  <label class="bar-options" id="stt-pick" title="The engine that turns your speech into text" hidden>hearing <select id="stt-select" aria-label="Transcription engine"></select></label>
-  <label class="bar-options" id="tts-pick" title="The voice the orb speaks in" hidden>speech <select id="tts-select" aria-label="Speech engine"></select></label>
-  <label class="bar-options" id="voice-pick" title="The current engine's voice" hidden>voice <select id="voice-select" aria-label="Voice"></select></label>
-  <label class="bar-options" id="stream-pick" title="Play each sentence while it is still being spoken, so speech starts sooner" hidden><input type="checkbox" id="stream-toggle" aria-label="Stream speech"> stream speech (start sooner)</label>
-  <label class="bar-options" id="theme-pick" title="Styles the controls and every panel" hidden>theme <select id="theme-select" aria-label="Theme"></select></label>
-  <label class="bar-options" id="skin-pick" hidden>skin <select id="skin-select" aria-label="Skin"></select></label>
-  <span class="bar-options" id="skin-options"></span>
-  <span class="bar-engines" id="engines"></span>
-</header>
+<button id="menu-button" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menu" title="Menu">
+  <span id="bar-state"></span>
+  <span id="badge-unread" class="badge" hidden></span>
+  <span id="badge-muted" class="badge" hidden><svg viewBox="0 0 12 12"><path d="M1 4h2l3-3v10L3 8H1z" fill="currentColor"/><path d="M7.5 4l4 4m0-4l-4 4" stroke="currentColor" stroke-width="1.4"/></svg></span>
+</button>
+<div id="menu" class="bar" role="group" aria-label="Orb menu" hidden>
+  <header class="menu-head">
+    <div><span class="bar-title">ORB</span> <span class="bar-repo" id="repo">{{REPO}}</span></div>
+    <span class="bar-link" id="attach">connecting…</span>
+    <span id="bar-wake" class="bar-wake" hidden></span>
+    <button class="bar-btn menu-row" id="bar-unread" type="button" title="Replies that finished while you were away; click to mark them seen" hidden></button>
+  </header>
+  <section id="menu-running" title="What the agent is running in the background" hidden>
+    <h4 id="running-title">running</h4>
+    <div id="tasks-list"></div>
+  </section>
+  <section>
+    <h4>open</h4>
+    <button class="bar-btn menu-row" id="bar-panels" type="button" title="Every panel you can open, and where each comes from"><span>Panels…</span></button>
+    <button class="bar-btn menu-row" id="panels-view" type="button" title="Hide the open panels, or bring them back as they were" data-closes hidden><span>Panels on screen</span><kbd id="key-panels">P</kbd></button>
+    <button class="bar-btn menu-row" id="releases-toggle" type="button" title="Show or hide the release notes (R)" data-closes><span>Release notes</span><kbd>R</kbd></button>
+    <button class="bar-btn menu-row" id="settings-toggle" type="button" title="Show or hide the settings panel: size, theme, skin, speech engines, folders" data-closes><span>Settings</span></button>
+    <button class="bar-btn menu-row" id="transcript-toggle" type="button" title="Show or hide the transcript (T)" data-closes><span>Transcript</span><kbd>T</kbd></button>
+    <button class="bar-btn menu-row" id="type-toggle" type="button" title="Show or hide the box to type a request in (Enter opens it)" data-closes><span>Type</span><kbd>↵</kbd></button>
+  </section>
+  <section id="menu-widgets" hidden>
+    <h4 title="Your widgets over the orb; tick one to show it">widgets</h4>
+    <div id="widgets-list"></div>
+    <button class="bar-btn menu-row" id="arrange-widgets" type="button" title="Drag any widget anywhere on it to move it, any edge to resize it, × to hide it" data-closes hidden><span>Arrange widgets</span></button>
+  </section>
+  <section>
+    <h4>voice</h4>
+    <button class="bar-btn menu-row" id="voice-toggle" type="button" title="Mute or unmute the orb's speech (M)"><span id="voice-label">Mute</span><kbd id="key-mute">M</kbd></button>
+    <label class="bar-speed menu-row" title="Voice speed">
+      speed <input id="speed" type="range" min="0.7" max="1.6" step="0.05" value="1" aria-label="Voice speed">
+      <span id="speed-value">1.00×</span>
+    </label>
+  </section>
+</div>
+<div id="panels-list" hidden></div>
+<div id="link-trouble" role="status">connecting…</div>
+<div id="prefs-home" hidden>
+  <section id="prefs" class="settings-group">
+    <h2 class="settings-group-title">Look and speech</h2>
+    <label class="bar-options" id="stt-pick" title="The engine that turns your speech into text" hidden>hearing <select id="stt-select" aria-label="Transcription engine"></select></label>
+    <label class="bar-size" title="Orb size; the mark is normal">
+      size <input id="size" type="range" min="0.5" max="2" step="0.05" value="1" list="size-normal" aria-label="Orb size">
+      <datalist id="size-normal"><option value="1"></option></datalist>
+      <span id="size-value">normal</span>
+    </label>
+    <label class="bar-options" id="skin-pick" hidden>skin <select id="skin-select" aria-label="Skin"></select></label>
+    <span class="bar-options" id="skin-options"></span>
+    <label class="bar-options" id="tts-pick" title="The voice the orb speaks in" hidden>speech <select id="tts-select" aria-label="Speech engine"></select></label>
+    <label class="bar-options" id="stream-pick" title="Play each sentence while it is still being spoken, so speech starts sooner" hidden><input type="checkbox" id="stream-toggle" aria-label="Stream speech"> stream speech (start sooner)</label>
+    <label class="bar-options" id="theme-pick" title="Styles the controls and every panel" hidden>theme <select id="theme-select" aria-label="Theme"></select></label>
+    <label class="bar-options" id="voice-pick" title="The current engine's voice" hidden>voice <select id="voice-select" aria-label="Voice"></select></label>
+    <p class="bar-engines" title="The engines in use: hearing, then speech">engines in use: <span id="engines"></span></p>
+  </section>
+</div>
 <main id="stage">
   <section id="orb-pane">
     <canvas id="orb"></canvas>
     <div id="widgets"></div>
+    <button id="arrange-done" type="button" hidden>Done · Esc</button>
     <div id="controls">
       <div id="caption"></div>
       <textarea id="typed" rows="1" aria-label="Type to the agent" placeholder="Type to the agent" hidden></textarea>
