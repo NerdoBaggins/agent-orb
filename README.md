@@ -382,7 +382,7 @@ request sent from the window is marked as the opening page's, and its actions ar
 Each panel or widget has one such window; a later call, from the page or from the window itself, replaces what it
 shows. `Escape` closes it, but while the orb is speaking the first press only ends the speech; a press while you are
 typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel or widget, and when the
-orb window closes, reloads (a new theme or skin) or the orb stops. The call is rejected without a click, for a file
+orb window closes, reloads (a new theme or skin) or `orb stop` ends the orb. The call is rejected without a click, for a file
 that is not the page's own or is not there, and when the browser blocks the window. `width` and `height` are the
 size in pixels the window opens at, kept within 240–1200 by 160–900; they are ignored while it is already open.
 
