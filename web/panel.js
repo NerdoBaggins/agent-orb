@@ -21,12 +21,11 @@ if (typeof window !== "undefined") {
   }
 }
 (function (root, factory) {
-  const fromOrbPage = (source) => source === root.parent || (!!root.parent.opener && source === root.parent.opener);
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.orb = factory()({
     post: (m) => root.parent.postMessage(m, "*"),
     isActive: () => !!(root.navigator && root.navigator.userActivation && root.navigator.userActivation.isActive),
-    listen: (fn) => root.addEventListener("message", (ev) => { if (fromOrbPage(ev.source)) fn(ev.data || {}); }),
+    listen: (fn) => root.addEventListener("message", (ev) => { if (ev.source === root.parent) fn(ev.data || {}); }),
     onKey: (fn) => root.addEventListener("keydown", fn),
   });
 })(typeof window !== "undefined" ? window : globalThis, function () {

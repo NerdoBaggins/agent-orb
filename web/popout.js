@@ -7,9 +7,9 @@ function popoutUrl(pageUrl, files, file) {
   return `${pageUrl.replace(/[^/]*$/, "")}${file.split("/").map(encodeURIComponent).join("/")}?popout=1`;
 }
 
-function popoutFeatures(asked) {
+function popoutSize(asked) {
   const side = (key) => Math.round(Math.min(POPOUT_MAX[key], Math.max(POPOUT_MIN[key], Number(asked[key]) || POPOUT_SIZE[key])));
-  return `popup,width=${side("width")},height=${side("height")}`;
+  return { width: side("width"), height: side("height") };
 }
 
-if (typeof module !== "undefined") module.exports = { POPOUT_SIZE, POPOUT_MIN, POPOUT_MAX, popoutUrl, popoutFeatures };
+if (typeof module !== "undefined") module.exports = { POPOUT_SIZE, POPOUT_MIN, POPOUT_MAX, popoutUrl, popoutSize };

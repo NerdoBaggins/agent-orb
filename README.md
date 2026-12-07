@@ -376,25 +376,25 @@ session.
 | `orb.send(text, {speak})` | sends a request into the session from a click, and resolves with the reply |
 | `orb.speak(text)` | reads text aloud, with no agent turn |
 | `orb.stop()` | stops the speech, or the turn in flight |
-| `orb.popout(file, data, {width, height})` | from a click, opens one of the page's own HTML files in a window of its own ([Pop-out windows](#pop-out-windows)) |
+| `orb.popout(file, data, {width, height})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
 | `orb.action(name, args)` | runs one of your actions (below) and resolves with its answer |
 | `orb.command(name, argument)` | from a click, runs a built-in command your `commands` list allows ([Built-in commands](#built-in-commands)) and resolves once it ran |
 | `orb.state`, `orb.on("state", fn)` | what the orb is doing: `idle`, `listening`, `transcribing`, `thinking`, `speaking` |
 | `orb.data`, `orb.on("data", fn)` | the latest output of the panel's feed (below) |
 
-### Pop-out windows
+### Pop-out modal
 
 A panel or widget that needs more room than it has calls `orb.popout("detail.html", data)` from a click or key press.
-The orb opens that file, from the page's own folder or one folder down, in a separate window: sandboxed as the page is,
-with the same theme and `orb.*` functions, and with `data` as its `orb.data` (the feed's output does not reach it). A
-request sent from the window is marked as the opening page's, and its actions are that page's.
+The orb shows that file, from the page's own folder or one folder down, in a modal inside the orb window: sandboxed as
+the page is, with the same theme and `orb.*` functions, and with `data` as its `orb.data` (the feed's output does not
+reach it). A request sent from the modal is marked as the opening page's, and its actions are that page's.
 
-Each panel or widget has one such window; a later call, from the page or from the window itself, replaces what it
-shows. `Escape` closes it, but while the orb is speaking the first press only ends the speech; a press while you are
-typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel or widget, and when the
-orb window closes, reloads (a new theme or skin) or `orb stop` ends the orb. The call is rejected without a click, for a file
-that is not the page's own or is not there, and when the browser blocks the window. `width` and `height` are the
-size in pixels the window opens at, kept within 240–1200 by 160–900; they are ignored while it is already open.
+There is one modal; a later call, from any page or from the modal itself, replaces what it shows. Its `×` button, a click
+on the dimmed backdrop and `Escape` close it, but while the orb is speaking the first `Escape` only ends the speech; a
+press while you are typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel
+or widget that opened it, and when the orb page reloads (a new theme or skin) or `orb stop` ends the orb. The call is
+rejected without a click and for a file that is not the page's own or is not there. `width` and `height` are the size
+in pixels of the modal's page, kept within 240–1200 by 160–900 and then within the orb window; what does not fit scrolls.
 
 **Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`), in any of the panel
 folders in [Where your things live](#where-your-things-live). A saved panel reloads itself when its files change.

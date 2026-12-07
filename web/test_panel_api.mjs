@@ -130,9 +130,9 @@ function harness({ active = true } = {}) {
   await tick();
   assert.equal(h.posted.length, 3, "two pop-outs in one task are posted once");
   assert.deepEqual(h.posted[2], { orb: "popout", id: h.posted[2].id, file: "second.html", data: null, width: undefined, height: undefined });
-  h.deliver({ orb: "reject", id: h.posted[2].id, error: "the pop-out window was blocked" });
-  await assert.rejects(first, /blocked/);
-  await assert.rejects(second, /blocked/);
+  h.deliver({ orb: "reject", id: h.posted[2].id, error: "the orb has stopped" });
+  await assert.rejects(first, /has stopped/);
+  await assert.rejects(second, /has stopped/);
 
   const later = h.api.popout("third.html");
   await tick();
