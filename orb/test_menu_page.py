@@ -822,3 +822,29 @@ def test_while_arranging_the_menu_button_reads_done_in_the_kept_clear_corner_and
     asyncio.run(run_page(tmp_path, panels, act, server))
     assert seen == {"reads": "Done", "named": "Done arranging (Escape)", "pane": pane, "clickable": True, "whole": True,
                     "kept_clear": True, "after": [False, False, ""]}
+
+
+@pytest.mark.timeout(60)
+def test_a_themes_bar_options_rules_space_and_tint_the_rows_in_settings(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.add_style_tag(content=".bar-options { padding: 9px; gap: 23px; } .bar-options input { accent-color: rgb(1, 2, 3); }")
+        await open_settings(page)
+        seen["row"] = await page.evaluate("""() => { const row = getComputedStyle(document.getElementById('stream-pick'));
+            return [row.paddingTop, row.columnGap, getComputedStyle(document.getElementById('stream-toggle')).accentColor]; }""")
+
+    asyncio.run(run_page(tmp_path, [], act, make(tmp_path, voice=True)))
+    assert seen == {"row": ["9px", "23px", "rgb(1, 2, 3)"]}
+
+
+@pytest.mark.timeout(60)
+def test_a_labelled_row_in_settings_lays_its_name_and_control_side_by_side(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await open_settings(page)
+        seen["display"] = await page.evaluate("getComputedStyle(document.getElementById('stream-pick')).display")
+
+    asyncio.run(run_page(tmp_path, [], act, make(tmp_path, voice=True)))
+    assert seen == {"display": "flex"}

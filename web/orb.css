@@ -213,13 +213,13 @@ body.corner-on-orb #tabs { padding-right: 8px; } /* the menu button sits on the 
 .panel-menu-row .panel-folder { margin-right: 12px; }
 #builtin-settings { padding: 22px 28px 40px; font-size: 14px; line-height: 1.45; color: var(--orb-fg); }
 #builtin-settings > * { max-width: 780px; }
-#prefs label { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+:where(#prefs) label { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
 #prefs label[hidden], #prefs [hidden] { display: none; }
 #prefs label.unavailable { opacity: 0.45; }
 :where(#prefs) select { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
 :where(#prefs) select option { background: var(--orb-surface); color: var(--orb-fg); }
-#prefs input { accent-color: var(--orb-accent); }
-.bar-options { display: block; }
+:where(#prefs) input { accent-color: var(--orb-accent); }
+:where(.bar-options) { display: block; }
 .bar-engines { margin: 6px 0 0; font-size: 12px; color: var(--orb-dim); }
 .settings-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .settings-title { margin: 0; color: var(--orb-accent); font-size: 18px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }
