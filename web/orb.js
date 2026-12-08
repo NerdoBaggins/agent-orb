@@ -806,7 +806,6 @@
         const dx = ev.clientX - down.clientX, dy = ev.clientY - down.clientY;
         if (!dx && !dy) return;
         this.box.classList.add("dragged");
-        // The dialog stays centred, so each edge moves half of what its size does.
         this.size(Math.max(POPOUT_MIN.width, start.width + 2 * dx), Math.max(POPOUT_MIN.height, start.height + 2 * dy));
       };
       down.preventDefault();
@@ -834,7 +833,6 @@
   };
   $("popout-close").addEventListener("click", () => popouts.dismiss());
   $("popout-grip").addEventListener("pointerdown", (ev) => popouts.drag(ev));
-  // A press that starts on the modal and ends on the backdrop, or the other way round, still clicks the dialog.
   let pressedBackdrop = false, releasedBackdrop = false;
   popouts.box.addEventListener("pointerdown", (ev) => { pressedBackdrop = ev.target === popouts.box; releasedBackdrop = false; });
   popouts.box.addEventListener("pointerup", (ev) => { releasedBackdrop = ev.target === popouts.box; });
