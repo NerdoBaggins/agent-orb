@@ -200,8 +200,8 @@ shows on the menu button and in the title, cleared when you look at the window, 
 **Talking while it works.** While the session is busy, the orb answers repeat, status and "what did I miss?" itself,
 and holds anything else to send as your next request when the turn ends.
 
-**Muting.** `Mute` in the menu or `M` mutes the orb: speech stops at once, nothing is rendered while
-muted, and a reply that arrives muted is not read on unmute.
+**Muting.** `Mute` in the menu or `M` mutes the orb: speech stops at once, no reply is rendered while
+muted, and a reply that arrives muted is not read on unmute. A speaker button you click still reads its text.
 
 **Closing.** Closing the window ends the orb: the server exits 20 seconds after its last window goes, and `orb stop`
 ends it at once. The window keeps the outcome of your last try (what it heard, or why it could not listen) until the

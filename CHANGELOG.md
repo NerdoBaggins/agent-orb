@@ -7,6 +7,8 @@ that has one adds it under Unreleased.
 
 ### Changed
 
+- Mute silences replies only: a speaker button you click, in the transcript or a panel's `orb.speak`, reads its text
+  while the orb is muted.
 - The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
   menu below it with the running tasks, panels, release notes, settings, transcript, type, widgets, mute and speed, and
   the button again, a click outside or `Escape` closes it. The button shows the orb's state, with badges for unread

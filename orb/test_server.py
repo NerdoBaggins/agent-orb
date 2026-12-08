@@ -2817,14 +2817,22 @@ def test_a_panel_speak_without_a_click_or_key_press_says_nothing(tmp_path, activ
     run(go())
 
 
-def test_a_panel_cannot_make_a_busy_or_muted_orb_speak(tmp_path):
+def test_a_panel_cannot_make_a_busy_orb_speak(tmp_path):
     async def go():
         server = make(tmp_path, voice=True)
         server.state = "thinking"
         await server.speak_text("not now")
-        server.state, server.voice = "idle", False
-        await server.speak_text("muted")
-        assert server.tts.rendered == [] and server.state == "idle"
+        assert server.tts.rendered == [] and server.state == "thinking"
+    run(go())
+
+
+def test_a_speaker_click_speaks_while_the_orb_is_muted(tmp_path):
+    async def go():
+        server = make(tmp_path, voice=True)
+        server.voice = False
+        await server.speak_text("Read this anyway.")
+        await server.speaking
+        assert server.tts.rendered == ["Read this anyway."]
     run(go())
 
 
