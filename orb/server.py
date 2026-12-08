@@ -1152,13 +1152,10 @@ class OrbServer:
         idle, like a request."""
         if not text.strip() or self.state != "idle" or not self.tts:
             return
-        if not self.voice:
-            await self.notify("info", "the orb is muted")
-            return
         log.info("the page asked to read %d chars aloud", len(text))
         self.last_said = text
         await self.set_state("speaking", said)
-        self.speaking = asyncio.create_task(self.speak(text, said=said))
+        self.speaking = asyncio.create_task(self.say(text, said=said))
 
     async def stop_speaking(self) -> None:
         if self.speaking and not self.speaking.done():
@@ -1853,7 +1850,7 @@ class OrbServer:
         await self.broadcast({"type": "speed", "value": speed})
 
     async def set_voice(self, on: bool) -> None:
-        """Muting stops speech at once; while muted nothing is rendered, so a cloud engine is not called. Kept in
+        """Muting stops speech at once; while muted no reply is rendered, so a cloud engine is called only for a clicked speaker. Kept in
         the user's config for this repo."""
         log.info("voice %s", "on" if on else "muted")
         self.voice = on
@@ -1931,6 +1928,9 @@ class OrbServer:
         if not self.voice:
             await self.set_state(self.resume_state())
             return
+        await self.say(text, follow_up, said)
+
+    async def say(self, text: str, follow_up: bool = False, said: str | None = None) -> None:
         sentences = split_sentences(speakable(text))
         self.played.clear()
         await self.set_state("speaking", said)
