@@ -4,6 +4,9 @@ import json
 import re
 
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
+NOTE = re.compile(r"<note>(.*?)</note>", re.DOTALL)
+WILL_NOTIFY_AGAIN = ("stopped with background work of its own still running",
+                     "is being resumed with them and will notify again")
 BACKGROUND_TOOLS = {"Bash": "shell", "Agent": "agent", "Task": "agent"}
 
 
@@ -17,52 +20,69 @@ def _blocks(entry: dict) -> list:
     return content if isinstance(content, list) else []
 
 
-def _finished_ids(entries: list[dict]) -> set[str]:
-    """Task ids Claude Code has reported done: its task-notification deliveries, and TaskStop calls."""
-    done = set()
-    for entry in entries:
-        attachment = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
-        if attachment.get("type") == "queued_command" and attachment.get("commandMode") == "task-notification":
-            done.update(TASK_ID.findall(str(attachment.get("prompt", ""))))
-        message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
-        if entry.get("type") == "user" and str(message.get("content", "")).startswith("<task-notification>"):
-            done.update(TASK_ID.findall(str(message["content"])))
-        for block in _blocks(entry):
-            if isinstance(block, dict) and block.get("type") == "text" and block.get("text", "").startswith("<task-notification>"):
-                done.update(TASK_ID.findall(block["text"]))
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "TaskStop":
-                done.add(str((block.get("input") or {}).get("task_id", "")))
-    return done
+def _notifications(entry: dict) -> list[str]:
+    attachment = entry.get("attachment") if isinstance(entry.get("attachment"), dict) else {}
+    message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+    texts = []
+    if attachment.get("type") == "queued_command" and attachment.get("commandMode") == "task-notification":
+        texts.append(attachment.get("prompt"))
+    if entry.get("type") == "queue-operation" and entry.get("operation") == "enqueue":
+        texts.append(entry.get("content"))
+    if entry.get("type") == "user":
+        texts.append(message.get("content"))
+    texts += [b.get("text") for b in _blocks(entry) if isinstance(b, dict) and b.get("type") == "text"]
+    return [t for t in texts if isinstance(t, str) and t.startswith("<task-notification>")]
+
+
+def _ended_ids(notification: str) -> list[str]:
+    header = notification.split("<result>", 1)[0]
+    note = NOTE.search(header)
+    if note and any(marker in note.group(1) for marker in WILL_NOTIFY_AGAIN):
+        return []
+    return TASK_ID.findall(header)
 
 
 def claude_running_tasks(entries: list[dict] | None) -> list[dict]:
-    """Background shells and agents a Claude Code transcript started and has not yet reported finished: those asked
-    to run in the background, and agents Claude Code ran in the background by itself, which it records as async in
-    the tool's result rather than in its input. The user stopping the background agents is recorded with no ids, and
-    ends every agent running then."""
-    started, asked = {}, set()
-    for entry in entries or ():
-        for block in _blocks(entry):
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in BACKGROUND_TOOLS:
-                started[block.get("id")] = task(BACKGROUND_TOOLS[block["name"]],
-                                                str((block.get("input") or {}).get("description") or block["name"]),
-                                                entry.get("timestamp"))
-                if (block.get("input") or {}).get("run_in_background"):
-                    asked.add(block.get("id"))
-    running = {}
+    """Background shells and agents a Claude Code transcript started or resumed and has not since reported finished:
+    those asked to run in the background, agents Claude Code ran in the background by itself, which it records as
+    async in the tool's result rather than in its input, and agents resumed by a message, from the time of the
+    resume. The user stopping the background agents is recorded with no ids, and ends every agent running then."""
+    started, asked, descriptions, running, seen, ended_at = {}, set(), {}, {}, set(), {}
     for entry in entries or ():
         if entry.get("type") == "system" and entry.get("subtype") == "agents_killed":
             running = {task_id: t for task_id, t in running.items() if t["kind"] != "agent"}
-            continue
+        for block in _blocks(entry) if entry.get("type") == "assistant" else ():
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            given = block.get("input") or {}
+            if block.get("name") == "TaskStop":
+                running.pop(str(given.get("task_id", "")), None)
+            elif block.get("name") in BACKGROUND_TOOLS:
+                started[block.get("id")] = task(BACKGROUND_TOOLS[block["name"]],
+                                                str(given.get("description") or block["name"]),
+                                                entry.get("timestamp"))
+                if given.get("run_in_background"):
+                    asked.add(block.get("id"))
+        for text in _notifications(entry):
+            if text not in seen:
+                seen.add(text)
+                for task_id in _ended_ids(text):
+                    running.pop(task_id, None)
+                    ended_at[task_id] = entry.get("timestamp") or ""
         result = entry.get("toolUseResult")
         if not isinstance(result, dict):
             continue
+        at = entry.get("timestamp") or ""
+        resumed = str(result.get("resumedAgentId") or "")
+        if resumed and ended_at.get(resumed, "") <= at:
+            running[resumed] = task("agent", descriptions.get(resumed, "Agent"), entry.get("timestamp"))
         task_id = result.get("backgroundTaskId") or result.get("agentId")
         use_id = next((b.get("tool_use_id") for b in _blocks(entry) if isinstance(b, dict) and b.get("tool_use_id")), None)
-        if task_id and use_id in started and (use_id in asked or result.get("isAsync") is True):
-            running[str(task_id)] = started[use_id]
-    done = _finished_ids(entries or [])
-    return [t for task_id, t in running.items() if task_id not in done]
+        if task_id and use_id in started:
+            descriptions[str(task_id)] = started[use_id]["description"]
+            if (use_id in asked or result.get("isAsync") is True) and ended_at.get(str(task_id), "") <= at:
+                running[str(task_id)] = started[use_id]
+    return list(running.values())
 
 
 def copilot_running_tasks(listed: list[dict]) -> list[dict]:
