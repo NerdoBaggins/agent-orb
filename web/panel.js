@@ -20,6 +20,25 @@ if (typeof window !== "undefined") {
     }
   }
 }
+// The orb sizes its pop-out modal to the height reported here. A height that moves only because that resize moved the
+// viewport's is followed twice and no further, so a page sized in viewport units cannot grow without end.
+function reportHeight(root) {
+  const page = root.document.documentElement;
+  let measured, width, height, echoes = 0;
+  const report = () => {
+    const content = Math.ceil(page.getBoundingClientRect().height);
+    const echo = measured !== undefined && root.innerWidth === width && root.innerHeight !== height;
+    width = root.innerWidth;
+    height = root.innerHeight;
+    if (content === measured) return;
+    measured = content;
+    echoes = echo ? echoes + 1 : 0;
+    if (echoes > 2) return;
+    root.parent.postMessage({ orb: "height", height: content }, "*");
+  };
+  root.addEventListener("resize", report);
+  new root.ResizeObserver(report).observe(page);
+}
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.orb = factory()({
@@ -28,6 +47,7 @@ if (typeof window !== "undefined") {
     listen: (fn) => root.addEventListener("message", (ev) => { if (ev.source === root.parent) fn(ev.data || {}); }),
     onKey: (fn) => root.addEventListener("keydown", fn),
   });
+  if (root.document) reportHeight(root);
 })(typeof window !== "undefined" ? window : globalThis, function () {
   return function createOrbApi({ post, isActive, listen, onKey }) {
     const pending = new Map();
@@ -104,7 +124,7 @@ if (typeof window !== "undefined") {
         let asked;
         try {
           asked = structuredClone({ orb: "popout", file, data: data === undefined ? null : data,
-                                    width: options && options.width, height: options && options.height });
+                                    width: options && options.width });
         } catch (error) {
           return Promise.reject(error);
         }

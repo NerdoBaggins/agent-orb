@@ -30,7 +30,7 @@ DETAIL = """<!doctype html><html><head></head><body style="margin:0">
   send.onclick = () => orb.send("about this").then((r) => { reply.textContent = r; });
   speak.onclick = () => orb.speak("a long sentence to read ".repeat(40));
   again.onclick = () => orb.popout("detail.html", {title: "From the pop-out"});
-</script><input id="field"><div style="width:100px;height:1500px"></div><button id="last">last</button></body></html>"""
+</script><input id="field"><div id="spacer" style="width:100px;height:1500px"></div><button id="last">last</button></body></html>"""
 AFTER_POPOUT = {
     "send": "orb.send('after the popout', {speak: false})",
     "speak": "orb.speak('after the popout')",
@@ -321,19 +321,69 @@ def test_a_click_on_the_modals_heading_leaves_it_open(tmp_path):
     asyncio.run(run(check)(tmp_path))
 
 
-async def popped_at(page, width, height):
-    await on_go(opener(page), f"() => orb.popout('detail.html', {{title: 'Standup'}}, {{width: {width}, height: {height}}})")
-    await pop_out(page)
-    return await page.locator("#popout iframe").bounding_box()
+async def popped_with(page, options):
+    await on_go(opener(page), f"() => orb.popout('detail.html', {{title: 'Standup'}}, {options})")
+    return await pop_out(page)
 
 
-def test_the_modals_page_takes_the_size_asked_for_and_a_later_call_resizes_it(tmp_path):
+async def page_box(page):
+    box = await page.locator("#popout iframe").bounding_box()
+    return round(box["width"]), round(box["height"])
+
+
+async def spacer(frame, height):
+    await frame.evaluate(f"document.getElementById('spacer').style.height = '{height}px'")
+
+
+async def fitted(page, frame):
+    for _ in range(50):
+        content = await frame.evaluate("Math.ceil(document.documentElement.getBoundingClientRect().height)")
+        if abs((await page_box(page))[1] - content) <= 1:
+            return content
+        await asyncio.sleep(0.1)
+    pytest.fail(f"the modal is {(await page_box(page))[1]} high around {content} of content")
+
+
+def test_the_modals_page_takes_the_width_asked_for_and_a_later_call_resizes_it(tmp_path):
     async def check(server, page):
-        box = await popped_at(page, 500, 300)
-        assert (round(box["width"]), round(box["height"])) == (500, 300)
+        await popped_with(page, "{width: 500}")
+        assert (await page_box(page))[0] == 500
         await page.click("#popout-close")
-        box = await popped_at(page, 620, 410)
-        assert (round(box["width"]), round(box["height"])) == (620, 410)
+        await popped_with(page, "{width: 620}")
+        assert (await page_box(page))[0] == 620
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_modal_is_as_high_as_its_content_whatever_height_is_asked(tmp_path):
+    async def check(server, page):
+        frame = await popped_with(page, "{height: 700}")
+        await spacer(frame, 0)
+        assert await fitted(page, frame) < 300
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_modal_follows_its_content_through_one_change_after_another(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        heights = []
+        for extra in (0, 120, 40, 250, 10, 180, 0):
+            await spacer(frame, extra)
+            await page.wait_for_timeout(200)
+            heights.append(await fitted(page, frame))
+        assert [h - heights[0] for h in heights] == [0, 120, 40, 250, 10, 180, 0]
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_tall_content_stops_at_four_fifths_of_the_orb_window_and_scrolls(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        await page.wait_for_timeout(500)
+        assert abs((await page.locator(MODAL).bounding_box())["height"] - 0.8 * 900) <= 3
+        await frame.click("#last", timeout=3000)
+        assert await frame.evaluate("scrollY") > 0
 
     asyncio.run(run(check)(tmp_path))
 
@@ -342,14 +392,130 @@ def test_the_modals_page_takes_the_size_asked_for_and_a_later_call_resizes_it(tm
 def test_the_modal_stays_inside_a_small_orb_window_and_its_page_scrolls(tmp_path, window):
     async def check(server, page):
         await page.set_viewport_size({"width": window[0], "height": window[1]})
-        await popped_at(page, 1200, 900)
-        for selector in (MODAL, "#popout-close", "#popout iframe"):
+        frame = await popped_with(page, "{width: 1200}")
+        await page.wait_for_timeout(300)
+        for selector in (MODAL, "#popout-close", "#popout iframe", "#popout-grip"):
             box = await page.locator(selector).bounding_box()
             assert box["x"] >= 0 and box["y"] >= 0, selector
             assert box["x"] + box["width"] <= window[0] and box["y"] + box["height"] <= window[1], selector
-        frame = await shown(page)
         await frame.click("#last", timeout=3000)
         assert await frame.evaluate("scrollY") > 0
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_sized_by_its_own_viewport_does_not_keep_growing(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        await spacer(frame, 0)
+        await fitted(page, frame)
+        await frame.evaluate("document.body.style.height = 'calc(100vh + 5px)'")
+        await page.wait_for_timeout(1000)
+        settled = (await page_box(page))[1]
+        await page.wait_for_timeout(1000)
+        assert (await page_box(page))[1] == settled < 400
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_that_is_not_in_the_modal_cannot_resize_it(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        await spacer(frame, 0)
+        await fitted(page, frame)
+        before = await page_box(page)
+        await opener(page).evaluate("parent.postMessage({ orb: 'height', height: 600 }, '*')")
+        await page.wait_for_timeout(500)
+        assert await page_box(page) == before
+
+    asyncio.run(run(check)(tmp_path))
+
+
+async def grip(page):
+    box = await page.locator("#popout-grip").bounding_box()
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+async def drag(page, dx, dy):
+    x, y = await grip(page)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y + dy, steps=5)
+    await page.mouse.up()
+
+
+async def short_modal(page):
+    frame = await pop_out(page)
+    await spacer(frame, 0)
+    await fitted(page, frame)
+    return frame
+
+
+@pytest.mark.parametrize("dx, dy", [(60, 80), (-60, -10)])
+def test_dragging_the_grip_resizes_the_modal_and_keeps_the_grip_under_the_pointer(tmp_path, dx, dy):
+    async def check(server, page):
+        await short_modal(page)
+        width, height = await page_box(page)
+        x, y = await grip(page)
+        await drag(page, dx, dy)
+        assert await page_box(page) == (width + 2 * dx, height + 2 * dy)
+        assert await grip(page) == pytest.approx((x + dx, y + dy), abs=1)
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_page_under_a_drag_takes_no_pointer_until_the_drag_ends(tmp_path):
+    async def check(server, page):
+        await pop_out(page)
+        takes = lambda: page.eval_on_selector("#popout iframe", "f => getComputedStyle(f).pointerEvents")
+        await page.mouse.move(*await grip(page))
+        await page.mouse.down()
+        assert await takes() == "none"
+        await page.mouse.up()
+        assert await takes() == "auto"
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_drag_released_on_the_backdrop_stays_within_the_window_and_leaves_the_modal_open(tmp_path):
+    async def check(server, page):
+        await short_modal(page)
+        await drag(page, 695, 440)
+        await page.wait_for_timeout(300)
+        assert await is_open(page)
+        box = await page.locator(MODAL).bounding_box()
+        assert box["x"] >= 0 and box["y"] >= 0 and box["width"] <= 1400 and box["height"] <= 900
+        assert box["width"] > 1300 and box["height"] > 850
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_dragged_size_outlasts_content_changes_and_later_calls_until_the_modal_closes(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        await drag(page, 50, 60)
+        dragged = await page_box(page)
+        await spacer(frame, 300)
+        await page.wait_for_timeout(500)
+        assert await page_box(page) == dragged
+        await frame.click("#again")
+        await shown(page, "From the pop-out")
+        await page.wait_for_timeout(500)
+        assert await page_box(page) == dragged
+        await page.click("#popout-close")
+        frame = await short_modal(page)
+        assert await page_box(page) != dragged
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_press_on_the_grip_without_a_drag_leaves_the_modal_following_its_content(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        await drag(page, 0, 0)
+        await spacer(frame, 150)
+        await page.wait_for_timeout(300)
+        await fitted(page, frame)
 
     asyncio.run(run(check)(tmp_path))
 

@@ -121,7 +121,7 @@ function harness({ active = true } = {}) {
   assert.equal(h.posted.length, 0, "a pop-out is not posted in the task that asks for it");
   h.api.stop();
   await tick();
-  assert.deepEqual(h.posted, [{ orb: "stop" }, { orb: "popout", id: h.posted[1].id, file: "detail.html", data: { n: 1 }, width: 500, height: 300 }]);
+  assert.deepEqual(h.posted, [{ orb: "stop" }, { orb: "popout", id: h.posted[1].id, file: "detail.html", data: { n: 1 }, width: 500 }]);
   h.deliver({ orb: "result", id: h.posted[1].id });
   await p;
 
@@ -129,7 +129,7 @@ function harness({ active = true } = {}) {
   const second = h.api.popout("second.html");
   await tick();
   assert.equal(h.posted.length, 3, "two pop-outs in one task are posted once");
-  assert.deepEqual(h.posted[2], { orb: "popout", id: h.posted[2].id, file: "second.html", data: null, width: undefined, height: undefined });
+  assert.deepEqual(h.posted[2], { orb: "popout", id: h.posted[2].id, file: "second.html", data: null, width: undefined });
   h.deliver({ orb: "reject", id: h.posted[2].id, error: "the orb has stopped" });
   await assert.rejects(first, /has stopped/);
   await assert.rejects(second, /has stopped/);
