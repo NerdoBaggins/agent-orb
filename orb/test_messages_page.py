@@ -1,0 +1,328 @@
+import asyncio
+import json
+import struct
+
+import pytest
+
+from orb.test_menu_page import show_widget, with_widget
+from orb.test_panel_bridge import run_page
+from orb.test_server import BACKGROUND, make, skinned
+from orb.test_server_widgets import installed_widget
+
+pytestmark = pytest.mark.browser
+
+SETTLE_MS = 400
+SAMPLE_RATE = 16000
+LONG_SENTENCE_S = 5
+
+DATA_SHOWN = """<!doctype html><body><div id="out">none</div>
+<script>orb.on("data", (d) => { out.textContent = d.title; });</script></body>"""
+ACTIONS = """<!doctype html><body>
+<button id="action" style="width:200px;height:60px"
+  onclick="orb.action('missing', {}).then(() => { out.textContent = 'resolved'; }, (e) => { out.textContent = 'rejected: ' + e.message; })">a</button>
+<button id="command" style="width:200px;height:60px"
+  onclick="orb.command('clear').then(() => { out.textContent = 'resolved'; }, (e) => { out.textContent = 'rejected: ' + e.message; })">c</button>
+<div id="out">waiting</div></body>"""
+
+
+def frame_of(page, name):
+    return next(f for f in page.frames if f"/{name}/" in f.url)
+
+
+async def told(server, page, message):
+    await server.broadcast(message)
+    await page.wait_for_timeout(SETTLE_MS)
+
+
+def silence(seconds):
+    samples = int(SAMPLE_RATE * seconds)
+    return struct.pack("<I", SAMPLE_RATE) + struct.pack(f"<{samples}f", *([0.0] * samples))
+
+
+@pytest.mark.timeout(60)
+def test_a_side_answer_shows_as_the_notice(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "side", "answer": "two agents are running"})
+        seen["notice"] = await page.text_content("#notice")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["notice"] == "two agents are running"
+
+
+@pytest.mark.timeout(60)
+def test_a_waiting_message_while_thinking_names_what_the_request_waits_for_in_the_hint(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await server.set_state("thinking")
+        await told(server, page, {"type": "waiting", "text": "/compact"})
+        seen["hint"] = await page.text_content("#hint")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["hint"] == "waiting for /compact to finish"
+
+
+@pytest.mark.timeout(60)
+def test_an_attached_message_saying_detached_shows_its_reason_over_the_orb(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "attached", "attached": False, "text": "the session went away"})
+        seen["trouble"] = await page.text_content("#link-trouble")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["trouble"] == "the session went away"
+
+
+@pytest.mark.timeout(60)
+def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "speed", "value": 1.3})
+        seen["speed"] = (await page.input_value("#speed"), await page.text_content("#speed-value"))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["speed"] == ("1.3", "1.30×")
+
+
+@pytest.mark.timeout(60)
+def test_a_voices_message_refills_the_voice_picker_with_the_current_voice_selected(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "voices", "voices": {"current": "bella", "voices": [{"id": "adam", "label": "Adam"}, {"id": "bella", "label": "Bella"}]}})
+        seen["voices"] = await page.evaluate("""() => {
+          const s = document.getElementById("voice-select");
+          return [[...s.options].map((o) => o.textContent), s.value];
+        }""")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["voices"] == [["Adam", "Bella"], "bella"]
+
+
+@pytest.mark.timeout(60)
+def test_a_capture_message_with_a_reason_says_server_capture_is_off(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "capture", "capture": {"source": "browser", "reason": "no microphone found"}})
+        seen["notice"] = await page.text_content("#notice")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["notice"] == "server capture off: no microphone found"
+
+
+@pytest.mark.timeout(60)
+def test_an_enroll_message_puts_the_phrase_to_read_in_the_hint(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "enroll", "index": 1, "total": 5, "phrase": "the quick brown fox"})
+        seen["hint"] = await page.text_content("#hint")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["hint"] == "enrolling 2 of 5: hold and read — “the quick brown fox”"
+
+
+@pytest.mark.timeout(60)
+def test_a_level_message_sets_the_microphone_level_the_orb_is_drawn_with(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "level", "level": 0.12})
+        seen["level"] = await page.evaluate("window.orbPage.ptt.micLevel")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["level"] == 0.12
+
+
+@pytest.mark.timeout(60)
+def test_a_skin_message_naming_another_skin_reloads_the_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("window.beforeReload = true")
+        await told(server, page, {"type": "skin", "name": "another"})
+        await page.wait_for_load_state()
+        seen["kept"] = await page.evaluate("window.beforeReload === true")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["kept"] is False
+
+
+@pytest.mark.timeout(60)
+def test_a_theme_message_naming_another_theme_reloads_the_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("window.beforeReload = true")
+        await told(server, page, {"type": "theme", "name": "another"})
+        await page.wait_for_load_state()
+        seen["kept"] = await page.evaluate("window.beforeReload === true")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["kept"] is False
+
+
+@pytest.mark.timeout(60)
+def test_a_skin_option_message_selects_the_new_choice_in_its_picker(tmp_path):
+    skinned(tmp_path, BACKGROUND)
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "skin_option", "option": "background", "value": "eye"})
+        seen["choice"] = await page.input_value('#skin-options select[data-option="background"]')
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["choice"] == "eye"
+
+
+@pytest.mark.timeout(60)
+def test_a_speak_start_message_cuts_off_the_sentence_still_playing(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await server.broadcast_bytes(silence(LONG_SENTENCE_S))
+        await page.wait_for_timeout(SETTLE_MS)
+        seen["before"] = await page.evaluate("window.orbPage.player.sources.size")
+        await told(server, page, {"type": "speak_start"})
+        seen["after"] = await page.evaluate("window.orbPage.player.sources.size")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"before": 1, "after": 0}
+
+
+@pytest.mark.timeout(60)
+def test_a_speak_stop_message_silences_the_sentence_playing(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await server.broadcast_bytes(silence(LONG_SENTENCE_S))
+        await page.wait_for_timeout(SETTLE_MS)
+        seen["before"] = await page.evaluate("window.orbPage.player.sources.size")
+        await told(server, page, {"type": "speak_stop"})
+        seen["after"] = await page.evaluate("window.orbPage.player.sources.size")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"before": 1, "after": 0}
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_data_message_reaches_the_panels_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "panel_data", "name": "shown", "data": {"title": "fresh"}, "at": 1})
+        seen["out"] = await frame_of(page, "shown").text_content("#out")
+
+    asyncio.run(run_page(tmp_path, [("shown", DATA_SHOWN)], act, server))
+    assert seen["out"] == "fresh"
+
+
+@pytest.mark.timeout(60)
+def test_a_feed_status_message_marks_the_panels_tab_stale_with_the_reason(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "feed_status", "kind": "panel", "name": "shown", "error": "gen.py exited 1"})
+        seen["tab"] = await page.evaluate("""() => {
+          const tab = document.querySelector(".tab.stale");
+          return tab && tab.title;
+        }""")
+
+    asyncio.run(run_page(tmp_path, [("shown", DATA_SHOWN)], act, server))
+    assert seen["tab"] == "not refreshed: gen.py exited 1"
+
+
+@pytest.mark.timeout(60)
+def test_an_action_result_settles_the_panels_orb_action(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        frame = frame_of(page, "acts")
+        await frame.click("#action")
+        await page.wait_for_timeout(1000)
+        seen["out"] = await frame.text_content("#out")
+
+    asyncio.run(run_page(tmp_path, [("acts", ACTIONS)], act, server))
+    assert seen["out"].startswith("rejected: ")
+
+
+@pytest.mark.timeout(60)
+def test_a_command_result_settles_the_panels_orb_command(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        frame = frame_of(page, "acts")
+        await frame.click("#command")
+        await page.wait_for_timeout(1000)
+        seen["out"] = await frame.text_content("#out")
+
+    asyncio.run(run_page(tmp_path, [("acts", ACTIONS)], act, server))
+    assert seen["out"].startswith("rejected: ")
+
+
+@pytest.mark.timeout(60)
+def test_a_widget_data_message_reaches_the_widgets_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    installed_widget(server, "clock", html=DATA_SHOWN)
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await told(server, page, {"type": "widget_data", "name": "clock", "data": {"title": "fresh"}, "at": 1})
+        seen["out"] = await frame_of(page, "clock").text_content("#out")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["out"] == "fresh"
+
+
+@pytest.mark.timeout(60)
+def test_a_widget_place_message_moves_the_widget_to_that_fraction_of_the_pane(tmp_path):
+    server = with_widget(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await told(server, page, {"type": "widget_place", "name": "clock", "x": 0.5, "y": 0.5, "width": 160, "height": 80})
+        seen["at"] = await page.evaluate("""() => {
+          const pane = document.getElementById("orb-pane").getBoundingClientRect();
+          const w = document.querySelector(".widget");
+          return [parseFloat(w.style.left) / pane.width, parseFloat(w.style.top) / pane.height];
+        }""")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["at"] == [pytest.approx(0.5, abs=0.01), pytest.approx(0.5, abs=0.01)]
+
+
+@pytest.mark.timeout(60)
+def test_a_widgets_installed_message_relists_the_widgets_in_the_menu(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "widgets_installed", "installed": [{"name": "meter", "scope": "global", "description": "d"}], "missing": []})
+        seen["rows"] = await page.evaluate("[...document.querySelectorAll('#widgets-list .widget-name')].map((c) => c.textContent)")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["rows"] == ["meter"]
