@@ -4,6 +4,7 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
@@ -64,6 +65,16 @@ def channel_bound(info: ChannelInfo | None) -> bool:
             return bool(json.loads(r.read().decode("utf-8")).get("ok"))
     except (urllib.error.URLError, OSError, ValueError):
         return False
+
+
+def claude_process_started(transcript: Path, session_id: str | None, pid: int | None) -> datetime | None:
+    """When the process `pid` running `session_id` began, from the record Claude Code keeps of each running process
+    beside its `projects` folder. None when it keeps none that says so for this session."""
+    record = read_json(transcript.parents[2] / "sessions" / f"{pid}.json") or {}
+    started = record.get("startedAt")
+    if record.get("sessionId") != session_id or not isinstance(started, (int, float)):
+        return None
+    return datetime.fromtimestamp(started / 1000, timezone.utc)
 
 
 def post_prompt(info: ChannelInfo, text: str, request_id: str) -> None:

@@ -41,7 +41,7 @@ from orb.config import (WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, ConfigError, Widget
 from orb import waking
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
-from orb.background import claude_running_tasks, same
+from orb.background import claude_running_tasks, of_this_process, same
 from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
 from orb.gate import custom_title, read_transcript_from
 from orb.state import compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
@@ -156,7 +156,11 @@ class ClaudeLink:
         return turn.busy and not interrupted_since(self.transcript, turn.at)
 
     def background_tasks(self) -> list[dict]:
-        return claude_running_tasks(self.transcript)
+        tasks = claude_running_tasks(self.transcript)
+        if not tasks or not self.info:
+            return tasks
+        began = agents.claude_process_started(Path(self.signature[0]), self.session_id, self.info.session_pid)
+        return of_this_process(tasks, began)
 
     def waiting(self) -> str | None:
         return None

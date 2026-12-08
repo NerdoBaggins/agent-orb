@@ -382,3 +382,31 @@ def test_held_speech_goes_out_once_a_window_opens_again(tmp_path):
             await wait_for(lambda: server.link.sent)
             assert server.link.sent[0][0] == "rename the file"
     run(go())
+
+
+def test_the_session_link_drops_an_agent_from_before_its_claude_code_process(tmp_path):
+    import types
+    from datetime import datetime, timezone
+
+    from orb.server import ClaudeLink
+    from orb.state import record_session, state_dir
+
+    def agent(n, at):
+        return [{"type": "assistant", "timestamp": at, "message": {"content": [
+                    {"type": "tool_use", "id": f"u{n}", "name": "Agent", "input": {"description": f"agent {n}"}}]}},
+                {"type": "user", "timestamp": at, "toolUseResult": {"isAsync": True, "agentId": f"a{n}"},
+                 "message": {"content": [{"type": "tool_result", "tool_use_id": f"u{n}"}]}}]
+
+    claude, home, repo = tmp_path / "claude", tmp_path / "home", tmp_path / "repo"
+    transcript = claude / "projects" / "-repo" / "s1.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text("".join(json.dumps(e) + "\n" for e in agent(1, "2026-10-09T20:00:00Z")
+                                  + agent(2, "2026-10-09T22:00:00Z")))
+    (claude / "sessions").mkdir()
+    process_began = datetime(2026, 10, 9, 21, tzinfo=timezone.utc).timestamp() * 1000
+    (claude / "sessions" / "4242.json").write_text(json.dumps({"sessionId": "s1", "startedAt": process_began}))
+    record_session({"transcript_path": str(transcript), "session_id": "s1"}, repo, home)
+    link = ClaudeLink(state_dir(home, repo))
+    link.info = types.SimpleNamespace(session_pid=4242)
+    link.refresh()
+    assert [t["description"] for t in link.background_tasks()] == ["agent 2"]
