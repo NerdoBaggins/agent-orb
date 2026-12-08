@@ -43,7 +43,7 @@ def test_turning_a_widget_on_broadcasts_it_serves_it_with_the_panel_api_and_save
             html = await page.text()
             assert page.status == 200 and "panel.js" in html and TOKEN not in html
             assert msg["url"].startswith("/w/") and "context" not in server.panels
-            assert (await c.get(f"/w/not-the-secret/context/index.html")).status == 403
+            assert (await c.get("/w/not-the-secret/context/index.html")).status == 403
             assert saved(server)["widgets"]["context"] == {"on": True}
     run(go())
 

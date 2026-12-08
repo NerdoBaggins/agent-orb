@@ -289,7 +289,7 @@ for line in sys.stdin:
 
 
 def test_the_engine_gets_its_cache_folder_in_the_environment(tmp_path):
-    folder = write_engine(tmp_path / ".config" / "voice-engines", "stt", "echo", '''
+    write_engine(tmp_path / ".config" / "voice-engines", "stt", "echo", '''
 import json, os, sys
 for line in sys.stdin:
     sys.stdout.write(json.dumps({"ok": True, "pid": os.getpid(), "cache": os.environ["ORB_ENGINE_CACHE"]}) + "\\n"); sys.stdout.flush()
