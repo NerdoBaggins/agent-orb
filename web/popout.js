@@ -11,8 +11,6 @@ function popoutWidth(asked) {
   return Math.round(Math.min(POPOUT_MAX.width, Math.max(POPOUT_MIN.width, Number(asked) || POPOUT_SIZE.width)));
 }
 
-// The modal's page sits one frame down, inside this relay. The relay's origin is its own, so a click on the orb page
-// never counts as one here: its user activation says the user acted inside the page, which the page cannot fake.
 function popoutRelay() {
   const page = document.querySelector("iframe");
   addEventListener("message", (ev) => {

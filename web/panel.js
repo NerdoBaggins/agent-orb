@@ -20,8 +20,6 @@ if (typeof window !== "undefined") {
     }
   }
 }
-// The orb sizes its pop-out modal to the height reported here. A height that moves only because that resize moved the
-// viewport's is followed twice and no further, so a page sized in viewport units cannot grow without end.
 function reportHeight(root) {
   const page = root.document.documentElement;
   let measured, width, height, echoes = 0;
@@ -78,7 +76,7 @@ function reportHeight(root) {
       }
     });
 
-    // Focus inside a panel's frame keeps keys from the orb page, so Escape (close the modal, back to the split view, or stop) is
+    // Focus inside a panel's frame keeps keys from the orb page, so Escape (back to the split view, or stop) is
     // handed over unless the panel used it itself or the user is typing.
     if (onKey) onKey((ev) => {
       const t = ev.target;
