@@ -14,6 +14,7 @@ pytestmark = pytest.mark.browser
 SETTLE_MS = 400
 SAMPLE_RATE = 16000
 LONG_SENTENCE_S = 5
+WAKE_REOPEN_MS = 4500
 
 DATA_SHOWN = """<!doctype html><body><div id="out">none</div>
 <script>orb.on("data", (d) => { out.textContent = d.title; });</script></body>"""
@@ -132,6 +133,23 @@ def test_an_enroll_message_puts_the_phrase_to_read_in_the_hint(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["hint"] == "enrolling 2 of 5: hold and read — “the quick brown fox”"
+
+
+@pytest.mark.timeout(60)
+def test_while_the_wake_word_listens_a_microphone_that_ended_is_opened_again(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "wake", "wake": {"phrase": "hey orb"}})
+        await page.wait_for_function("window.orbPage.ptt.live()")
+        await page.evaluate("window.orbPage.ptt.stream.getTracks().forEach((t) => t.stop())")
+        seen["ended"] = await page.evaluate("window.orbPage.ptt.live()")
+        await page.wait_for_timeout(WAKE_REOPEN_MS)
+        seen["reopened"] = await page.evaluate("window.orbPage.ptt.live()")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"ended": False, "reopened": True}
 
 
 @pytest.mark.timeout(60)
