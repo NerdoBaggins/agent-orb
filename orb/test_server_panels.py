@@ -31,7 +31,7 @@ def test_showing_a_panel_broadcasts_it_and_serves_it_without_the_token(tmp_path)
             html = await page.text()
             assert "panel.js" in html and "panel.css" in html and TOKEN not in html
             assert (await c.get(url.replace("index.html", "missing.png"))).status == 404
-            assert (await c.get(f"/p/not-the-secret/chart/index.html")).status == 403
+            assert (await c.get("/p/not-the-secret/chart/index.html")).status == 403
     run(go())
 
 
