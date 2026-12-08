@@ -24,7 +24,8 @@ that has one adds it under Unreleased.
 ### Added
 
 - `orb.popout(file, data)`: a panel or widget shows one of its own pages in a modal inside the orb window, from a click
-  or key press, with the same theme and `orb.*` functions and the data it passes as `orb.data`. Its `×` button, a click
+  or key press, with the same theme and `orb.*` functions and the data it passes as `orb.data`. It is as high as its
+  content, up to four fifths of the window, and you can drag its corner to resize it until it is closed. Its `×` button, a click
   outside it and `Escape` (which ends any speech first, unless you are typing or the page uses the key) close it.
   [#371](https://github.com/NerdoBaggins/agent-orb/issues/371), [#403](https://github.com/NerdoBaggins/agent-orb/issues/403)
 - A widget's bottom edge resizes its height alone, and its left and right edges resize its width alone; the top edge

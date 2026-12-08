@@ -376,7 +376,7 @@ session.
 | `orb.send(text, {speak})` | sends a request into the session from a click, and resolves with the reply |
 | `orb.speak(text)` | reads text aloud, with no agent turn |
 | `orb.stop()` | stops the speech, or the turn in flight |
-| `orb.popout(file, data, {width, height})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
+| `orb.popout(file, data, {width})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
 | `orb.action(name, args)` | runs one of your actions (below) and resolves with its answer |
 | `orb.command(name, argument)` | from a click, runs a built-in command your `commands` list allows ([Built-in commands](#built-in-commands)) and resolves once it ran |
 | `orb.state`, `orb.on("state", fn)` | what the orb is doing: `idle`, `listening`, `transcribing`, `thinking`, `speaking` |
@@ -393,8 +393,11 @@ There is one modal; a later call, from any page or from the modal itself, replac
 on the dimmed backdrop and `Escape` close it, but while the orb is speaking the first `Escape` only ends the speech; a
 press while you are typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel
 or widget that opened it, and when the orb page reloads (a new theme or skin) or `orb stop` ends the orb. The call is
-rejected without a click and for a file that is not the page's own or is not there. `width` and `height` are the size
-in pixels of the modal's page, kept within 240–1200 by 160–900 and then within the orb window; what does not fit scrolls.
+rejected without a click and for a file that is not the page's own or is not there.
+
+`width` is the width in pixels of the modal's page, kept within 240–1200 and then within the orb window. Its height
+follows the page's content as that changes, up to four fifths of the orb window; what does not fit scrolls. Drag its
+bottom-right corner to resize it yourself: it then keeps that size until it is closed, and nothing is remembered.
 
 **Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`), in any of the panel
 folders in [Where your things live](#where-your-things-live). A saved panel reloads itself when its files change.

@@ -686,10 +686,11 @@
     },
     handle(ev) {
       const m = ev.data || {};
-      if (!["send", "speak", "stop", "action", "command", "key", "popout"].includes(m.orb)) return;
+      if (!["send", "speak", "stop", "action", "command", "key", "popout", "height"].includes(m.orb)) return;
       const frame = this.frameOf(ev.source);
       if (!frame) return;
       if (m.orb === "stop") { stopNow(); return; }
+      if (m.orb === "height") { if (frame.popout) popouts.fit(m.height); return; }
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }
       const active = userActive() && document.activeElement === frame.iframe;
       if (m.orb === "popout") {
@@ -778,15 +779,42 @@
         p.iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
         p.iframe.focus();
       });
-      const { width, height } = popoutSize(m);
-      this.box.style.setProperty("--popout-width", `${width}px`);
-      this.box.style.setProperty("--popout-height", `${height}px`);
+      if (!this.dragged()) this.size(popoutWidth(m.width), POPOUT_SIZE.height);
       $("popout-name").textContent = name;
       this.shown?.iframe.remove();
       this.shown = p;
       this.box.append(p.iframe);
       this.box.showModal();
       return null;
+    },
+    size(width, height) {
+      this.box.style.setProperty("--popout-width", `${width}px`);
+      this.box.style.setProperty("--popout-height", `${height}px`);
+    },
+    fit(height) {
+      if (!this.dragged() && height > 0) this.box.style.setProperty("--popout-height", `${height}px`);
+    },
+    dragged() {
+      return this.box.classList.contains("dragged");
+    },
+    drag(down) {
+      const grip = down.currentTarget;
+      const start = this.shown.iframe.getBoundingClientRect();
+      const move = (ev) => {
+        const dx = ev.clientX - down.clientX, dy = ev.clientY - down.clientY;
+        if (!dx && !dy) return;
+        this.box.classList.add("dragged");
+        // The dialog stays centred, so each edge moves half of what its size does.
+        this.size(Math.max(POPOUT_MIN.width, start.width + 2 * dx), Math.max(POPOUT_MIN.height, start.height + 2 * dy));
+      };
+      down.preventDefault();
+      grip.setPointerCapture(down.pointerId);
+      this.box.classList.add("dragging");
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("lostpointercapture", () => {
+        grip.removeEventListener("pointermove", move);
+        this.box.classList.remove("dragging");
+      }, { once: true });
     },
     escape() {
       if (orb.state === "speaking") stopNow();
@@ -795,6 +823,7 @@
     dismiss() {
       this.shown?.iframe.remove();
       this.shown = null;
+      this.box.classList.remove("dragged");
       this.box.close();
     },
     close(kind, name) {
@@ -802,6 +831,7 @@
     },
   };
   $("popout-close").addEventListener("click", () => popouts.dismiss());
+  $("popout-grip").addEventListener("pointerdown", (ev) => popouts.drag(ev));
   popouts.box.addEventListener("click", (ev) => { if (ev.target === popouts.box) popouts.dismiss(); });
   addEventListener("keydown", (ev) => {
     if (ev.code !== "Escape" || !popouts.box.open) return;

@@ -127,7 +127,7 @@ orb.speak(text)                  // reads text aloud in the orb's voice, no agen
 orb.stop()                       // stops the orb: speech, or the turn in flight
 orb.action(name, args)           // runs the user's action for this panel; resolves with its JSON answer
 orb.command(name, argument)      // from a click: runs a built-in agent command (below); resolves once it ran
-orb.popout(file, data, {width, height})  // from a click: shows this page's own file in a modal over the orb (below)
+orb.popout(file, data, {width})  // from a click: shows this page's own file in a modal over the orb (below)
 orb.state                        // "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 orb.on("state", fn)              // follow it, e.g. to show what the orb is doing
 ```
@@ -136,9 +136,11 @@ orb.on("state", fn)              // follow it, e.g. to show what the orb is doin
 beside `index.html` and call `orb.popout("detail.html", data)` from a click. The modal's page gets everything a panel
 gets and receives `data` as `orb.data` (use `orb.on("data", draw)`; the feed does not reach it). The call is rejected
 without a click and for a file the page does not have; a one-off panel's own HTML file is served as `index.html`, so
-its original name is not one. There is one modal inside the orb window, replaced by later calls. `{width, height}` is
-the size of its page, kept within 240–1200 by 160–900 and never larger than the orb window, so lay the page out to
-work from about 300 pixels wide and let it scroll. Its `×` button, a click outside it and `Escape` close it, except
+its original name is not one. There is one modal inside the orb window, replaced by later calls. `{width}` is the
+width of its page, kept within 240–1200 and never wider than the orb window, so lay the page out to work from about
+300 pixels wide. The modal is as high as the page's content, up to four fifths of the orb window, and then scrolls:
+let the content set the height, and give `html`, `body` and what is in them no `100%` or `vh` heights. The user can
+drag it to another size, which it keeps until closed. Its `×` button, a click outside it and `Escape` close it, except
 that `Escape` does nothing while the user is typing in a field or when the page calls `preventDefault()` on the key, and
 while the orb is speaking the first press only ends the speech. Closing the panel or widget or reloading the orb closes
 it too.

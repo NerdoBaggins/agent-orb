@@ -162,11 +162,16 @@ body.corner-on-orb #tabs { padding-right: 8px; }
 #popout {
   --popout-head: 32px;
   box-sizing: content-box; width: var(--popout-width); height: calc(var(--popout-height) + var(--popout-head));
-  max-width: calc(100% - 18px); max-height: calc(100% - 18px); padding: 0; overflow: hidden;
+  max-width: calc(100% - 18px); max-height: 80%; padding: 0; overflow: hidden;
   color: var(--orb-fg); background: var(--orb-bg); border: 1px solid var(--orb-edge); border-radius: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.8);
 }
 #popout[open] { display: flex; flex-direction: column; }
+#popout.dragged { max-height: calc(100% - 18px); }
+#popout.dragging iframe { pointer-events: none; }
+#popout-grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; opacity: 0.7;
+  background: linear-gradient(135deg, transparent 50%, var(--orb-dim) 50% 60%, transparent 60% 70%, var(--orb-dim) 70% 80%, transparent 80%); }
+#popout-grip:hover { opacity: 1; }
 #popout::backdrop { background: color-mix(in srgb, var(--orb-stage) 70%, transparent); }
 #popout header { flex: 0 0 var(--popout-head); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--orb-line); }
 #popout-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--orb-dim); }

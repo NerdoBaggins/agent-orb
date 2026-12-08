@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-const { POPOUT_SIZE, POPOUT_MIN, POPOUT_MAX, popoutUrl, popoutSize } = createRequire(import.meta.url)("./popout.js");
+const { POPOUT_SIZE, POPOUT_MIN, POPOUT_MAX, popoutUrl, popoutWidth } = createRequire(import.meta.url)("./popout.js");
 
 const PAGE = "/w/abc123/my-day/index.html";
 const FILES = ["event.html", "views/event.htm", "all events?#.html", "event.js", "index.html", "bad\ud800.html"];
@@ -18,13 +18,12 @@ for (const file of ["nope.html", "../other/index.html", "event.js", "bad\ud800.h
   });
 }
 
-test("a modal takes the size asked for, kept between the smallest and the largest", () => {
-  assert.deepEqual(popoutSize({ width: 500, height: 300 }), { width: 500, height: 300 });
-  assert.deepEqual(popoutSize({ width: 1, height: 1 }), POPOUT_MIN);
-  assert.deepEqual(popoutSize({ width: 1e9, height: 1e9 }), POPOUT_MAX);
+test("a modal takes the width asked for, kept between the smallest and the largest", () => {
+  assert.equal(popoutWidth(500), 500);
+  assert.equal(popoutWidth(1), POPOUT_MIN.width);
+  assert.equal(popoutWidth(1e9), POPOUT_MAX.width);
 });
 
-test("a modal asked for no size, or for one that is not a number, takes the default", () => {
-  assert.deepEqual(popoutSize({}), POPOUT_SIZE);
-  assert.deepEqual(popoutSize({ width: "wide", height: null }), POPOUT_SIZE);
+test("a modal asked for no width, or for one that is not a number, takes the default", () => {
+  for (const asked of [undefined, null, "wide"]) assert.equal(popoutWidth(asked), POPOUT_SIZE.width);
 });
