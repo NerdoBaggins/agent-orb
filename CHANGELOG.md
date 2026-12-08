@@ -23,6 +23,7 @@ that has one adds it under Unreleased.
 - The task list and the `agents` widget left out an agent that was still running after reporting early, because it was
   waiting on background work of its own or had unread messages, and one that had finished and been resumed
   ([#405](https://github.com/NerdoBaggins/agent-orb/issues/405)). A running task also no longer loses its start time.
+  An agent started before the current Claude Code process is no longer listed.
 
 ### Added
 

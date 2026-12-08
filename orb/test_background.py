@@ -1,6 +1,8 @@
+from datetime import datetime, timezone
+
 import pytest
 
-from orb.background import claude_running_tasks, copilot_running_tasks
+from orb.background import claude_running_tasks, copilot_running_tasks, of_this_process
 
 
 def use(use_id, name, description, background=True, at="2026-10-09T21:00:00Z"):
@@ -197,3 +199,36 @@ def test_a_replayed_stop_does_not_end_an_agent_resumed_since():
 def test_a_finish_written_ahead_of_an_earlier_timed_start_still_ends_that_run(start):
     finish = {**enqueued(notification("a1", FINAL)), "timestamp": "2026-10-09T22:00:05Z"}
     assert claude_running_tasks([use("u2", "Agent", "Phase 1 review"), finish, start]) == []
+
+
+@pytest.mark.parametrize("quoting", [
+    delivered("Its report read: " + notification("a1", FINAL)),
+    {"type": "user", "message": {"content": [{"type": "text", "text": "See " + notification("a1", FINAL)}]}},
+], ids=["typed", "text-block"])
+def test_a_notification_quoted_inside_other_text_does_not_end_the_task(quoting):
+    assert [t["description"] for t in claude_running_tasks(agent_launch() + [quoting])] == ["Phase 1 review"]
+
+
+def listed(kind, started_at):
+    return {"kind": kind, "description": "x", "startedAt": started_at}
+
+
+PROCESS_STARTED = datetime(2026, 10, 9, 21, 30, tzinfo=timezone.utc)
+
+
+def test_an_agent_started_before_the_process_began_is_dropped():
+    old, new = listed("agent", "2026-10-09T21:29:59.999Z"), listed("agent", "2026-10-09T21:30:00.001Z")
+    assert of_this_process([old, new], PROCESS_STARTED) == [new]
+
+
+def test_a_shell_started_before_the_process_began_is_kept():
+    shell = listed("shell", "2026-10-09T21:00:00Z")
+    assert of_this_process([shell], PROCESS_STARTED) == [shell]
+
+
+@pytest.mark.parametrize(("started_at", "process_started"), [
+    ("2026-10-09T21:00:00Z", None), (None, PROCESS_STARTED),
+], ids=["process-unknown", "agent-untimed"])
+def test_an_agent_is_kept_when_either_time_is_unknown(started_at, process_started):
+    agent = listed("agent", started_at)
+    assert of_this_process([agent], process_started) == [agent]

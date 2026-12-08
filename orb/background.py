@@ -2,6 +2,7 @@
 Pure functions over what each agent records; the links do the reading."""
 import json
 import re
+from datetime import datetime
 
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 NOTE = re.compile(r"<note>(.*?)</note>", re.DOTALL)
@@ -83,6 +84,15 @@ def claude_running_tasks(entries: list[dict] | None) -> list[dict]:
             if (use_id in asked or result.get("isAsync") is True) and ended_at.get(str(task_id), "") <= at:
                 running[str(task_id)] = started[use_id]
     return list(running.values())
+
+
+def of_this_process(tasks: list[dict], process_started: datetime | None) -> list[dict]:
+    """Without the agents last started before the Claude Code process now running the session: an agent ends with the
+    process that ran it, and a transcript can be left saying it will report again."""
+    if process_started is None:
+        return tasks
+    return [t for t in tasks if t["kind"] != "agent" or t["startedAt"] is None
+            or datetime.fromisoformat(t["startedAt"]) >= process_started]
 
 
 def copilot_running_tasks(listed: list[dict]) -> list[dict]:

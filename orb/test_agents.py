@@ -1,9 +1,10 @@
 import json
 import os
+from datetime import datetime, timezone
 
 import pytest
 
-from orb.agents import LinkError, read_channel, restart_command, select_agent
+from orb.agents import LinkError, claude_process_started, read_channel, restart_command, select_agent
 from orb.state import channel_file
 
 
@@ -61,3 +62,25 @@ def test_the_attach_probe_sends_the_channel_secret_and_is_refused_without_it():
         assert channel_bound(ChannelInfo(port, "wrong", os.getpid(), "/r", None)) is False
     finally:
         server.shutdown()
+
+
+def process_record(tmp_path, record, pid=4242):
+    """Claude Code's folder layout: the transcript under `projects/`, one record per running process in `sessions/`."""
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions" / f"{pid}.json").write_text(json.dumps(record), encoding="utf-8")
+    return tmp_path / "projects" / "-repo" / "s1.jsonl"
+
+
+def test_the_process_start_is_read_from_claude_codes_record_of_that_pid(tmp_path):
+    transcript = process_record(tmp_path, {"pid": 4242, "sessionId": "s1", "startedAt": 1796596391212})
+    assert claude_process_started(transcript, "s1", 4242) == datetime.fromtimestamp(1796596391.212, timezone.utc)
+
+
+@pytest.mark.parametrize(("record", "pid"), [
+    ({"sessionId": "another", "startedAt": 1796596391212}, 4242),
+    ({"sessionId": "s1"}, 4242),
+    ({"sessionId": "s1", "startedAt": 1796596391212}, 7),
+    ({"sessionId": "s1", "startedAt": 1796596391212}, None),
+], ids=["runs-another-session", "no-start", "no-record", "no-pid"])
+def test_the_process_start_is_unknown_without_a_record_for_this_session(tmp_path, record, pid):
+    assert claude_process_started(process_record(tmp_path, record), "s1", pid) is None
