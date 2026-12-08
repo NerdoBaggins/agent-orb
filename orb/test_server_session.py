@@ -1,7 +1,7 @@
 import json
 import asyncio
 
-from orb.test_server import TOKEN, client_for, make, run, wait_for
+from orb.test_server import client_for, make, run, wait_for
 from orb.test_server_side import connect, next_json, of_type, say, speak_through
 
 

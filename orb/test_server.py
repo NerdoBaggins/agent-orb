@@ -23,7 +23,6 @@ from orb import capture as capture_module
 from orb import server as server_module
 from orb.audio import SAMPLE_RATE
 from orb.capture import Ended, Frame, Notice
-from orb.conftest import NO_ENGINE
 from orb.config import DEFAULTS, private_config_path
 from orb.engines import EngineError, Tts, start, unreported
 from orb.server import SERVER_STATES, OrbServer, audio_frame, page_sender, render_factor_text, start_capture, voice_menu
@@ -2127,7 +2126,7 @@ def test_a_session_reply_while_muted_is_not_spoken_and_stays_missed(tmp_path):
 # ---- the wake word ----
 
 from orb import wake as wake_rules  # noqa: E402
-from orb.waking import Waker, save_voiceprint  # noqa: E402
+from orb.waking import Waker  # noqa: E402
 
 
 class FakeWakeEngine:

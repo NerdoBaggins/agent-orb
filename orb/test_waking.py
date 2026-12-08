@@ -4,11 +4,8 @@ import sys
 import numpy as np
 import pytest
 
-from orb import waking
 from orb.audio import SAMPLE_RATE
-from orb.engines import EngineError
-from orb.waking import WakeOff, Waker, build, load_voiceprint, save_voiceprint, voiceprint_path
-from orb.wake import settings
+from orb.waking import WakeOff, build, load_voiceprint, save_voiceprint, voiceprint_path
 
 
 
