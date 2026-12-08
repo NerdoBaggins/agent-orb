@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 from orb import agents, commands, server as server_module, terminal
-from orb.state import COMPACTION_HOOKS_VERSION, record_turn, session_file, state_dir, turn_file, write_json
+from orb.state import COMPACTION_HOOKS_VERSION, record_turn, session_file, state_dir, write_json
 from orb.test_server import TOKEN, FakeLink, client_for, make, run, wait_for
 from orb.test_feed import _echo
 from orb.test_server_side import next_json, of_type

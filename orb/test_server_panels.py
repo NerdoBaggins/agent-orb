@@ -119,7 +119,6 @@ def test_panel_ask_ref_is_echoed_on_the_reply(tmp_path):
 
 
 
-import asyncio
 import json
 import sys
 

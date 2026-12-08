@@ -8,7 +8,7 @@ from pathlib import Path
 
 from orb import pages
 from orb.config import ConfigError, panel_dirs_for
-from orb.pages import PageError, collect_files, scoped_dirs, settled, signature
+from orb.pages import PageError, collect_files, scoped_dirs
 
 BUILTIN = ("transcript", "releases", "settings")
 MAX_TITLE_CHARS = 200

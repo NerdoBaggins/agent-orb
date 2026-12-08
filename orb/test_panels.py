@@ -9,7 +9,8 @@ from dataclasses import astuple
 from orb import pages
 from orb.state import private_root
 from orb.pages import PageError
-from orb.panels import Show, collect_files, find_saved, list_saved, name_for, resolve_show, settled, valid_name
+from orb.panels import Show, collect_files, find_saved, list_saved, name_for, resolve_show, valid_name
+from orb.pages import settled
 
 
 def saved(root, name, title="T", description="D", with_index=True, manifest=True):

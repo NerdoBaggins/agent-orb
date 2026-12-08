@@ -7,7 +7,7 @@ import pytest
 from orb import engine_client
 from orb.engines import Tts
 from orb.server import engine_launcher
-from orb.test_engine_shared import OWNER, eventually, home, launcher, running, spawner, uv_dirs  # noqa: F401  (fixtures)
+from orb.test_engine_shared import OWNER, home, launcher, running, spawner, uv_dirs  # noqa: F401  (fixtures)
 from orb.test_engines import requests_sent
 from orb.test_server import FakeTts, TOKEN, client_for, make, run, user_tts_engine, wait_for
 from orb.test_server_themes import choose, hud
