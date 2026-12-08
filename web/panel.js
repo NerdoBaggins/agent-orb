@@ -78,7 +78,7 @@ function reportHeight(root) {
       }
     });
 
-    // Focus inside a panel's frame keeps keys from the orb page, so Escape (back to the split view, or stop) is
+    // Focus inside a panel's frame keeps keys from the orb page, so Escape (close the modal, back to the split view, or stop) is
     // handed over unless the panel used it itself or the user is typing.
     if (onKey) onKey((ev) => {
       const t = ev.target;

@@ -136,7 +136,7 @@ orb.on("state", fn)              // follow it, e.g. to show what the orb is doin
 beside `index.html` and call `orb.popout("detail.html", data)` from a click. The modal's page gets everything a panel
 gets and receives `data` as `orb.data` (use `orb.on("data", draw)`; the feed does not reach it). The call is rejected
 without a click and for a file the page does not have; a one-off panel's own HTML file is served as `index.html`, so
-its original name is not one. There is one modal inside the orb window, replaced by later calls. `{width}` is the
+its original name is not one. Calls from the modal that need a click need one inside it. There is one modal inside the orb window; it blocks the rest, so only its own page can replace what it shows. `{width}` is the
 width of its page, kept within 240–1200 and never wider than the orb window, so lay the page out to work from about
 300 pixels wide. The modal is as high as the page's content, up to four fifths of the orb window, and then scrolls:
 let the content set the height, and give `html`, `body` and what is in them no `100%` or `vh` heights. The user can

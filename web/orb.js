@@ -685,14 +685,15 @@
       return popouts.frameOf(source);
     },
     handle(ev) {
-      const m = ev.data || {};
-      if (!["send", "speak", "stop", "action", "command", "key", "popout", "height"].includes(m.orb)) return;
       const frame = this.frameOf(ev.source);
       if (!frame) return;
+      if (frame.popout && ev.data?.loaded) { popouts.loaded(); return; }
+      const m = (frame.popout ? ev.data?.relayed : ev.data) || {};
+      if (!["send", "speak", "stop", "action", "command", "key", "popout", "height"].includes(m.orb)) return;
       if (m.orb === "stop") { stopNow(); return; }
       if (m.orb === "height") { if (frame.popout) popouts.fit(m.height); return; }
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }
-      const active = userActive() && document.activeElement === frame.iframe;
+      const active = frame.popout ? ev.data.clicked === true : userActive() && document.activeElement === frame.iframe;
       if (m.orb === "popout") {
         const source = ev.source;
         const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
@@ -773,12 +774,8 @@
       if (orb.closing) return "the orb has stopped";
       const address = popoutUrl(url, page.files, m.file);
       if (!address) return "orb.popout shows one of the page's own .html files";
-      const p = { kind, name, url, data: m.data, iframe: sandboxedFrame(address) };
-      p.iframe.addEventListener("load", () => {
-        postData(p);
-        p.iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
-        p.iframe.focus();
-      });
+      const p = { kind, name, url, data: m.data, iframe: sandboxedFrame("about:blank") };
+      p.iframe.srcdoc = popoutShell(new URL(address, location.href).href, p.iframe.sandbox.value);
       if (!this.dragged()) this.size(popoutWidth(m.width), POPOUT_SIZE.height);
       $("popout-name").textContent = name;
       this.shown?.iframe.remove();
@@ -786,6 +783,11 @@
       this.box.append(p.iframe);
       this.box.showModal();
       return null;
+    },
+    loaded() {
+      postData(this.shown);
+      this.shown.iframe.contentWindow.postMessage({ orb: "state", state: orb.state }, "*");
+      this.shown.iframe.focus();
     },
     size(width, height) {
       this.box.style.setProperty("--popout-width", `${width}px`);
@@ -832,7 +834,11 @@
   };
   $("popout-close").addEventListener("click", () => popouts.dismiss());
   $("popout-grip").addEventListener("pointerdown", (ev) => popouts.drag(ev));
-  popouts.box.addEventListener("click", (ev) => { if (ev.target === popouts.box) popouts.dismiss(); });
+  // A press that starts on the modal and ends on the backdrop, or the other way round, still clicks the dialog.
+  let pressedBackdrop = false, releasedBackdrop = false;
+  popouts.box.addEventListener("pointerdown", (ev) => { pressedBackdrop = ev.target === popouts.box; releasedBackdrop = false; });
+  popouts.box.addEventListener("pointerup", (ev) => { releasedBackdrop = ev.target === popouts.box; });
+  popouts.box.addEventListener("click", () => { if (pressedBackdrop && releasedBackdrop) popouts.dismiss(); });
   addEventListener("keydown", (ev) => {
     if (ev.code !== "Escape" || !popouts.box.open) return;
     ev.preventDefault();

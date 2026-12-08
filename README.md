@@ -26,7 +26,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - **Push to talk**: hold the button, or Space with the window focused, and speak; the reply is read aloud.
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
 - **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
-- **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn.
+- **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn (with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
 - **Panels**: ask the agent to show something and a page slides in beside the orb, with tabs, explain buttons and live data from your own feeds.
@@ -175,7 +175,7 @@ They work while the orb window has focus and you are not typing in a text field.
 | `Enter` | open the box to type a request in, unless a control, panel or widget has focus | — |
 | `B` | next skin | `skin_key` |
 | `P` | hide the open panels, and bring them back as they were | `panels_key` |
-| `Escape` | close the box you are typing in, the menu or the arrange mode; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn | — |
+| `Escape` | with a pop-out modal open, end the speech or else close the modal, never the turn; otherwise close the box you are typing in, the menu or the arrange mode; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn | — |
 
 A skin can add keys of its own for its options.
 
@@ -387,9 +387,10 @@ session.
 A panel or widget that needs more room than it has calls `orb.popout("detail.html", data)` from a click or key press.
 The orb shows that file, from the page's own folder or one folder down, in a modal inside the orb window: sandboxed as
 the page is, with the same theme and `orb.*` functions, and with `data` as its `orb.data` (the feed's output does not
-reach it). A request sent from the modal is marked as the opening page's, and its actions are that page's.
+reach it). A request sent from the modal is marked as the opening page's, and its actions are that page's. What needs a
+click needs one inside the modal's page; the click that opened it does not count.
 
-There is one modal; a later call, from any page or from the modal itself, replaces what it shows. Its `×` button, a click
+There is one modal, which blocks the rest of the orb; a later call from its own page replaces what it shows. Its `×` button, a click
 on the dimmed backdrop and `Escape` close it, but while the orb is speaking the first `Escape` only ends the speech; a
 press while you are typing in a field, or one the page calls `preventDefault()` on, does neither. It closes with the panel
 or widget that opened it, and when the orb page reloads (a new theme or skin) or `orb stop` ends the orb. The call is
