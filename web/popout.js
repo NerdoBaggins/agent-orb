@@ -18,7 +18,6 @@ function popoutRelay() {
     else if (ev.source === parent) page.contentWindow.postMessage(ev.data, "*");
   });
   page.addEventListener("load", () => parent.postMessage({ loaded: true }, "*"));
-  // Chromium drops a focus handed on while the relay's own is still arriving.
   addEventListener("focus", () => setTimeout(() => page.focus(), 0));
 }
 

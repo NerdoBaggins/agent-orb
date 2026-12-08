@@ -470,6 +470,34 @@ def test_a_page_that_is_not_in_the_modal_cannot_resize_it(tmp_path):
     asyncio.run(run(check)(tmp_path))
 
 
+TO_EVERY_FRAME = "(m) => { for (let i = 0; i < top.frames.length; i++) top.frames[i].postMessage(m, '*'); }"
+
+
+def test_a_page_that_is_not_in_the_modal_cannot_reach_the_orb_through_its_relay(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        await spacer(frame, 0)
+        await fitted(page, frame)
+        before = await page_box(page)
+        for message in ({"orb": "height", "height": 600}, {"orb": "key", "code": "Escape"}):
+            await opener(page).evaluate(TO_EVERY_FRAME, message)
+        await page.wait_for_timeout(500)
+        assert await is_open(page)
+        assert await page_box(page) == before
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_that_is_not_in_the_modal_cannot_message_the_modals_page_through_its_relay(tmp_path):
+    async def check(server, page):
+        frame = await pop_out(page)
+        await opener(page).evaluate(TO_EVERY_FRAME, {"orb": "data", "data": {"title": "forged"}})
+        await page.wait_for_timeout(500)
+        assert await frame.evaluate("title.textContent") == "Standup"
+
+    asyncio.run(run(check)(tmp_path))
+
+
 async def grip(page):
     box = await page.locator("#popout-grip").bounding_box()
     return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
