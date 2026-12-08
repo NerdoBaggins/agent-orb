@@ -1,8 +1,8 @@
 const MIN_WIDTH = 48;
 const MIN_HEIGHT = 24;
 const CORNER_INSET = 12;
-const MENU_CORNER = { width: 50, height: 46 };  // the pane's top-right, where the menu button is: no widget goes there
-const PIXEL_SLACK = 0.5;  // a place kept as a fraction of the pane comes back a hair off the pixel it was put at
+const MENU_CORNER = { width: 50, height: 46 };
+const ROUNDING_SLACK_PX = 0.5;
 const SCALE_FLOOR = 0.25;  // a widget never shrinks below this fraction of the size it was placed at, so it stays legible
 
 // The pane a place was made in, or null when the place does not say.
@@ -48,7 +48,6 @@ function clampPlace(place, pane) {
   return clearOfMenu({ x, y, width, height }, pane);
 }
 
-// A place over the menu button moves the shorter way out, down or left; one too big for either is cut to fit below it.
 function clearOfMenu(place, pane) {
   const left = pane.width - MENU_CORNER.width, top = MENU_CORNER.height;
   const over = place.x * pane.width + place.width - left, under = top - place.y * pane.height;
@@ -60,12 +59,10 @@ function clearOfMenu(place, pane) {
   return { ...place, y: top / pane.height, height: pane.height - top };
 }
 
-// A resize stops at the menu button's corner instead of moving the widget: one that began below it stops growing
-// upward, one that began beside it stops growing rightward.
 function stopAtCorner(start, resized, pane) {
   const left = pane.width - MENU_CORNER.width, top = MENU_CORNER.height;
-  if (resized.left + resized.width <= left || resized.top >= top - PIXEL_SLACK) return resized;
-  if (start.top >= top - PIXEL_SLACK) return { ...resized, top, height: resized.top + resized.height - top };
+  if (resized.left + resized.width <= left || resized.top >= top - ROUNDING_SLACK_PX) return resized;
+  if (start.top >= top - ROUNDING_SLACK_PX) return { ...resized, top, height: resized.top + resized.height - top };
   return { ...resized, width: left - resized.left };
 }
 

@@ -16,8 +16,7 @@ TASKS = [{"description": "Review the branch", "kind": "agent", "startedAt": "202
          {"description": "Full suite", "kind": "shell", "startedAt": None}]
 
 
-# The button moves with the orb's side while a panel slides in or out.
-AT_REST = """() => new Promise((rest) => {
+BUTTON_STOPPED_SLIDING = """() => new Promise((rest) => {
   let last, same = 0;
   const look = () => {
     const x = document.getElementById("menu-button").getBoundingClientRect().x;
@@ -30,7 +29,7 @@ AT_REST = """() => new Promise((rest) => {
 
 
 async def open_menu(page):
-    await page.evaluate(AT_REST)
+    await page.evaluate(BUTTON_STOPPED_SLIDING)
     if await page.is_hidden("#menu"):
         await page.click("#menu-button")
 
@@ -788,7 +787,6 @@ def test_arranging_moves_a_small_widget_lying_at_top_centre(tmp_path):
     assert seen == {"moved": (200, 100)}
 
 
-# Whether every point of the button, its rim aside, is the button's to click, and whether its label is whole.
 BUTTON_FIT = """() => {
   const button = document.getElementById("menu-button"), r = button.getBoundingClientRect();
   const points = [0.2, 0.5, 0.8].flatMap((x) => [0.2, 0.5, 0.8].map((y) => [r.x + r.width * x, r.y + r.height * y]));
@@ -848,3 +846,52 @@ def test_a_labelled_row_in_settings_lays_its_name_and_control_side_by_side(tmp_p
 
     asyncio.run(run_page(tmp_path, [], act, make(tmp_path, voice=True)))
     assert seen == {"display": "flex"}
+
+
+@pytest.mark.timeout(60)
+def test_a_themes_bar_rule_styles_the_menu(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.add_style_tag(content=".bar { padding-top: 9px; border-radius: 3px; }")
+        await open_menu(page)
+        seen["menu"] = await page.evaluate("() => { const s = getComputedStyle(document.getElementById('menu')); return [s.paddingTop, s.borderTopLeftRadius]; }")
+
+    asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
+    assert seen == {"menu": ["9px", "3px"]}
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("mode", ["split", "panel"])
+def test_the_tabs_row_does_not_run_under_the_menu_button(tmp_path, mode):
+    seen = {}
+
+    async def act(page):
+        await page.evaluate(f"window.orbPage.panelsUi.setMode({mode!r})")
+        await page.evaluate(BUTTON_STOPPED_SLIDING)
+        seen["overlap"] = await page.evaluate("""() => {
+            const tabs = document.getElementById("tabs"), r = tabs.getBoundingClientRect(), b = document.getElementById("menu-button").getBoundingClientRect();
+            const right = r.right - parseFloat(getComputedStyle(tabs).paddingRight);
+            return r.left < b.right && b.left < right && r.top < b.bottom && b.top < r.bottom;
+        }""")
+
+    asyncio.run(run_page(tmp_path, [("demo", PANEL)], act, make(tmp_path)))
+    assert seen == {"overlap": False}
+
+
+@pytest.mark.timeout(60)
+def test_arranging_lets_a_widget_lying_over_the_mic_be_taken_there(tmp_path):
+    server = with_widget(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await show_widget(server, page)
+        await arrange(page)
+        widget, mic = await box(page, ".widget"), await box(page, "#mic")
+        centre = [mic["x"] + mic["w"] / 2, mic["y"] + mic["h"] / 2]
+        await drag(page, widget["x"] + widget["w"] / 2, widget["y"] + widget["h"] / 2,
+                   centre[0] - widget["x"] - widget["w"] / 2, centre[1] - widget["y"] - widget["h"] / 2)
+        seen["top"] = await page.evaluate("(p) => document.elementFromPoint(p[0], p[1]).closest('.widget') !== null", centre)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"top": True}

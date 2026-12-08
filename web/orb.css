@@ -25,8 +25,6 @@ body {
   font: 14px/1.4 var(--orb-font);
   overflow: hidden;
 }
-/* One small button in the top-right corner shows the orb's state; a click opens the menu under it. Hover does nothing.
-   The widgets' keep-clear corner (widgets.js) is the button's size and place plus a margin. */
 #menu-button {
   position: fixed; top: 10px; right: var(--corner-right, 12px); width: 30px; height: 30px; padding: 0; z-index: 40;
   display: grid; place-items: center; border: 1px solid var(--orb-edge); border-radius: 50%; cursor: pointer;
@@ -34,7 +32,6 @@ body {
 }
 #menu-button[aria-expanded="true"], #menu-button:focus-visible { opacity: 1; border-color: var(--orb-accent); }
 #menu-button.unlinked { border-color: var(--orb-warn); border-style: dashed; opacity: 1; }
-/* While arranging the button is Done: the corner it sits in is the one place no widget can cover. */
 #menu-done:empty, body.arranging #bar-state { display: none; }
 body.arranging #menu-button {
   width: 38px; border-radius: 15px; opacity: 1; border-color: var(--orb-accent); color: var(--orb-accent);
@@ -49,7 +46,6 @@ body.arranging #menu-button {
 #badge-unread { top: -6px; background: var(--orb-accent); }
 #badge-muted { bottom: -6px; background: var(--orb-warn); }
 #badge-muted svg { width: 9px; height: 9px; }
-/* .bar is the menu: the name themes already style. */
 #menu {
   position: fixed; top: 46px; right: var(--corner-right, 12px); z-index: 40; overflow-y: auto;
   width: min(300px, var(--corner-room, calc(100vw - 24px))); max-height: calc(100vh - 56px);
@@ -67,7 +63,6 @@ body.menu-open iframe { pointer-events: none; }
 .bar section { border-top: 1px solid var(--orb-line); margin-top: 4px; padding-top: 4px; }
 .bar section[hidden] { display: none; }
 .bar h4 { margin: 2px 12px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--orb-accent); }
-/* :where() adds no specificity, so a theme's .bar-btn rules win over these defaults. */
 :where(.bar .menu-row) {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 3px 12px;
   background: none; border: 0; font: inherit; letter-spacing: inherit; color: var(--orb-fg); text-align: left; cursor: pointer;
@@ -85,7 +80,6 @@ body.menu-open iframe { pointer-events: none; }
 .bar-link.bad { color: var(--orb-warn); }
 .bar-speed input { flex: 1 1 auto; min-width: 0; accent-color: var(--orb-accent); }
 #speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
-/* One column under the menu button, so the two lines stack however long either runs. */
 #status-lines {
   position: fixed; top: 48px; left: var(--orb-centre, 50%); transform: translateX(-50%); z-index: 20; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
@@ -104,7 +98,6 @@ body.menu-open iframe { pointer-events: none; }
 #stage.has-panels.mode-orb #orb-pane { flex: 1 1 100%; }
 #stage.has-panels.mode-orb #panels, #stage.has-panels.mode-orb #divider { display: none; }
 #stage.has-panels.mode-panel #orb-pane { display: none; }
-/* The button's dot carries the orb's state, which matters most when the orb is out of sight. */
 #bar-state { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--orb-dim); }
 body[data-state="listening"] #bar-state { background: var(--orb-ok); box-shadow: 0 0 8px var(--orb-ok); }
 body[data-state="transcribing"] #bar-state, body[data-state="thinking"] #bar-state { background: var(--orb-accent); box-shadow: 0 0 8px var(--orb-accent); }
@@ -153,8 +146,8 @@ body.orb-hidden #notice { display: none; }
 #panels { flex: 1 1 66%; display: flex; flex-direction: column; background: var(--orb-bg); min-width: 0; }
 /* An id rule with its own display beats the UA's [hidden]; without this the empty pane showed beside the orb. */
 #panels[hidden], #divider[hidden] { display: none; }
-body.corner-on-orb #tabs { padding-right: 8px; } /* the menu button sits on the orb's side then */
-#tabs { display: flex; gap: 2px; padding: 6px 52px 0 8px; /* the right end stays clear of the menu button */ border-bottom: 1px solid var(--orb-line); overflow-x: auto; }
+body.corner-on-orb #tabs { padding-right: 8px; }
+#tabs { display: flex; gap: 2px; padding: 6px 52px 0 8px; border-bottom: 1px solid var(--orb-line); overflow-x: auto; }
 .tab {
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; font: inherit; font-size: 12px;
   color: var(--orb-dim); background: transparent; border: 1px solid transparent; border-bottom: none;
@@ -344,8 +337,7 @@ button.dir-path:hover, button.dir-path:focus-visible { text-decoration: underlin
 .tr-a.md pre code { background: none; padding: 0; }
 .tr-a.md a { color: var(--orb-accent); }
 
-/* Arranging: every widget is covered, so a drag anywhere on it moves it and its page takes no pointer. */
-body.arranging #widgets { z-index: 2; }  /* over the mic and caption, so a widget under them can still be taken */
+body.arranging #widgets { z-index: 2; }
 .widget-cover { display: none; position: absolute; inset: 0; border: 2px dashed var(--orb-accent); border-radius: 6px; }
 body.arranging .widget-cover { display: block; }
 .widget.stale .widget-cover { border-color: var(--orb-warn); }
@@ -363,7 +355,6 @@ body.arranging .widget-cover { display: block; }
 .widget-cover-left { left: 0; }
 .widget-cover-right { right: 0; }
 .widget-cover-corner { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; background: var(--orb-accent); }
-/* In from the right by more than the resize corner's width, so the two never meet however short the widget. */
 .widget-cover-hide {
   position: absolute; top: 4px; right: 14px; width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
   font: 13px/1 var(--orb-font); color: var(--orb-err); background: var(--orb-surface); border: 1px solid var(--orb-err);

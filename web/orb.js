@@ -51,7 +51,6 @@
       if (this.box.contains(document.activeElement)) document.activeElement.blur();
       this.show(false);
     },
-    // Closes the menu or the panels list; says whether either was open.
     dismiss() {
       const open = this.isOpen() || !$("panels-list").hidden;
       this.close();
@@ -892,7 +891,6 @@
     growing(start, dx, dy, pane) {
       return stopAtCorner(start, { ...start, width: start.width + dx, height: start.height + dy }, pane);
     },
-    // What the arrange mode lays over a widget: all of it moves it, its edges and corner resize it, × hides it.
     cover(name) {
       const part = (tag, cls, text) => {
         const node = document.createElement(tag);
@@ -1137,7 +1135,6 @@
     },
   };
 
-  // The controls set once live here until the settings panel is open, so what fills them never has to ask whether it is.
   const prefs = $("prefs");
 
   const SETTINGS_OPEN_KEY = "orb-settings-open";
@@ -1523,14 +1520,12 @@
   // On the pane, not the canvas: a WebGL skin gets a fresh canvas element, and a listener on the old one goes with it.
   $("orb-pane").addEventListener("dblclick", (ev) => { if (ev.target.tagName === "CANVAS" && orb.panels.size) panelsUi.toggle("orb"); });
   $("tabs").addEventListener("dblclick", (ev) => { if (ev.target.closest(".tab")) panelsUi.toggle("panel"); });
-  // Closes what is open over the orb: the menu or panels list first, then the arrange mode.
   function dismissOverlay() {
     if (menuUi.dismiss()) return true;
     if (!widgetsUi.arranging) return false;
     widgetsUi.arrange(false);
     return true;
   }
-  // Escape: close what is open, else back to the split view, else stop. Returns whether it did something.
   function escapeKey() {
     if (dismissOverlay()) return true;
     if (panelsUi.mode !== "split") { panelsUi.setMode("split"); return true; }
@@ -2036,8 +2031,6 @@
     placeCorner();
     widgetsUi.layout();
   }
-  // With the panels beside the orb, the button and what opens from it sit in the orb's corner rather than over the
-  // panels, where they read as part of a panel. Full orb or full panels, they go back to the window's.
   function placeCorner() {
     const stage = $("stage");
     const onOrb = stage.classList.contains("has-panels") && stage.classList.contains("mode-split");

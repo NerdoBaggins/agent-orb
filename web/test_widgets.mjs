@@ -164,7 +164,6 @@ test("only the top edge says it moves the widget; the others say they resize it"
   for (const side of ["left", "right", "bottom"]) assert.equal(edgeAction(side), "drag to resize");
 });
 
-// In the 400 x 200 pane the menu button's corner is everything right of x = 350 and above y = 46.
 const inPixels = (place) => toPixels(clampPlace(place, pane), pane);
 
 test("a widget dropped low over the menu button's corner moves down out of it", () => {
