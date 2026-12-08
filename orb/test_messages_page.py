@@ -196,6 +196,34 @@ def test_a_theme_message_naming_another_theme_reloads_the_page(tmp_path):
 
 
 @pytest.mark.timeout(60)
+def test_a_skin_message_naming_the_skin_shown_keeps_the_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("window.beforeReload = true")
+        await told(server, page, {"type": "skin", "name": server.skin.name})
+        seen["kept"] = await page.evaluate("window.beforeReload === true")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["kept"] is True
+
+
+@pytest.mark.timeout(60)
+def test_a_theme_message_naming_the_theme_shown_keeps_the_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("window.beforeReload = true")
+        await told(server, page, {"type": "theme", "name": server.theme.name})
+        seen["kept"] = await page.evaluate("window.beforeReload === true")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["kept"] is True
+
+
+@pytest.mark.timeout(60)
 def test_a_skin_option_message_selects_the_new_choice_in_its_picker(tmp_path):
     skinned(tmp_path, BACKGROUND)
     server = make(tmp_path, voice=True)
