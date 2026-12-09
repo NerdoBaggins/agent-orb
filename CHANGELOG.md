@@ -128,6 +128,8 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- Text a panel or widget sends reaches the agent with any `<channel` or `</channel` tag in it escaped, and the
+  transcript shows an orb request that quotes `</channel>` in full.
 - After Stop, the `stopping…` caption clears when the turn ends, instead of staying up for 4 seconds
   ([#432](https://github.com/NerdoBaggins/agent-orb/issues/432)).
 - In split view, the panels list no longer runs off the window's left edge

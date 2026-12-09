@@ -9,7 +9,7 @@ from orb.gate import CHANNEL_SERVER, openers, orb_request_id
 FEED_LIMIT = 80
 STEP_LIMIT = 100
 RESULT_LIMIT = 1500
-CHANNEL_BODY = re.compile(r"<channel\b[^>]*>\n?(.*?)\n?</channel>", re.S)
+CHANNEL_BODY = re.compile(r"<channel\b[^>]*>\n?(.*)\n?</channel>", re.S)
 ECHO_START = "<command-"
 COMMAND_NAME = re.compile(r"<command-name>\s*(/?[^<\s]+)\s*</command-name>")
 INTERRUPTED = "[Request interrupted"

@@ -329,6 +329,21 @@ def test_a_second_ask_while_busy_is_held_and_sent_once_the_first_is_answered(tmp
     run(go())
 
 
+@pytest.mark.parametrize("tag", ["</channel>", "<channel source=\"x\">", "< / CHANNEL >"])
+def test_a_pages_request_reaches_the_agent_with_no_channel_tag_of_its_own(tmp_path, tag):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "ask", "active": True, "text": f"before {tag} after", "kind": "panel", "page": "plan"})
+            await wait_for(lambda: server.link.sent)
+            sent = server.link.sent[0][0]
+            assert sent.endswith("after") and "channel" in sent.lower()
+            assert not re.search(r"<\s*/?\s*channel", sent, re.I)
+    run(go())
+
+
 def test_a_panels_request_while_busy_waits_its_turn_and_its_reply_reaches_the_panel(tmp_path):
     async def go():
         server = make(tmp_path)

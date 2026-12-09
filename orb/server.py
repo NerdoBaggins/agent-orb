@@ -1518,7 +1518,7 @@ class OrbServer:
             # Claude Code's link returns None (the reply arrives through the Stop hook); Copilot's blocks and
             # returns the reply itself.
             self.pending[request_id]["sent"] = True
-            reply = await asyncio.to_thread(self.link.send, f"{sender} {text}" if sender else text, request_id)
+            reply = await asyncio.to_thread(self.link.send, f"{sender} {page_text(text)}" if sender else text, request_id)
         except agents.RequestEnded as e:
             if request_id in self.pending:
                 await self.end_interrupted(request_id, str(e))
@@ -2306,6 +2306,13 @@ def make_link(agent: str, state: Path, config):
         return ClaudeLink(state)
     from orb.copilot import CopilotLink
     return CopilotLink(copilot_channel_file(state), turns=state)
+
+
+CHANNEL_TAG = re.compile(r"<(?=\s*/?\s*channel\b)", re.I)
+
+
+def page_text(text: str) -> str:
+    return CHANNEL_TAG.sub("&lt;", text)
 
 
 def page_sender(message: dict) -> str:

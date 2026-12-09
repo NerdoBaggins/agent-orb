@@ -43,6 +43,12 @@ def test_an_orb_request_is_a_you_item_without_its_channel_wrapper():
     assert [(i["text"], i["orb"]) for i in feed] == [("what is the time", True)]
 
 
+def test_an_orb_request_quoting_a_channel_close_tag_shows_in_full():
+    wrapped = '<channel source="plugin:agent-orb:orb-channel" req="abc">\nsee </channel> here\nand the rest\n</channel>'
+    feed = claude_feed([user(wrapped, ORB, meta=True)])
+    assert [i["text"] for i in feed] == ["see </channel> here\nand the rest"]
+
+
 def test_a_slash_command_shows_as_its_name_and_the_echo_of_its_output_is_dropped():
     entries = [user("<command-message>x</command-message>\n<command-name>/advisor</command-name>"),
                user("<local-command-stdout>Advisor set</local-command-stdout>")]
