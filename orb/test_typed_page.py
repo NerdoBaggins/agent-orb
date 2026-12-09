@@ -30,8 +30,8 @@ FOCUS_PULLER = """<!doctype html><body><input id="i" onkeydown="parent.focus()">
 FOCUS_TAKEN_ONCE = """<!doctype html><body><input id="i"><script>setTimeout(() => document.getElementById("i").focus(), 2600);</script></body>"""
 FOCUS_LOOP = """<!doctype html><body><input id="i"><script>
 const channel = new MessageChannel();
-channel.port1.onmessage = () => { document.getElementById("i").focus(); channel.port2.postMessage(0); };
-channel.port2.postMessage(0);
+channel.port1.onmessage = () => { document.getElementById("i").focus(); setTimeout(() => channel.port2.postMessage(0), 0); };
+addEventListener("pointerdown", () => channel.port2.postMessage(0), { once: true });
 </script></body>"""
 FOCUS_NOW_AND_THEN = """<!doctype html><body><input id="i"><script>setInterval(() => document.getElementById("i").focus(), 700);</script></body>"""
 FOCUS_SOON = """<!doctype html><body><input id="i"><script>setTimeout(() => document.getElementById("i").focus(), 300);</script></body>"""
@@ -714,6 +714,7 @@ def test_a_panel_that_keeps_taking_the_focus_is_closed_with_a_notice(tmp_path):
     seen = {}
 
     async def act(page):
+        await page.locator("iframe.panel-body").click()
         await page.evaluate("document.getElementById('type-toggle').click()")
         await page.wait_for_timeout(300)
         seen["notice"] = await page.locator("#notice").inner_text()
@@ -744,6 +745,7 @@ def test_a_widget_that_keeps_taking_the_focus_is_turned_off(tmp_path):
         await server.widget_on("thief")
         await page.locator(".widget iframe").wait_for(state="attached", timeout=WIDGET_ROUND_TRIP_MS)
         seen["shown"] = await page.locator(".widget iframe").count()
+        await page.locator(".widget iframe").click()
         await page.evaluate("document.getElementById('type-toggle').click()")
         await page.locator(".widget iframe").wait_for(state="detached", timeout=WIDGET_ROUND_TRIP_MS)
         seen["left"] = await page.locator(".widget iframe").count()
