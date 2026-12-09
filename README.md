@@ -534,7 +534,7 @@ picked afterwards stays. When they cannot be used, the current voice keeps speak
 speaks in the built-in `kokoro`, with whichever voice was last picked for it.
 
 **What an `orb.css` can name:** `#typed` (the box to type in); `#menu-button` and `#bar-state` (its state dot);
-`.bar` (the menu) with `.bar-title` and `.bar-btn` (its rows); `.bar-options` (the pickers in settings);
+`.bar` (the menu) with `.bar-title` (its heading) and `.bar-btn` (its rows); `.bar-options` (the pickers in settings);
 `#panels-list`; `#link-trouble`; `#mic`, `#stop`, `#caption`, `#hint` and `#notice` under the orb; `#panels`, `#tabs`,
 `.tab` and `.tab.active`, and `#divider` beside it; `#tasks-list`; and `body[data-state="listening"]` and the other
 states.
