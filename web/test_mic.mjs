@@ -13,7 +13,56 @@ test("an attached idle mic with voice can be held to talk", () => {
   const view = micView(IDLE);
   assert.equal(view.disabled, false);
   assert.equal(view.label, "hold to talk");
+  assert.equal(view.active, false);
   assert.equal(view.stopHidden, true);
+});
+
+test("an idle mic without voice cannot be pressed", () => {
+  assert.equal(micView(at({ voice: false })).disabled, true);
+});
+
+test("while thinking, the mic asks to be held only with voice on", () => {
+  assert.equal(micView(at({ state: "thinking" })).disabled, false);
+  assert.equal(micView(at({ state: "thinking", voice: false })).disabled, true);
+  assert.equal(micView(at({ state: "thinking" })).label, "hold to ask");
+});
+
+test("each orb state has its caption and marks the mic active", () => {
+  for (const [state, caption] of [["listening", "listening"], ["transcribing", "transcribing…"], ["thinking", "thinking…"], ["speaking", "speaking"]]) {
+    const view = micView(at({ state }));
+    assert.equal(view.caption, caption, state);
+    assert.equal(view.active, true, state);
+  }
+  assert.equal(micView(IDLE).caption, "");
+});
+
+test("enrolling names the phrase to read and shows the hint", () => {
+  const view = micView(at({ enrolling: { index: 1, total: 3, phrase: "hello there" } }));
+  assert.equal(view.hint, "enrolling 2 of 3: hold and read — “hello there”");
+  assert.equal(view.hintShown, true);
+});
+
+test("with voice on, the hint names the key and the wake phrase or its loading", () => {
+  assert.equal(micView(IDLE).hint, "or hold Space while this window has focus");
+  assert.equal(micView(at({ wake: { phrase: "hey orb" } })).hint, "or hold Space while this window has focus, or say “hey orb”");
+  assert.equal(micView(at({ loading: { wake: "downloading" } })).hint, "or hold Space while this window has focus; loading the wake word (downloading)");
+});
+
+test("with voice off, the hint says why speech is unavailable", () => {
+  assert.equal(micView(at({ voice: false })).hint, "speech engines not loaded");
+  assert.equal(micView(at({ voice: false, speechOff: "no model" })).hint, "speech off: no model");
+  assert.equal(micView(at({ voice: false, loading: { stt: "warming", wake: "x" } })).hint, "loading speech engines (stt: warming)");
+});
+
+test("a pending speech engine shows the hint as loading, and a running turn does not", () => {
+  const loading = micView(at({ voice: false, loading: { tts: "warming" } }));
+  assert.equal(loading.hintShown, true);
+  assert.equal(loading.hintLoading, true);
+  const ready = micView(IDLE);
+  assert.equal(ready.hintShown, false);
+  assert.equal(ready.hintLoading, false);
+  assert.equal(micView(at({ voice: false, loading: { tts: "warming" }, session: { busy: true, doing: null } })).hintLoading, false);
+  assert.equal(micView(at({ state: "thinking", voice: false, loading: { tts: "warming" }, session: { busy: true, doing: "Bash" } })).hintLoading, false);
 });
 
 test("a detached idle mic cannot be pressed", () => {
@@ -45,6 +94,13 @@ test("a stop settles once no turn is running, inside or outside the orb", () => 
   assert.equal(stopSettled(IDLE), true);
   assert.equal(stopSettled(at({ state: "thinking" })), false);
   assert.equal(stopSettled(at({ session: { busy: true } })), false);
+});
+
+test("with voice off, speech is pending while an engine loads or speech is off", () => {
+  assert.equal(speechPending(at({ voice: false })), false);
+  assert.equal(speechPending(at({ voice: false, loading: { stt: "warming" } })), true);
+  assert.equal(speechPending(at({ voice: false, loading: { wake: "downloading" } })), false);
+  assert.equal(speechPending(at({ voice: false, speechOff: "no model" })), true);
 });
 
 test("speech is pending while the wake word loads with voice on", () => {
