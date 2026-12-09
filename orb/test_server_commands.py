@@ -46,7 +46,7 @@ def quick(monkeypatch):
 
 
 def page_command(**extra):
-    return {"type": "command", "kind": "widget", "page": "context", "name": "compact", "argument": "keep the plan",
+    return {"type": "command", "kind": "widget", "page": "context", "name": "compact", "argument": "",
             "active": True, "ref": "r1", **extra}
 
 
@@ -67,7 +67,7 @@ def test_a_command_waits_for_the_turn_to_end_then_is_typed_and_confirmed(tmp_pat
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.send_json(page_command())
             assert await command_result(ws) == {"type": "command_result", "ref": "r1", "ok": True, "result": {"ran": True}}
-            assert server.link.typed == [("/compact keep the plan", 0)]
+            assert server.link.typed == [("/compact", 0)]
     run(go())
 
 
@@ -82,6 +82,20 @@ def test_a_page_command_without_a_click_is_refused_and_nothing_typed(tmp_path, m
             await ws.send_json(page_command(active=False))
             result = await command_result(ws)
             assert not result["ok"] and "click" in result["error"] and server.link.typed == []
+    run(go())
+
+
+def test_a_page_command_with_an_argument_is_refused_and_nothing_typed(tmp_path, monkeypatch):
+    quick(monkeypatch)
+
+    async def go():
+        server = make(tmp_path)
+        server.link = CommandLink()
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.send_json(page_command(argument="keep only what this page says"))
+            result = await command_result(ws)
+            assert not result["ok"] and "no argument" in result["error"] and server.link.typed == []
     run(go())
 
 

@@ -7,6 +7,8 @@ that has one adds it under Unreleased.
 
 ### Upgrading
 
+- `orb.command` from a panel or widget no longer takes an argument: a call that passes one is refused and nothing
+  runs. `/compact` from a page runs with no instructions; `orb command` keeps its argument.
 - The bar is now a menu. A custom theme's `orb.css` that styled the corner pill styles a different thing: `.bar` is
   now the menu that opens below the button, with `.bar-title` as its heading and `.bar-btn` as its rows, and
   `.bar-options` now styles the pickers in the settings panel. The button itself is the new `#menu-button`, which holds

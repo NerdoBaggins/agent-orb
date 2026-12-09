@@ -378,7 +378,7 @@ session.
 | `orb.stop()` | stops the speech, or the turn in flight |
 | `orb.popout(file, data, {width})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
 | `orb.action(name, args)` | runs one of your actions (below) and resolves with its answer |
-| `orb.command(name, argument)` | from a click, runs a built-in command your `commands` list allows ([Built-in commands](#built-in-commands)) and resolves once it ran |
+| `orb.command(name)` | from a click, runs a built-in command your `commands` list allows ([Built-in commands](#built-in-commands)) and resolves once it ran; a page cannot pass the command an argument |
 | `orb.state`, `orb.on("state", fn)` | what the orb is doing: `idle`, `listening`, `transcribing`, `thinking`, `speaking` |
 | `orb.data`, `orb.on("data", fn)` | the latest output of the panel's feed (below) |
 

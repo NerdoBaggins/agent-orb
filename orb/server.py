@@ -762,8 +762,10 @@ class OrbServer:
 
         if not message.get("active"):
             return await answer("orb.command works only during a click or key press")
+        if message.get("argument"):
+            return await answer("orb.command from a page takes no argument")
         try:
-            command = await self.allowed_command(message.get("name"), message.get("argument"))
+            command = await self.allowed_command(message.get("name"), "")
         except commands.CommandError as e:
             return await answer(str(e))
         log.info("command /%s asked for by the %s %s", command.name, message.get("kind"), message.get("page"))

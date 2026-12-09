@@ -126,7 +126,7 @@ orb.send(text, {speak = true})   // sends text into this session as a request, m
 orb.speak(text)                  // reads text aloud in the orb's voice, no agent turn (a click, while idle)
 orb.stop()                       // stops the orb: speech, or the turn in flight
 orb.action(name, args)           // runs the user's action for this panel; resolves with its JSON answer
-orb.command(name, argument)      // from a click: runs a built-in agent command (below); resolves once it ran
+orb.command(name)                // from a click: runs a built-in agent command (below), no argument; resolves once it ran
 orb.popout(file, data, {width})  // from a click: shows this page's own file in a modal over the orb (below)
 orb.state                        // "idle" | "listening" | "transcribing" | "thinking" | "speaking"
 orb.on("state", fn)              // follow it, e.g. to show what the orb is doing
