@@ -2207,6 +2207,8 @@
   });
 
   let lastPaint = -Infinity;
+  let levelPeak = 0;
+  let lastLevelTime = 0;
   function frame(t) {
     requestAnimationFrame(frame);
     if (!orb.render) return;
@@ -2214,7 +2216,10 @@
     if (!isPaintDue(t, lastPaint, paintRate(view, orb.render))) return;
     lastPaint = t;
     if (paneResized) { paneResized = false; resize(); }
-    orb.level = orb.state === "listening" ? Math.min(1, ptt.micLevel * 6) : orb.state === "speaking" ? player.level() : 0;
+    const level = orb.state === "listening" ? Math.min(1, ptt.micLevel * 6) : orb.state === "speaking" ? player.level() : 0;
+    levelPeak = decayedPeak(levelPeak, level, (t - lastLevelTime) / 1000);
+    lastLevelTime = t;
+    orb.level = levelAgainstPeak(level, levelPeak);
     const dpr = canvasDpr;
     const f = { state: skin.shown(shownState()), level: orb.level, time: t, width: canvas.width / dpr, height: canvas.height / dpr, dpr, scale: orb.size, options: skin.values };
     try {

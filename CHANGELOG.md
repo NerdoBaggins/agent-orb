@@ -7,6 +7,8 @@ that has one adds it under Unreleased.
 
 ### Changed
 
+- Skins get the voice level scaled against its recent peak, so a quiet engine or a low mic gain moves every skin
+  as fully as a loud one ([#416](https://github.com/NerdoBaggins/agent-orb/issues/416)).
 - Mute silences replies only: a speaker button you click, in the transcript or a panel's `orb.speak`, reads its text
   while the orb is muted.
 - The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
