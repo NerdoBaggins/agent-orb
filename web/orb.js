@@ -260,182 +260,132 @@
     };
   }
 
+  const snapshotParticipants = [
+    function settings(m) {
+      orb.voice = m.voice;
+      orb.loading = m.loading;
+      orb.speechOff = m.speech_off;
+      orb.pttKey = m.ptt_key || "Space";
+      orb.muteKey = m.mute_key || "KeyM";
+      orb.panelsKey = m.panels_key || "KeyP";
+      $("key-mute").textContent = keyName(orb.muteKey);
+      $("key-panels").textContent = keyName(orb.panelsKey);
+      showVoice(m.speak !== false);
+    },
+    (m) => captureUi.apply(m.capture),
+    (m) => wakeUi.apply(m.wake),
+    (m) => enrollUi.apply(m.enrolling),
+    (m) => { orb.waiting = m.waiting || null; },
+    (m) => showSpeed(m.speed ?? 1),
+    (m) => backgroundUi.set(m.background),
+    function engines(m) {
+      showEngines(m.engines, m.tts_engines || [], m.stt_engines || []);
+      showVoices(m.voices);
+      showStream(m.stream);
+      orb.render = m.render;
+      orb.rendering = m.rendering;
+      paneResized = true;
+      for (const kind of ["stt", "tts"]) {
+        if (m.engines[kind] && m.engines[kind].fallback_reason) notice(`${kind}: ${m.engines[kind].fallback_reason}`, "error");
+      }
+    },
+    function session(m) {
+      orb.transcript = m.transcript || [];
+      orb.session = m.session || orb.session;
+    },
+    (m) => setAttached(m.attached, m.attach_text),
+    (m) => setState(m.state, m.said),
+    (m) => skinPicker.render(m.skins || [], m.skin.name, m.skin_key),
+    (m) => themePicker.render(m.themes || [], m.theme),
+    (m) => skin.load(m.skin),
+    (m) => showSize(m.skin.size),
+    (m) => { for (const p of m.panels || []) panelsUi.show(p, { restoring: true }); },
+    (m) => widgetsUi.snapshot(m.widgets),
+    () => transcriptUi.render(),
+  ];
+
+  const handlers = {
+    snapshot: (m) => { for (const participant of snapshotParticipants) participant(m); },
+    widget: (m) => widgetsUi.show(m),
+    widget_close: (m) => widgetsUi.close(m.name),
+    widget_data: (m) => widgetsUi.data(m.name, m.data, m.at),
+    widget_place: (m) => widgetsUi.placed(m),
+    widgets_installed: (m) => widgetsUi.lists(m),
+    pickers: (m) => {
+      skinPicker.render(m.skins, skinPicker.current, skinPicker.key);
+      themePicker.render(m.themes, { name: themePicker.current });
+    },
+    session: (m) => sessionUi.apply({ busy: m.busy, doing: m.doing, since: m.since, feed: mergeFeed(orb.session.feed, m.feed, m.order), unread: m.unread }),
+    waiting: (m) => {
+      orb.waiting = m.text || null;
+      updateMic();
+    },
+    side: (m) => notice(m.answer),
+    background: (m) => backgroundUi.set(m.tasks),
+    engines: (m) => {
+      orb.voice = m.voice;
+      orb.loading = m.loading;
+      orb.speechOff = m.speech_off;
+      updateMic();
+      showEngines(m.engines, m.tts_engines, m.stt_engines);
+      showVoices(m.voices);
+      showStream(m.stream);
+    },
+    voices: (m) => showVoices(m.voices),
+    skin: (m) => { if (!skin.info || m.name !== skin.info.name) location.reload(); },
+    theme: (m) => { if (m.name !== themePicker.current) location.reload(); },
+    skin_option: (m) => skinOptions.apply(m.option, m.value),
+    speed: (m) => showSpeed(m.value),
+    skin_size: (m) => { if (!sizeDragging) showSize(m.value); },
+    voice: (m) => showVoice(m.on),
+    wake: (m) => wakeUi.apply(m.wake),
+    capture: (m) => {
+      captureUi.apply(m.capture);
+      if (orb.wake) wakeUi.apply(orb.wake);
+    },
+    level: (m) => { ptt.micLevel = m.level; },
+    enroll: (m) => enrollUi.apply(m.done ? null : m),
+    attached: (m) => setAttached(m.attached, m.text),
+    state: (m) => setState(m.state, m.said),
+    heard: (m) => {
+      orb.transcript.push({ request: m.text, reply: null, status: "pending" });
+      transcriptUi.render();
+    },
+    reply: (m) => {
+      transcriptUi.answer(m.req, m.text, "answered");
+      panelsBridge.resolve(m.ref, m.text);
+      explainer.replied(m.ref);
+    },
+    interrupted: (m) => {
+      transcriptUi.answer(m.req, null, "interrupted");
+      panelsBridge.reject(m.ref, "interrupted");
+      explainer.ended(m.ref);
+    },
+    notice: (m) => {
+      notice(m.text, m.level === "error" ? "error" : "info", true);
+      if (m.ref) { panelsBridge.reject(m.ref, m.text); explainer.ended(m.ref); typedBox.restore(m.ref); }
+    },
+    rendering: (m) => { orb.rendering = m.on; },
+    speak_start: () => player.start(),
+    speak_end: () => player.end(),
+    speak_stop: () => player.stop(),
+    panel: (m) => panelsUi.show(m),
+    action_result: (m) => panelsBridge.answer(m),
+    command_result: (m) => panelsBridge.answer(m),
+    panel_close: (m) => panelsUi.close(m.name),
+    closing: () => {
+      orb.closing = true;
+      popouts.dismiss();
+      setAttached(false, "orb stopped");
+      notice("orb stopped; this window can be closed");
+    },
+    panel_data: (m) => panelsUi.data(m.name, m.data, m.at),
+    feed_status: (m) => (m.kind === "widget" ? widgetsUi : panelsUi).stale(m.name, m.error),
+    page_status: (m) => { if (m.kind === "widget") widgetsUi.failed(m.name, m.error); },
+  };
+
   function onMessage(m) {
-    switch (m.type) {
-      case "snapshot":
-        orb.voice = m.voice;
-        orb.loading = m.loading;
-        orb.speechOff = m.speech_off;
-        orb.pttKey = m.ptt_key || "Space";
-        orb.muteKey = m.mute_key || "KeyM";
-        orb.panelsKey = m.panels_key || "KeyP";
-        $("key-mute").textContent = keyName(orb.muteKey);
-        $("key-panels").textContent = keyName(orb.panelsKey);
-        showVoice(m.speak !== false);
-        captureUi.apply(m.capture);
-        wakeUi.apply(m.wake);
-        enrollUi.apply(m.enrolling);
-        orb.waiting = m.waiting || null;
-        showSpeed(m.speed ?? 1);
-        backgroundUi.set(m.background);
-        showEngines(m.engines, m.tts_engines || [], m.stt_engines || []);
-        showVoices(m.voices);
-        showStream(m.stream);
-        orb.render = m.render;
-        orb.rendering = m.rendering;
-        paneResized = true;
-        for (const kind of ["stt", "tts"]) {
-          if (m.engines[kind] && m.engines[kind].fallback_reason) notice(`${kind}: ${m.engines[kind].fallback_reason}`, "error");
-        }
-        orb.transcript = m.transcript || [];
-        orb.session = m.session || orb.session;
-        setAttached(m.attached, m.attach_text);
-        setState(m.state, m.said);
-        skinPicker.render(m.skins || [], m.skin.name, m.skin_key);
-        themePicker.render(m.themes || [], m.theme);
-        skin.load(m.skin);
-        showSize(m.skin.size);
-        for (const p of m.panels || []) panelsUi.show(p, { restoring: true });
-        widgetsUi.snapshot(m.widgets);
-        transcriptUi.render();
-        break;
-      case "widget":
-        widgetsUi.show(m);
-        break;
-      case "widget_close":
-        widgetsUi.close(m.name);
-        break;
-      case "widget_data":
-        widgetsUi.data(m.name, m.data, m.at);
-        break;
-      case "widget_place":
-        widgetsUi.placed(m);
-        break;
-      case "widgets_installed":
-        widgetsUi.lists(m);
-        break;
-      case "pickers":
-        skinPicker.render(m.skins, skinPicker.current, skinPicker.key);
-        themePicker.render(m.themes, { name: themePicker.current });
-        break;
-      case "session":
-        sessionUi.apply({ busy: m.busy, doing: m.doing, since: m.since, feed: mergeFeed(orb.session.feed, m.feed, m.order), unread: m.unread });
-        break;
-      case "waiting":
-        orb.waiting = m.text || null;
-        updateMic();
-        break;
-      case "side":
-        notice(m.answer);
-        break;
-      case "background":
-        backgroundUi.set(m.tasks);
-        break;
-      case "engines":
-        orb.voice = m.voice;
-        orb.loading = m.loading;
-        orb.speechOff = m.speech_off;
-        updateMic();
-        showEngines(m.engines, m.tts_engines, m.stt_engines);
-        showVoices(m.voices);
-        showStream(m.stream);
-        break;
-      case "voices":
-        showVoices(m.voices);
-        break;
-      case "skin":
-        if (!skin.info || m.name !== skin.info.name) location.reload();  // a new skin starts on a fresh page
-        break;
-      case "theme":
-        if (m.name !== themePicker.current) location.reload();  // the theme's stylesheets load with the page
-        break;
-      case "skin_option":
-        skinOptions.apply(m.option, m.value);
-        break;
-      case "speed":
-        showSpeed(m.value);
-        break;
-      case "skin_size":
-        if (!sizeDragging) showSize(m.value);
-        break;
-      case "voice":
-        showVoice(m.on);
-        break;
-      case "wake":
-        wakeUi.apply(m.wake);
-        break;
-      case "capture":
-        captureUi.apply(m.capture);
-        if (orb.wake) wakeUi.apply(orb.wake);
-        break;
-      case "level":
-        ptt.micLevel = m.level;
-        break;
-      case "enroll":
-        enrollUi.apply(m.done ? null : m);
-        break;
-      case "attached":
-        setAttached(m.attached, m.text);
-        break;
-      case "state":
-        setState(m.state, m.said);
-        break;
-      case "heard":
-        orb.transcript.push({ request: m.text, reply: null, status: "pending" });
-        transcriptUi.render();
-        break;
-      case "reply":
-        transcriptUi.answer(m.req, m.text, "answered");
-        panelsBridge.resolve(m.ref, m.text);
-        explainer.replied(m.ref);
-        break;
-      case "interrupted":
-        transcriptUi.answer(m.req, null, "interrupted");
-        panelsBridge.reject(m.ref, "interrupted");
-        explainer.ended(m.ref);
-        break;
-      case "notice":
-        notice(m.text, m.level === "error" ? "error" : "info", true);
-        if (m.ref) { panelsBridge.reject(m.ref, m.text); explainer.ended(m.ref); typedBox.restore(m.ref); }
-        break;
-      case "rendering":
-        orb.rendering = m.on;
-        break;
-      case "speak_start":
-        player.start();
-        break;
-      case "speak_end":
-        player.end();
-        break;
-      case "speak_stop":
-        player.stop();
-        break;
-      case "panel":
-        panelsUi.show(m);
-        break;
-      case "action_result":
-      case "command_result":
-        panelsBridge.answer(m);
-        break;
-      case "panel_close":
-        panelsUi.close(m.name);
-        break;
-      case "closing":
-        orb.closing = true;
-        popouts.dismiss();
-        setAttached(false, "orb stopped");
-        notice("orb stopped; this window can be closed");
-        break;
-      case "panel_data":
-        panelsUi.data(m.name, m.data, m.at);
-        break;
-      case "feed_status":
-        (m.kind === "widget" ? widgetsUi : panelsUi).stale(m.name, m.error);
-        break;
-      case "page_status":
-        if (m.kind === "widget") widgetsUi.failed(m.name, m.error);
-        break;
-    }
+    if (Object.hasOwn(handlers, m.type)) handlers[m.type](m);
   }
 
   function connected() {
