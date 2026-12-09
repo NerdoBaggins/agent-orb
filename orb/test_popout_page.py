@@ -587,6 +587,41 @@ def test_a_press_on_the_grip_without_a_drag_leaves_the_modal_following_its_conte
     asyncio.run(run(check)(tmp_path))
 
 
+async def escape_key(server, page):
+    await page.keyboard.press("Escape")
+
+
+async def widget_off(server, page):
+    await turn(server, "widget", {"name": "context", "on": False})
+
+
+@pytest.mark.parametrize("close", [escape_key, widget_off])
+def test_closing_the_modal_while_the_grip_is_held_ends_the_drag(tmp_path, close):
+    async def check(server, page):
+        await short_modal(page)
+        opened = await page_box(page)
+        x, y = await grip(page)
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 30, y + 40, steps=3)
+        await close(server, page)
+        assert await gone(page)
+        await page.mouse.move(x + 90, y + 100, steps=5)
+        await page.mouse.up()
+        if close is widget_off:
+            await turn(server, "widget", {"name": "context", "on": True})
+            await page.wait_for_selector(".widget iframe")
+            await page.wait_for_timeout(500)
+        frame = await short_modal(page)
+        assert await page_box(page) == opened
+        assert await page.eval_on_selector("#popout iframe", "f => getComputedStyle(f).pointerEvents") == "auto"
+        await spacer(frame, 150)
+        await page.wait_for_timeout(300)
+        assert await fitted(page, frame) >= opened[1] + 150
+
+    asyncio.run(run(check)(tmp_path))
+
+
 async def on_go(frame, handler):
     await frame.evaluate(f"() => {{ document.getElementById('go').onclick = {handler}; }}")
 
@@ -699,10 +734,6 @@ async def report_panel(server, page):
     await page.wait_for_selector("iframe.panel-body")
     await page.wait_for_timeout(500)
     return next(f for f in page.frames if f.url.endswith("/report/index.html"))
-
-
-async def widget_off(server, page):
-    await turn(server, "widget", {"name": "context", "on": False})
 
 
 async def orb_stopping(server, page):

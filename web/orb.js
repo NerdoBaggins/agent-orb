@@ -744,17 +744,21 @@
       down.preventDefault();
       grip.setPointerCapture(down.pointerId);
       this.box.classList.add("dragging");
-      grip.addEventListener("pointermove", move);
-      grip.addEventListener("lostpointercapture", () => {
-        grip.removeEventListener("pointermove", move);
-        this.box.classList.remove("dragging");
-      }, { once: true });
+      this.dragging = new AbortController();
+      const { signal } = this.dragging;
+      grip.addEventListener("pointermove", move, { signal });
+      grip.addEventListener("lostpointercapture", () => this.endDrag(), { signal });
+    },
+    endDrag() {
+      this.dragging?.abort();
+      this.box.classList.remove("dragging");
     },
     escape() {
       if (orb.state === "speaking") stopNow();
       else this.dismiss();
     },
     dismiss() {
+      this.endDrag();
       this.shown?.iframe.remove();
       this.shown = null;
       this.box.classList.remove("dragged");
