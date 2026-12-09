@@ -24,12 +24,15 @@
     transcript: [],
     session: { busy: false, doing: null, feed: [], unread: 0 },
     attachText: "",
+    attachMessage: "",
     panels: new Map(),
     widgets: new Map(),
     activePanel: null,
     size: NORMAL_SIZE,
     render: null,
     rendering: false,
+    stopping: false,
+    closing: false,
   };
 
   // ---- header and notices ----
@@ -170,6 +173,7 @@
       orb.session = session;
       refreshTitle();
       updateMic();
+      settleStop();
       transcriptUi.render();
       this.markSeen();
     },
@@ -183,45 +187,23 @@
 
   const MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>';
   const STOP_ICON = '<svg viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>';
-  const STATE_WORDS = { listening: "listening", transcribing: "transcribing…", thinking: "thinking…", speaking: "speaking" };
-  function loadingWords(kinds) {
-    return Object.entries(orb.loading).filter(([kind]) => kinds.includes(kind)).map(([kind, said]) => `${kind}: ${said}`).join("; ");
-  }
-  function speechHint() {
-    const speech = loadingWords(["stt", "tts"]);
-    return orb.speechOff ? `speech off: ${orb.speechOff}` : speech ? `loading speech engines (${speech})` : "speech engines not loaded";
-  }
-  function speechPending() {
-    return orb.voice ? !!orb.loading.wake && !orb.wake : !!(orb.speechOff || loadingWords(["stt", "tts"]));
-  }
-  function holdHint() {
-    const wake = orb.loading.wake;
-    return `or hold ${orb.pttKey} while this window has focus${orb.wake ? `, or say “${orb.wake.phrase}”` : wake ? `; loading the wake word (${wake})` : ""}`;
-  }
   function updateMic() {
+    const view = micView(orb);
     const mic = $("mic");
-    const busy = orb.state !== "idle";
-    const working = orb.state === "thinking";
-    const stopping = busy && !working && orb.state !== "listening";
-    mic.disabled = working ? !orb.voice : !busy && !((orb.attached || orb.enrolling) && orb.voice);
-    const label = working ? "hold to ask" : busy ? (orb.state === "listening" ? "release to send" : "stop") : "hold to talk";
-    mic.innerHTML = stopping ? STOP_ICON : MIC_ICON;
-    mic.title = label;
-    mic.setAttribute("aria-label", label);
-    mic.classList.toggle("stop", stopping);
-    mic.classList.toggle("active", busy);
-    const outside = !busy && orb.session.busy;
-    // The caption names what the orb is doing in words, since a colour alone does not say it.
-    $("caption").textContent = orb.stopping ? "stopping…" : (STATE_WORDS[orb.state] || (outside ? "working…" : ""));
-    $("stop").hidden = !working && !outside;
-    if (orb.stopping && !working && !outside) orb.stopping = false;
-    const how = orb.enrolling ? `enrolling ${orb.enrolling.index + 1} of ${orb.enrolling.total}: hold and read — “${orb.enrolling.phrase}”`
-      : orb.voice ? holdHint() : speechHint();
-    const doing = (working || outside) && orb.session.doing;
-    $("hint").textContent = working && orb.waiting ? `waiting for ${orb.waiting} to finish`
-      : doing ? `working: ${orb.session.doing}` : outside ? "working…" : how;
-    $("hint").classList.toggle("shown", !!orb.enrolling || (working && !!orb.waiting) || !!doing || outside || speechPending());
-    $("hint").classList.toggle("loading", !doing && !outside && speechPending());
+    mic.disabled = view.disabled;
+    mic.innerHTML = view.stopIcon ? STOP_ICON : MIC_ICON;
+    mic.title = view.label;
+    mic.setAttribute("aria-label", view.label);
+    mic.classList.toggle("stop", view.stopIcon);
+    mic.classList.toggle("active", view.active);
+    $("caption").textContent = view.caption;
+    $("stop").hidden = view.stopHidden;
+    $("hint").textContent = view.hint;
+    $("hint").classList.toggle("shown", view.hintShown);
+    $("hint").classList.toggle("loading", view.hintLoading);
+  }
+  function settleStop() {
+    if (orb.stopping && stopSettled(orb)) orb.stopping = false;
   }
 
   let noticeTimer;
@@ -239,6 +221,7 @@
     orb.state = state;
     document.body.dataset.state = state;
     updateMic();
+    settleStop();
     panelsBridge.broadcastState(state);
     transcriptUi.saying = state === "speaking" ? said || null : null;
     transcriptUi.syncSpeakers();
