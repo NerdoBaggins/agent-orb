@@ -175,7 +175,7 @@ def test_a_hidden_window_does_not_paint_the_orb(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_a_quiet_reply_reaches_the_skin_at_full_level(tmp_path):
+def test_a_quiet_reply_reaches_the_skin_scaled_to_its_own_peak(tmp_path):
     seen = {}
 
     async def act(page):
@@ -184,4 +184,4 @@ def test_a_quiet_reply_reaches_the_skin_at_full_level(tmp_path):
         seen["level"] = await page.evaluate("() => orbPage.orb.level")
 
     asyncio.run(run_page(tmp_path, [], act))
-    assert seen["level"] == 1
+    assert abs(seen["level"] - 0.9) < 1e-9
