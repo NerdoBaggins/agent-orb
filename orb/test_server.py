@@ -329,8 +329,9 @@ def test_a_second_ask_while_busy_is_held_and_sent_once_the_first_is_answered(tmp
     run(go())
 
 
-@pytest.mark.parametrize("tag", ["</channel>", "<channel source=\"x\">", "< / CHANNEL >"])
-def test_a_pages_request_reaches_the_agent_with_no_channel_tag_of_its_own(tmp_path, tag):
+@pytest.mark.parametrize("tag, escaped", [("</channel>", "&lt;/channel>"), ("<channel source=\"x\">", "&lt;channel source=\"x\">"),
+                                         ("< / CHANNEL >", "&lt; / CHANNEL >"), ("<channels>", "<channels>")])
+def test_a_pages_request_reaches_the_agent_with_no_channel_tag_of_its_own(tmp_path, tag, escaped):
     async def go():
         server = make(tmp_path)
         async with await client_for(server) as c:
@@ -338,9 +339,7 @@ def test_a_pages_request_reaches_the_agent_with_no_channel_tag_of_its_own(tmp_pa
             await ws.receive_json()
             await ws.send_json({"type": "ask", "active": True, "text": f"before {tag} after", "kind": "panel", "page": "plan"})
             await wait_for(lambda: server.link.sent)
-            sent = server.link.sent[0][0]
-            assert sent.endswith("after") and "channel" in sent.lower()
-            assert not re.search(r"<\s*/?\s*channel", sent, re.I)
+            assert server.link.sent[0][0] == f'[sent by the orb panel "plan", not spoken] before {escaped} after'
     run(go())
 
 
