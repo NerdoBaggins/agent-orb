@@ -7,8 +7,6 @@ that has one adds it under Unreleased.
 
 ### Upgrading
 
-- `orb.command` from a panel or widget no longer takes an argument: a call that passes one is refused and nothing
-  runs. `/compact` from a page runs with no instructions; `orb command` keeps its argument.
 - The bar is now a menu. A custom theme's `orb.css` that styled the corner pill styles a different thing: `.bar` is
   now the menu that opens below the button, with `.bar-title` as its heading and `.bar-btn` as its rows, and
   `.bar-options` now styles the pickers in the settings panel. The button itself is the new `#menu-button`, which holds
@@ -82,12 +80,12 @@ that has one adds it under Unreleased.
   microphone instead of the browser, with a 500 ms buffer and WebRTC noise suppression, so a Remote Desktop microphone loses no
   audio. `orb doctor` checks how much of the microphone's audio arrives
   ([#196](https://github.com/NerdoBaggins/agent-orb/issues/196)).
-- `orb command <name> [argument]`, and `orb.command(name, argument)` for panels and widgets, run a built-in Claude Code
-  command such as `/compact keep the open questions` in the attached session. The orb types it into the session's
-  terminal once its turn ends and checks the transcript that it ran. Only the commands in your new `commands` config
-  list run, `compact` and `context` unless you add more
+- `orb command <name> [argument]`, and `orb.command(name)` for panels and widgets, run a built-in Claude Code
+  command such as `/compact keep the open questions` in the attached session; a page's command takes no argument.
+  The orb types it into the session's terminal once its turn ends and checks the transcript that it ran. Only the
+  commands in your new `commands` config list run, `compact` and `context` unless you add more
   ([#181](https://github.com/NerdoBaggins/agent-orb/issues/181)).
-- `orb command compact` and `orb.command("compact", …)` run under Copilot CLI too, so a widget's compact button
+- `orb command compact` and `orb.command("compact")` run under Copilot CLI too, so a widget's compact button
   compacts a Copilot session: the plugin's extension compacts the session once the turn in progress ends
   ([#221](https://github.com/NerdoBaggins/agent-orb/issues/221), [#225](https://github.com/NerdoBaggins/agent-orb/issues/225)).
 
