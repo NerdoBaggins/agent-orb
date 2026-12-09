@@ -249,3 +249,20 @@ def test_the_open_folder_button_of_a_row_opens_that_rows_folder_when_two_panels_
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert opened == [winner_root / "dup"]
+
+
+@pytest.mark.timeout(60)
+def test_the_dropdown_stays_inside_the_window_beside_a_panel(tmp_path):
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await open_menu(page)
+        await page.click("#panels-list .panel-pick:has-text('Transcript')")
+        await page.wait_for_function("() => document.getElementById('stage').classList.contains('mode-split')")
+        await open_menu(page)
+        seen["box"] = await page.evaluate("() => { const r = document.getElementById('panels-list').getBoundingClientRect(); return [r.left, r.right, innerWidth]; }")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    left, right, width = seen["box"]
+    assert 0 <= left and right <= width
