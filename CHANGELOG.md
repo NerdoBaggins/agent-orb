@@ -5,29 +5,40 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
-### Changed
+### Upgrading
 
-- Skins get the voice level scaled against its recent peak, less a noise floor, so a quiet engine or a low mic gain
-  moves every skin nearly as fully as a loud one, and background noise stays still ([#416](https://github.com/NerdoBaggins/agent-orb/issues/416)).
-- Mute silences replies only: a speaker button you click, in the transcript or a panel's `orb.speak`, reads its text
-  while the orb is muted.
-- The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
-  menu below it with the running tasks, panels, release notes, settings, transcript, type, widgets, mute and speed, and
-  the button again, a click outside or `Escape` closes it. The button shows the orb's state, with badges for unread
-  replies and mute. Size, theme, skin and its options, the speech engines, the voice and streaming speech moved to the
-  settings panel, and link trouble shows as a notice over the orb. The count of background tasks is no longer shown
-  while the menu is closed. A theme's `.bar` now styles the menu
+- The bar is now a menu. A custom theme's `orb.css` that styled the corner pill styles a different thing: `.bar` is
+  now the menu that opens below the button, with `.bar-title` and `.bar-btn` as its rows, and `.bar-options` now styles
+  the pickers in the settings panel. The button itself is the new `#menu-button`, which holds `#bar-state`, the state
+  dot. Move pill styling from `.bar` to `#menu-button`, and check that your `.bar` rules suit a list of rows. Size,
+  theme, skin, the speech engines, the voice and streaming speech are in the settings panel now, not the bar
   ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
-- No widget can cover the menu button, and `Arrange widgets` in the menu covers each widget so a drag anywhere on it
-  moves it, any edge resizes it and `×` hides it ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
-
-### Fixed
-
-- A widget under the bar could not be moved ([#397](https://github.com/NerdoBaggins/agent-orb/issues/397)).
-- The task list and the `agents` widget left out an agent that was still running after reporting early, because it was
-  waiting on background work of its own or had unread messages, and one that had finished and been resumed
-  ([#405](https://github.com/NerdoBaggins/agent-orb/issues/405)). A running task also no longer loses its start time.
-  An agent started before the current Claude Code process is no longer listed.
+- No widget can cover the menu button any more: a widget moved or resized toward the top-right corner stops short of
+  it, so check the layout of one you had placed there ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
+- `agents` is now a built-in widget name, and built-in widget names are reserved. A widget of yours called `agents` is
+  left out, and `orb widgets list` and `orb doctor` name its folder; rename the folder to keep it. Two widgets of one
+  name are no longer resolved by replacing one with the other: the built-in is kept, then this repo's, then your
+  `widget_dirs`, then every repo's ([#390](https://github.com/NerdoBaggins/agent-orb/issues/390)).
+- A custom engine must speak protocol 2, and one that does not is refused, as described under Changed: add
+  `"protocol": 2` to its `engine.json`, report its `pid` in the `load` reply, take `voice` and `lang` with each
+  `render`, list the default voice first in `voices`, and drop `current` and the `voice` op. It must also exit within
+  5 s of its standard input closing, even in the middle of a call.
+- A custom speech-to-text or voice engine now runs in a host the orbs share, and gets the host's environment plus only
+  the variables its `engine.json` lists in `env`. List every variable it reads there, `PATH` too if it runs a tool
+  found through `PATH`. An engine that cannot be shared between orbs says `"share": false`
+  ([#203](https://github.com/NerdoBaggins/agent-orb/issues/203)).
+- A custom engine's `max_seconds` must be a finite number of at least 5; anything else is refused when it loads
+  ([#315](https://github.com/NerdoBaggins/agent-orb/issues/315)).
+- A skin is drawn at no more than 1.5 device pixels per CSS pixel and at 30 or 10 frames a second, as described under
+  Changed; raise these with the `render` settings. A skin that sizes its canvas by `devicePixelRatio` should size it by
+  the frame's new `dpr` instead, or it draws off-centre and blinks on a Retina screen
+  ([#333](https://github.com/NerdoBaggins/agent-orb/issues/333), [#367](https://github.com/NerdoBaggins/agent-orb/issues/367)).
+- Config that held NaN, infinity or an integer too large for a float in a wake setting, a feed's `every` or
+  `tts.speed` is now refused with the file named; the wake word stays off with the reason. Replace the value with a
+  finite number ([#299](https://github.com/NerdoBaggins/agent-orb/issues/299),
+  [#316](https://github.com/NerdoBaggins/agent-orb/issues/316)).
+- A panel or widget that called `orb.speak` from a speaker button is now heard while the orb is muted. Mute silences
+  replies only ([#401](https://github.com/NerdoBaggins/agent-orb/issues/401)).
 
 ### Added
 
@@ -35,14 +46,14 @@ that has one adds it under Unreleased.
   or key press, with the same theme and `orb.*` functions and the data it passes as `orb.data`. It is as high as its
   content, up to four fifths of the window, and you can drag its corner to resize it until it is closed. Its `×` button, a click
   outside it and `Escape` (which ends any speech first, unless you are typing or the page uses the key) close it.
-  [#371](https://github.com/NerdoBaggins/agent-orb/issues/371), [#403](https://github.com/NerdoBaggins/agent-orb/issues/403)
+  ([#371](https://github.com/NerdoBaggins/agent-orb/issues/371), [#403](https://github.com/NerdoBaggins/agent-orb/issues/403)).
 - A widget's bottom edge resizes its height alone, and its left and right edges resize its width alone; the top edge
-  still moves it and the bottom-right grip still resizes both. [#370](https://github.com/NerdoBaggins/agent-orb/issues/370)
+  still moves it and the bottom-right grip still resizes both ([#370](https://github.com/NerdoBaggins/agent-orb/issues/370)).
 - A built-in `agents` widget: how many agents the attached session is running in the background, with each one's
   description and how long it has run on hover. Tick it on under `widgets` in the menu.
   Widget names are unique: the built-in names are reserved, and of two widgets of one name the built-in, then this
   repo's, then your `widget_dirs`, then every repo's is kept. Each one left out is reported by `orb widgets list`
-  and `orb doctor` with the folder to rename. [#390](https://github.com/NerdoBaggins/agent-orb/issues/390)
+  and `orb doctor` with the folder to rename ([#390](https://github.com/NerdoBaggins/agent-orb/issues/390)).
 - Streaming speech, off until you turn it on. An engine that says `"stream": true` in its `engine.json` can send a
   sentence's audio in pieces, and with `tts.stream` set (the `stream speech (start sooner)` box in settings) the orb starts
   playing once a short lead of audio is buffered instead of waiting for the whole sentence, so speech starts sooner
@@ -79,6 +90,22 @@ that has one adds it under Unreleased.
 
 ### Changed
 
+- Skins get the voice level scaled against its recent peak, less a noise floor, so a quiet engine or a low mic gain
+  moves every skin nearly as fully as a loud one, and background noise stays still ([#416](https://github.com/NerdoBaggins/agent-orb/issues/416)).
+- The orb skill tells agents that panels cannot use the clipboard, so a panel an agent writes no longer has a copy
+  button that copies nothing; the agent copies the text on the host and says it is on your clipboard
+  ([#228](https://github.com/NerdoBaggins/agent-orb/issues/228)).
+- Mute silences replies only: a speaker button you click, in the transcript or a panel's `orb.speak`, reads its text
+  while the orb is muted.
+- The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
+  menu below it with the running tasks, panels, release notes, settings, transcript, type, widgets, mute and speed, and
+  the button again, a click outside or `Escape` closes it. The button shows the orb's state, with badges for unread
+  replies and mute. Size, theme, skin and its options, the speech engines, the voice and streaming speech moved to the
+  settings panel, and link trouble shows as a notice over the orb. The count of background tasks is no longer shown
+  while the menu is closed. A theme's `.bar` now styles the menu
+  ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
+- No widget can cover the menu button, and `Arrange widgets` in the menu covers each widget so a drag anywhere on it
+  moves it, any edge resizes it and `×` hides it ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
 - Under Copilot, a request from the orb now starts with a short `[orb]` mark instead of a 190-character instruction, and
   the rule that the last message is read aloud reaches the agent once, as part of its system message, so the
   conversation shows the user's own words ([#383](https://github.com/NerdoBaggins/agent-orb/issues/383)).
@@ -100,6 +127,33 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- After Stop, the `stopping…` caption clears when the turn ends, instead of staying up for 4 seconds
+  ([#432](https://github.com/NerdoBaggins/agent-orb/issues/432)).
+- In split view, the panels list no longer runs off the window's left edge
+  ([#398](https://github.com/NerdoBaggins/agent-orb/issues/398)).
+- A panel with the same name as an enabled built-in widget, such as `agents`, no longer leaves that widget marked
+  `refresh failed` for good when the panel's feed fails ([#392](https://github.com/NerdoBaggins/agent-orb/issues/392)).
+- A one-off page shown from the root of a drive other than your home's, such as `D:\`, is no longer served together
+  with every file beside it: every filesystem root counts as shared
+  ([#349](https://github.com/NerdoBaggins/agent-orb/issues/349)).
+- The orb's calls to itself on the loopback address no longer go through an HTTP proxy you have configured, which
+  Python always did and Node did when told to use one ([#273](https://github.com/NerdoBaggins/agent-orb/issues/273)).
+- Push-to-talk no longer hangs on a press during which the orb turned busy: the press is refused with a notice. A mic
+  open that fails after a newer one replaced it no longer shows its error and ends the live press, and the mic opens
+  the system's default device instead of one a saved Chrome ranking prefers
+  ([#133](https://github.com/NerdoBaggins/agent-orb/issues/133)).
+- The plugin's hooks, which run at every turn of every session it is enabled in, now stop at a deadline of their own,
+  and the Stop hook reads only what the transcript gained since the last Stop instead of the whole transcript every
+  turn ([#207](https://github.com/NerdoBaggins/agent-orb/issues/207)).
+- The orb no longer stays thinking after Claude Code finishes an orb request whose turn the Stop hook cannot match (a
+  message typed into the terminal mid-turn, a full disk, a transcript cut mid-character), which queued every later
+  request behind it until Stop. A message typed mid-turn that the transcript identifies keeps the turn the orb's, so
+  its reply is still spoken ([#172](https://github.com/NerdoBaggins/agent-orb/issues/172)).
+- A widget under the bar could not be moved ([#397](https://github.com/NerdoBaggins/agent-orb/issues/397)).
+- The task list and the `agents` widget left out an agent that was still running after reporting early, because it was
+  waiting on background work of its own or had unread messages, and one that had finished and been resumed
+  ([#405](https://github.com/NerdoBaggins/agent-orb/issues/405)). A running task also no longer loses its start time.
+  An agent started before the current Claude Code process is no longer listed.
 - Stopping a reply mid-sentence no longer leaves the voice silent. The stopped sentence used to keep rendering,
   and every reply asked for meanwhile queued behind it, so the orb showed speaking with no sound until it was
   reopened. A stopped sentence now gets a short time to finish in the background; one that runs on past that is
@@ -109,7 +163,6 @@ that has one adds it under Unreleased.
   `PreCompact` hook records when a manual compaction begins, since the transcript shows it only when it ends. While a
   typed command is unconfirmed, the orb says it is waiting on `/<name>` and that you can type it yourself, instead of
   "I'll send that next" ([#382](https://github.com/NerdoBaggins/agent-orb/issues/382)).
-
 - A skin's frame now carries `dpr`, the canvas's pixels per CSS pixel, which the render cap can set below the
   screen's own. A WebGL skin that sizes itself by `devicePixelRatio` fights the orb over the canvas size on a Retina
   screen, drawing off-centre and blinking; sizing by `frame.dpr` draws it steady.
@@ -161,7 +214,7 @@ that has one adds it under Unreleased.
   Remote Desktop microphone ([#195](https://github.com/NerdoBaggins/agent-orb/issues/195)).
 - The agent now runs the orb as `python -m orb`, so Windows Smart App Control no longer blocks every orb
   command ("An Application Control policy has blocked this file"). The `orb` command still works where nothing
-  blocks it.
+  blocks it ([#188](https://github.com/NerdoBaggins/agent-orb/issues/188)).
 - With Copilot 1.0.105 or later, when Copilot gives up on a turn because it can't get a response from its model, the
   orb now ends the request and shows Copilot's reason. It no longer stays thinking for up to 30 minutes and shows the
   session as busy until the next prompt ([#184](https://github.com/NerdoBaggins/agent-orb/issues/184)).
