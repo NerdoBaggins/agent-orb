@@ -172,8 +172,8 @@
     apply(session) {
       orb.session = session;
       refreshTitle();
-      updateMic();
       settleStop();
+      updateMic();
       transcriptUi.render();
       this.markSeen();
     },
@@ -220,8 +220,8 @@
   function setState(state, said) {
     orb.state = state;
     document.body.dataset.state = state;
-    updateMic();
     settleStop();
+    updateMic();
     panelsBridge.broadcastState(state);
     transcriptUi.saying = state === "speaking" ? said || null : null;
     transcriptUi.syncSpeakers();
