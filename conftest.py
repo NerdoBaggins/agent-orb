@@ -1,5 +1,5 @@
 import pytest
-from playwright._impl._browser_type import BrowserType
+from playwright._impl.browser_type import BrowserType
 
 pytest_plugins = ["pytester"]
 
