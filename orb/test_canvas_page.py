@@ -172,3 +172,16 @@ def test_a_window_that_connects_during_a_streamed_render_paints_at_the_idle_rate
 def test_a_hidden_window_does_not_paint_the_orb(tmp_path):
     hide = "() => { Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' }); }"
     assert paints_counted(tmp_path, "thinking", before=hide) == 0
+
+
+@pytest.mark.timeout(60)
+def test_a_quiet_reply_reaches_the_skin_at_full_level(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("() => { orbPage.player.level = () => 0.3; orbPage.orb.state = 'speaking'; }")
+        await page.wait_for_timeout(800)
+        seen["level"] = await page.evaluate("() => orbPage.orb.level")
+
+    asyncio.run(run_page(tmp_path, [], act))
+    assert seen["level"] == 1
