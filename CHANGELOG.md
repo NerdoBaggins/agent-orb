@@ -8,10 +8,11 @@ that has one adds it under Unreleased.
 ### Upgrading
 
 - The bar is now a menu. A custom theme's `orb.css` that styled the corner pill styles a different thing: `.bar` is
-  now the menu that opens below the button, with `.bar-title` and `.bar-btn` as its rows, and `.bar-options` now styles
-  the pickers in the settings panel. The button itself is the new `#menu-button`, which holds `#bar-state`, the state
-  dot. Move pill styling from `.bar` to `#menu-button`, and check that your `.bar` rules suit a list of rows. Size,
-  theme, skin, the speech engines, the voice and streaming speech are in the settings panel now, not the bar
+  now the menu that opens below the button, with `.bar-title` as its heading and `.bar-btn` as its rows, and
+  `.bar-options` now styles the pickers in the settings panel. The button itself is the new `#menu-button`, which holds
+  `#bar-state`, the state dot. Move pill styling from `.bar` to `#menu-button`, and check that your `.bar` rules suit a
+  list of rows. Size, theme, skin, the speech engines, the voice and streaming speech are in the settings panel now,
+  not the bar
   ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
 - No widget can cover the menu button any more: a widget moved or resized toward the top-right corner stops short of
   it, so check the layout of one you had placed there ([#399](https://github.com/NerdoBaggins/agent-orb/issues/399)).
@@ -34,8 +35,8 @@ that has one adds it under Unreleased.
   the frame's new `dpr` instead, or it draws off-centre and blinks on a Retina screen
   ([#333](https://github.com/NerdoBaggins/agent-orb/issues/333), [#367](https://github.com/NerdoBaggins/agent-orb/issues/367)).
 - Config that held NaN, infinity or an integer too large for a float in a wake setting, a feed's `every` or
-  `tts.speed` is now refused with the file named; the wake word stays off with the reason. Replace the value with a
-  finite number ([#299](https://github.com/NerdoBaggins/agent-orb/issues/299),
+  `tts.speed` is now refused with an error naming the setting; the wake word stays off with the reason. Replace the
+  value with a finite number ([#299](https://github.com/NerdoBaggins/agent-orb/issues/299),
   [#316](https://github.com/NerdoBaggins/agent-orb/issues/316)).
 - A panel or widget that called `orb.speak` from a speaker button is now heard while the orb is muted. Mute silences
   replies only ([#401](https://github.com/NerdoBaggins/agent-orb/issues/401)).
@@ -96,7 +97,7 @@ that has one adds it under Unreleased.
   button that copies nothing; the agent copies the text on the host and says it is on your clipboard
   ([#228](https://github.com/NerdoBaggins/agent-orb/issues/228)).
 - Mute silences replies only: a speaker button you click, in the transcript or a panel's `orb.speak`, reads its text
-  while the orb is muted.
+  while the orb is muted ([#401](https://github.com/NerdoBaggins/agent-orb/issues/401)).
 - The bar that opened on hover is replaced by one small button in the same corner. Hover does nothing; a click opens a
   menu below it with the running tasks, panels, release notes, settings, transcript, type, widgets, mute and speed, and
   the button again, a click outside or `Escape` closes it. The button shows the orb's state, with badges for unread
@@ -137,11 +138,12 @@ that has one adds it under Unreleased.
   with every file beside it: every filesystem root counts as shared
   ([#349](https://github.com/NerdoBaggins/agent-orb/issues/349)).
 - The orb's calls to itself on the loopback address no longer go through an HTTP proxy you have configured, which
-  Python always did and Node did when told to use one ([#273](https://github.com/NerdoBaggins/agent-orb/issues/273)).
+  Python always did and Node did when told to use one ([#275](https://github.com/NerdoBaggins/agent-orb/issues/275)).
 - Push-to-talk no longer hangs on a press during which the orb turned busy: the press is refused with a notice. A mic
   open that fails after a newer one replaced it no longer shows its error and ends the live press, and the mic opens
   the system's default device instead of one a saved Chrome ranking prefers
-  ([#133](https://github.com/NerdoBaggins/agent-orb/issues/133)).
+  ([#133](https://github.com/NerdoBaggins/agent-orb/issues/133), [#135](https://github.com/NerdoBaggins/agent-orb/issues/135),
+  [#73](https://github.com/NerdoBaggins/agent-orb/issues/73)).
 - The plugin's hooks, which run at every turn of every session it is enabled in, now stop at a deadline of their own,
   and the Stop hook reads only what the transcript gained since the last Stop instead of the whole transcript every
   turn ([#207](https://github.com/NerdoBaggins/agent-orb/issues/207)).
