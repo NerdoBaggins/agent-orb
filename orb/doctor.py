@@ -1,6 +1,7 @@
 """`orb doctor`: read-only checks that the pieces the orb needs are actually there and answering. Nothing is
 sent or written; the speech engines are attached through the engine host, which it starts when none runs."""
 import json
+import mmap
 import os
 import shutil
 import subprocess
@@ -65,12 +66,17 @@ def claude_code_file(which=shutil.which) -> Path | None:
     return package if package.is_file() else resolved
 
 
+def markers_missing_from(claude_code: Path) -> list[str]:
+    with claude_code.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as code:
+        return [marker for marker in (background.NOTICE_TAG, *background.WILL_NOTIFY_AGAIN) if code.find(marker.encode()) < 0]
+
+
 def check_notice_wording(which=shutil.which) -> Check:
     code = claude_code_file(which)
     if code is None:
         return Check("claude notices", True, "Claude Code is not on PATH")
     try:
-        missing = background.markers_missing_from(code)
+        missing = markers_missing_from(code)
     except (OSError, ValueError) as e:
         return Check("claude notices", False, f"cannot read {code}: {e}")
     if background.NOTICE_TAG in missing:
