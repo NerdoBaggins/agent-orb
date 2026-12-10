@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from orb import actions, agents, browser, pages, skins, themes, widgets
+from orb import actions, agents, background, browser, pages, skins, themes, widgets
 from orb.config import ConfigError, engine_settings, expand_dirs, load_for, wants_stream, widgets_on
 from orb.copilot import call_door, read_door
 from orb import engine_client, engines, wake, waking
@@ -51,6 +51,30 @@ def check_channel(repo: Path, home: Path) -> Check:
     if not agents.channel_bound(info):
         return Check("claude channel", False, f"channel on port {info.port} is up but no session finished the handshake; " + agents.restart_command())
     return Check("claude channel", True, f"bound on port {info.port}, session pid {info.session_pid}")
+
+
+NPM_PACKAGE = Path("node_modules", "@anthropic-ai", "claude-code", "cli.js")
+
+
+def claude_code_file(which=shutil.which) -> Path | None:
+    exe = which("claude")
+    if exe is None:
+        return None
+    resolved = Path(exe).resolve()
+    package = resolved.parent / NPM_PACKAGE
+    return package if package.is_file() else resolved
+
+
+def check_notice_wording(which=shutil.which) -> Check:
+    code = claude_code_file(which)
+    if code is None:
+        return Check("claude notices", True, "Claude Code is not on PATH")
+    missing = background.markers_missing_from(code)
+    if missing:
+        return Check("claude notices", False, f"{code} no longer says " + " or ".join(repr(m) for m in missing)
+                     + ", so the agents list drops agents still waiting on their own background work until the "
+                     "orb is updated for this Claude Code")
+    return Check("claude notices", True, f"{code} words its interim notices as the agents list reads them")
 
 
 def check_copilot(repo: Path, home: Path) -> Check:
@@ -180,6 +204,7 @@ def run(repo: Path, home: Path, engines: bool = True, spawn=engine_client.spawn_
     checks.append(check_widgets(repo, home, config))
     checks.append(check_channel(repo, home))
     checks.append(check_copilot(repo, home))
+    checks.append(check_notice_wording())
     checks.append(check_engine_host(home))
     checks.append(check_engine_protocol(home))
     if engines:

@@ -1,11 +1,12 @@
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from orb import doctor, engine_client, engines
+from orb import background, doctor, engine_client, engines
 from orb.copilot import CopilotLink
 from orb import capture as capture_module
 from orb.doctor import Check, check_capture, report
@@ -24,7 +25,7 @@ def test_run_covers_tools_browser_config_skin_links_and_engines(tmp_path, home):
     (home / ".config" / "orb").mkdir(parents=True)
     (home / ".config" / "orb" / "config.json").write_text(json.dumps({"stt": {"engine": "fake"}, "tts": {"engine": "fake"}, "skin": "nope"}), encoding="utf-8")
     names = [c.name for c in run(repo, home)]
-    assert names == ["uv", "node", "browser", "config", "skin", "theme", "theme speech", "panel actions", "widgets", "claude channel", "copilot door", "engine host", "engine protocol", "stt engine", "tts engine"]
+    assert names == ["uv", "node", "browser", "config", "skin", "theme", "theme speech", "panel actions", "widgets", "claude channel", "copilot door", "claude notices", "engine host", "engine protocol", "stt engine", "tts engine"]
     by = {c.name: c for c in run(repo, home)}
     assert by["skin"].ok is False and "no skin named 'nope'" in by["skin"].detail
     assert by["claude channel"].ok is False and "dangerously-load-development-channels" in by["claude channel"].detail
@@ -493,3 +494,39 @@ def test_engine_protocol_names_a_share_that_is_not_a_boolean_and_every_refused_e
     detail = doctor.check_engine_protocol(tmp_path).detail
     assert "tts engine 'loose'" in detail and "'share' must be true or false." in detail
     assert "stt engine 'older'" in detail and "'protocol' must be the number 2." in detail
+
+
+INTERIM_WORDING = b"... This agent stopped with background work of its own still running. ... The agent is being resumed with them and will notify again. ..."
+
+
+def claude_at(path):
+    return lambda name: str(path) if name == "claude" else None
+
+
+def test_a_claude_code_that_still_words_its_interim_notices_as_expected_passes(tmp_path):
+    (tmp_path / "claude").write_bytes(INTERIM_WORDING)
+    assert doctor.check_notice_wording(claude_at(tmp_path / "claude")).ok
+
+
+@pytest.mark.parametrize("dropped", background.WILL_NOTIFY_AGAIN)
+def test_a_claude_code_whose_interim_wording_changed_fails_naming_the_lost_wording(tmp_path, dropped):
+    (tmp_path / "claude").write_bytes(INTERIM_WORDING.replace(dropped.encode(), b"reworded"))
+    check = doctor.check_notice_wording(claude_at(tmp_path / "claude"))
+    assert not check.ok and repr(dropped) in check.detail
+
+
+def test_without_claude_code_the_notice_check_passes(tmp_path):
+    assert doctor.check_notice_wording(lambda name: None).ok
+
+
+def test_an_npm_installed_claude_code_is_read_from_its_package_not_its_launcher(tmp_path):
+    (tmp_path / "claude.cmd").write_bytes(b"@node cli.js %*")
+    (tmp_path / doctor.NPM_PACKAGE).parent.mkdir(parents=True)
+    (tmp_path / doctor.NPM_PACKAGE).write_bytes(INTERIM_WORDING)
+    assert doctor.check_notice_wording(claude_at(tmp_path / "claude.cmd")).ok
+
+
+@pytest.mark.skipif(shutil.which("claude") is None, reason="Claude Code is not installed")
+def test_the_installed_claude_code_words_its_interim_notices_as_the_agents_list_reads_them():
+    check = doctor.check_notice_wording()
+    assert check.ok, check.detail
