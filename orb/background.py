@@ -42,7 +42,7 @@ def _notifications(entry: dict) -> list[str]:
     if entry.get("type") == "user":
         texts.append(message.get("content"))
     texts += [b.get("text") for b in _blocks(entry) if isinstance(b, dict) and b.get("type") == "text"]
-    return [t for t in texts if isinstance(t, str) and t.startswith("<task-notification>")]
+    return [t for t in texts if isinstance(t, str) and t.startswith(NOTICE_TAG)]
 
 
 def _ended_ids(notification: str) -> list[str]:
