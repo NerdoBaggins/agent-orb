@@ -69,7 +69,13 @@ def check_notice_wording(which=shutil.which) -> Check:
     code = claude_code_file(which)
     if code is None:
         return Check("claude notices", True, "Claude Code is not on PATH")
-    missing = background.markers_missing_from(code)
+    try:
+        missing = background.markers_missing_from(code)
+    except (OSError, ValueError) as e:
+        return Check("claude notices", False, f"cannot read {code}: {e}")
+    if background.NOTICE_TAG in missing:
+        return Check("claude notices", False, f"{code} is not Claude Code itself, so its notice wording cannot be "
+                     "checked; put the claude Claude Code installs first on PATH")
     if missing:
         return Check("claude notices", False, f"{code} no longer says " + " or ".join(repr(m) for m in missing)
                      + ", so the agents list drops agents still waiting on their own background work until the "

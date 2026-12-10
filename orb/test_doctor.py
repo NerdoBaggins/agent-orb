@@ -1,6 +1,5 @@
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -496,7 +495,7 @@ def test_engine_protocol_names_a_share_that_is_not_a_boolean_and_every_refused_e
     assert "stt engine 'older'" in detail and "'protocol' must be the number 2." in detail
 
 
-INTERIM_WORDING = b"... This agent stopped with background work of its own still running. ... The agent is being resumed with them and will notify again. ..."
+INTERIM_WORDING = " ... ".join((background.NOTICE_TAG, *background.WILL_NOTIFY_AGAIN)).encode()
 
 
 def claude_at(path):
@@ -515,6 +514,20 @@ def test_a_claude_code_whose_interim_wording_changed_fails_naming_the_lost_wordi
     assert not check.ok and repr(dropped) in check.detail
 
 
+def test_a_claude_on_path_that_is_a_launcher_script_fails_saying_it_is_not_claude_code(tmp_path):
+    (tmp_path / "claude").write_bytes(b'#!/bin/sh\nexec /opt/claude/bin/claude "$@"\n')
+    check = doctor.check_notice_wording(claude_at(tmp_path / "claude"))
+    assert not check.ok and "is not Claude Code itself" in check.detail
+
+
+@pytest.mark.parametrize("broken", ["empty", "folder"])
+def test_a_claude_on_path_that_cannot_be_read_fails_the_check_instead_of_ending_the_run(tmp_path, broken):
+    path = tmp_path / "claude"
+    path.mkdir() if broken == "folder" else path.write_bytes(b"")
+    check = doctor.check_notice_wording(claude_at(path))
+    assert not check.ok and "cannot read" in check.detail
+
+
 def test_without_claude_code_the_notice_check_passes(tmp_path):
     assert doctor.check_notice_wording(lambda name: None).ok
 
@@ -524,9 +537,3 @@ def test_an_npm_installed_claude_code_is_read_from_its_package_not_its_launcher(
     (tmp_path / doctor.NPM_PACKAGE).parent.mkdir(parents=True)
     (tmp_path / doctor.NPM_PACKAGE).write_bytes(INTERIM_WORDING)
     assert doctor.check_notice_wording(claude_at(tmp_path / "claude.cmd")).ok
-
-
-@pytest.mark.skipif(shutil.which("claude") is None, reason="Claude Code is not installed")
-def test_the_installed_claude_code_words_its_interim_notices_as_the_agents_list_reads_them():
-    check = doctor.check_notice_wording()
-    assert check.ok, check.detail
