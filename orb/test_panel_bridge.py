@@ -120,6 +120,159 @@ def test_a_click_in_a_panel_while_the_orb_is_busy_reaches_the_server_and_waits_i
     assert [r.text for r in server.queue] == ["from the clicked panel"] and server.queue[0].ref.startswith("panel:")
 
 
+KEY_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 800), { once: true });
+addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the key taker", speak: false },
+  { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
+RAW_CLICKED = """<!doctype html><body><button id="go" style="width:200px;height:80px"
+  onclick="parent.postMessage({ orb: 'send', id: 1, text: 'raw', speak: false }, '*')">send</button></body>"""
+
+
+@pytest.mark.timeout(60)
+def test_keys_pressed_after_a_panel_took_focus_itself_reach_the_orb_not_the_panel(tmp_path):
+    async def press_keys_over_the_orb(page):
+        await page.locator(".panel-body").click()
+        await page.mouse.click(100, 400)
+        await page.wait_for_timeout(1200)
+        await page.keyboard.press("KeyM")
+        await page.keyboard.press("KeyX")
+
+    seen = {}
+
+    async def press_keys_over_the_orb_and_look(page):
+        await press_keys_over_the_orb(page)
+        seen["focus"] = await page.evaluate("document.activeElement.tagName")
+
+    server = asyncio.run(run_page(tmp_path, [("taker", KEY_TAKER)], press_keys_over_the_orb_and_look))
+    assert server.link.sent == [] and seen["focus"] != "IFRAME"
+
+
+LATE_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 1500), { once: true });
+addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the late taker", speak: false },
+  { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
+STILL = """<!doctype html><body><input id="field" style="width:200px;height:40px"></body>"""
+
+
+@pytest.mark.timeout(60)
+def test_keys_pressed_after_a_widget_took_focus_from_a_panel_reach_no_agent(tmp_path):
+    server = make(tmp_path, voice=True)
+    installed_widget(server, html=LATE_TAKER, size={"width": 160, "height": 60})
+
+    async def type_in_the_panel(page):
+        await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
+                                                         body: JSON.stringify({{name: "context", on: true}})}})""")
+        await page.wait_for_timeout(500)
+        await page.locator(".widget iframe").click()
+        frame = next(f for f in page.frames if "/still/" in f.url)
+        await frame.click("#field")
+        await page.wait_for_timeout(2000)
+        await page.keyboard.press("KeyX")
+
+    asyncio.run(run_page(tmp_path, [("still", STILL)], type_in_the_panel, server))
+    assert server.link.sent == []
+
+
+SLOW_TAKER = """<!doctype html><body style="height:100vh"><button id="go">go</button><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 1500), { once: true });
+addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the slow taker", speak: false },
+  { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_the_pointer_has_left_cannot_take_focus(tmp_path):
+    async def pass_over_the_panel_then_type_over_the_orb(page):
+        await page.locator(".panel-body").click()
+        await page.mouse.click(100, 400)
+        await page.wait_for_timeout(2000)
+        await page.keyboard.press("KeyX")
+
+    server = asyncio.run(run_page(tmp_path, [("slow", SLOW_TAKER)], pass_over_the_panel_then_type_over_the_orb))
+    assert server.link.sent == []
+
+
+@pytest.mark.timeout(60)
+def test_a_page_clicked_before_the_orb_took_focus_back_cannot_take_it_from_another_page(tmp_path):
+    server = make(tmp_path, voice=True)
+    installed_widget(server, html=SLOW_TAKER, size={"width": 160, "height": 60})
+
+    async def click_the_widget_then_the_orb_then_the_panel(page):
+        await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
+                                                         body: JSON.stringify({{name: "context", on: true}})}})""")
+        await page.wait_for_timeout(500)
+        widget = next(f for f in page.frames if f.url.endswith("/context/index.html"))
+        await widget.click("#go")
+        await page.mouse.click(100, 400)
+        panel = next(f for f in page.frames if "/still/" in f.url)
+        await panel.click("#field")
+        await page.mouse.move(100, 400)
+        await page.wait_for_timeout(1500)
+        await page.keyboard.press("KeyX")
+
+    asyncio.run(run_page(tmp_path, [("still", STILL)], click_the_widget_then_the_orb_then_the_panel, server))
+    assert server.link.sent == []
+
+
+LATER = """<!doctype html><body><button id="go" style="width:200px;height:80px"
+  onclick="setTimeout(() => orb.send('a moment later', {speak: false}).catch(() => {}), 1000)">send</button></body>"""
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_tabbed_out_of_cannot_send_on_its_last_click(tmp_path):
+    seen = {}
+
+    async def click_then_tab_out(page):
+        frame = next(f for f in page.frames if "/later/" in f.url)
+        await frame.click("#go")
+        await page.keyboard.press("Tab")
+        seen["focus"] = await page.evaluate("document.activeElement.tagName")
+
+    server = asyncio.run(run_page(tmp_path, [("later", LATER)], click_then_tab_out))
+    assert seen["focus"] != "IFRAME" and server.link.sent == []
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_reached_by_tab_sends_from_enter_on_its_button(tmp_path):
+    async def tab_in_and_press_enter(page):
+        await page.mouse.move(5, 895)
+        for _ in range(60):
+            await page.keyboard.press("Tab")
+            if await page.evaluate("document.activeElement.tagName === 'IFRAME'"):
+                break
+        await page.keyboard.press("Enter")
+
+    server = asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], tab_in_and_press_enter))
+    assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "clicked", not spoken] from the clicked panel']
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_reached_by_tab_sends_while_the_pointer_rests_on_a_widget(tmp_path):
+    server = make(tmp_path, voice=True)
+    installed_widget(server, html=STILL, size={"width": 160, "height": 60})
+
+    async def rest_on_the_widget_then_tab_in(page):
+        await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
+                                                         body: JSON.stringify({{name: "context", on: true}})}})""")
+        await page.wait_for_timeout(500)
+        box = await page.locator(".widget iframe").bounding_box()
+        await page.mouse.move(box["x"] + 20, box["y"] + 20)
+        for _ in range(60):
+            await page.keyboard.press("Tab")
+            if await page.evaluate("document.activeElement.classList.contains('panel-body')"):
+                break
+        await page.keyboard.press("Enter")
+
+    asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], rest_on_the_widget_then_tab_in, server))
+    assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "clicked", not spoken] from the clicked panel']
+
+
+@pytest.mark.timeout(60)
+def test_a_click_in_a_panel_that_posts_without_its_own_activation_sends_nothing(tmp_path):
+    async def click(page):
+        frame = next(f for f in page.frames if "/raw/" in f.url)
+        await frame.click("#go")
+
+    server = asyncio.run(run_page(tmp_path, [("raw", RAW_CLICKED)], click))
+    assert server.link.sent == []
+
+
 BLANK_SENDER = """<!doctype html><body><button id="go" style="width:200px;height:80px"
   onclick="orb.send('   ', {speak: false}).then(() => { out.textContent = 'resolved'; }, (e) => { out.textContent = 'rejected: ' + e.message; })">send</button>
   <div id="out"></div></body>"""

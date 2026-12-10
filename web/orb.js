@@ -626,7 +626,8 @@
       if (m.orb === "stop") { stopNow(); return; }
       if (m.orb === "height") { if (frame.popout) popouts.fit(m.height); return; }
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }
-      const active = frame.popout ? ev.data.clicked === true : userActive() && document.activeElement === frame.iframe;
+      const active = frame.popout ? ev.data.clicked === true
+        : ev.userActivation?.isActive === true && document.activeElement === frame.iframe && frameFocus.chosen(frame.iframe);
       if (m.orb === "popout") {
         const source = ev.source;
         const answer = (refusal) => source.postMessage(refusal ? { orb: "reject", id: m.id, error: refusal } : { orb: "result", id: m.id }, "*");
@@ -1692,6 +1693,29 @@
     ev.preventDefault();
     send({ type: "voice", on: !orb.speak });
   });
+  const TAB_GRANT_MS = 500;
+  const frameFocus = {
+    pointer: null,
+    tabbedAt: -Infinity,
+    granted: new Set(),
+    chosen(iframe) {
+      return iframe === this.pointer || this.granted.has(iframe);
+    },
+    grant(iframe) {
+      const chosen = iframe === this.pointer || iframe === popouts.shown?.iframe || performance.now() - this.tabbedAt < TAB_GRANT_MS;
+      if (chosen) this.granted.add(iframe);
+      return chosen;
+    },
+  };
+  addEventListener("pointerover", (ev) => {
+    if (ev.target.tagName !== "IFRAME") return;
+    frameFocus.pointer = ev.target;
+    for (const iframe of frameFocus.granted) if (iframe !== ev.target) frameFocus.granted.delete(iframe);
+  }, true);
+  addEventListener("pointerout", (ev) => { if (ev.target === frameFocus.pointer) frameFocus.pointer = null; }, true);
+  addEventListener("keydown", (ev) => { if (ev.key === "Tab") frameFocus.tabbedAt = performance.now(); }, true);
+  addEventListener("focus", () => frameFocus.granted.clear());
+
   const DRAFT_KEY = "orb-draft";
   const STEALS_ALLOWED = 2;
   const STEAL_WINDOW_MS = 1000;
@@ -1718,6 +1742,13 @@
     },
     repel(iframe) {
       setTimeout(() => this.reclaim(), 0);
+      this.count(iframe);
+    },
+    repelFrom(iframe) {
+      setTimeout(() => window.focus(), 0);
+      this.count(iframe);
+    },
+    count(iframe) {
       const now = performance.now();
       const recent = (this.steals.get(iframe) || []).filter((at) => now - at < STEAL_WINDOW_MS);
       this.steals.set(iframe, [...recent, now]);
@@ -1726,7 +1757,7 @@
     closeFrame({ kind, name }) {
       if (kind === "widget") send({ type: "widget", name, on: false });
       else { send({ type: "panel_close", name }); panelsUi.close(name); }
-      notice(`closed the ${kind} ${name}: it kept taking the focus from the box`, "error");
+      notice(`closed the ${kind} ${name}: it kept taking the focus`, "error");
     },
     reclaim() {
       this.field.blur();
@@ -1768,8 +1799,10 @@
     if (ev.target.closest("#panels, #widgets") && !ev.defaultPrevented) typedBox.release();
   });
   addEventListener("blur", () => {
-    if (document.activeElement.tagName !== "IFRAME") return;
-    if (typedBox.holdsFocus) typedBox.repel(document.activeElement);
+    const iframe = document.activeElement;
+    if (iframe.tagName !== "IFRAME") return;
+    if (typedBox.holdsFocus) typedBox.repel(iframe);
+    else if (!frameFocus.grant(iframe)) typedBox.repelFrom(iframe);
     else typedBox.orbSideChosen = false;
   });
   typedBox.field.addEventListener("focus", () => typedBox.hold());

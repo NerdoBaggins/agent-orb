@@ -145,11 +145,12 @@ that `Escape` does nothing while the user is typing in a field or when the page 
 while the orb is speaking the first press only ends the speech. Closing the panel or widget or reloading the orb closes
 it too.
 
-Never call `focus()` in a loop: a page that takes the focus from the orb's text box three times in a second is closed.
+Never call `focus()` on load or in a loop: the orb takes back focus a page takes while the pointer is not over it and nothing tabbed into it, and
+closes a page that takes it three times in a second.
 
-`orb.send` and `orb.speak` work only inside a real click or key press, and `orb.send` rejects blank text. While the
-agent is busy, `orb.send` waits: the orb holds it and sends it when the turn ends, and the promise resolves with that
-reply. `orb.speak` rejects with `busy` unless the orb is idle; a play button stays enabled, and a `busy` rejection
+`orb.send` and `orb.speak` work only inside a real click or key press in the page itself, and `orb.send` rejects blank
+text. While the agent is busy, `orb.send` waits: the orb holds one request per page and sends it when the turn ends,
+and the promise resolves with that reply; a second send while one waits is rejected. `orb.speak` rejects with `busy` unless the orb is idle; a play button stays enabled, and a `busy` rejection
 needs nothing more than the orb already shows. A "play" button over text the page already holds is `orb.speak`, not `orb.send`.
 
 Never disable a panel's controls because the orb is busy. Tabs, a detail view and its way back, filters, scrolling,

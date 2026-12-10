@@ -343,6 +343,69 @@ def test_a_pages_request_reaches_the_agent_with_no_channel_tag_of_its_own(tmp_pa
     run(go())
 
 
+def test_a_page_has_at_most_one_request_waiting(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "ask", "active": True, "text": "one"})
+            await wait_for(lambda: server.link.sent)
+            for text, page in [("first", "plan"), ("second", "plan"), ("other", "chart")]:
+                await ws.send_json({"type": "ask", "active": True, "text": text, "kind": "panel", "page": page, "ref": text})
+            while (notice := await ws.receive_json()).get("ref") != "second":
+                pass
+            await wait_for(lambda: len(server.queue) == 2)
+            assert [r.text for r in server.queue] == ["first", "other"]
+            assert notice["level"] == "error" and "waiting" in notice["text"]
+    run(go())
+
+
+def test_closing_a_page_drops_its_waiting_request(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "ask", "active": True, "text": "one"})
+            await wait_for(lambda: server.link.sent)
+            await ws.send_json({"type": "ask", "active": True, "text": "from plan", "kind": "panel", "page": "plan", "ref": "panel:9"})
+            await ws.send_json({"type": "ask", "active": True, "text": "from chart", "kind": "widget", "page": "chart"})
+            await wait_for(lambda: len(server.queue) == 2)
+            server.panels["plan"] = {}
+            await ws.send_json({"type": "panel_close", "name": "plan"})
+            await wait_for(lambda: len(server.queue) == 1)
+            assert [r.text for r in server.queue] == ["from chart"]
+            server.widgets["chart"] = {}
+            await ws.send_json({"type": "widget", "name": "chart", "on": False})
+            await wait_for(lambda: not server.queue)
+            await ws.send_json({"type": "ask", "active": True, "text": "from notes", "kind": "panel", "page": "notes"})
+            await wait_for(lambda: server.queue)
+            server.panels["notes"] = {}
+            await c.post("/panel/close", params={"token": TOKEN}, json={"name": "notes"})
+            assert not server.queue
+            while (notice := await ws.receive_json()).get("ref") != "panel:9":
+                pass
+            assert notice["level"] == "error" and "closed" in notice["text"]
+    run(go())
+
+
+def test_showing_a_page_again_keeps_its_waiting_request(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "ask", "active": True, "text": "one"})
+            await wait_for(lambda: server.link.sent)
+            await ws.send_json({"type": "ask", "active": True, "text": "from plan", "kind": "panel", "page": "plan"})
+            await wait_for(lambda: server.queue)
+            r = await c.post("/panel", params={"token": TOKEN}, json={"name": "plan", "files": {"index.html": "PHA+cGxhbjwvcD4="}})
+            assert r.status == 200
+            assert [q.text for q in server.queue] == ["from plan"]
+    run(go())
+
+
 def test_a_panels_request_while_busy_waits_its_turn_and_its_reply_reaches_the_panel(tmp_path):
     async def go():
         server = make(tmp_path)
@@ -353,7 +416,7 @@ def test_a_panels_request_while_busy_waits_its_turn_and_its_reply_reaches_the_pa
             await wait_for(lambda: server.link.sent)
             await ws.send_json({"type": "ask", "active": True, "text": "Explain this", "ref": "panel:1", "speak": False,
                                 "kind": "panel", "page": "plan"})
-            await ws.send_json({"type": "ask", "active": True, "text": "and that", "ref": "panel:2", "kind": "panel", "page": "plan"})
+            await ws.send_json({"type": "ask", "active": True, "text": "and that", "ref": "panel:2", "kind": "panel", "page": "notes"})
             await wait_for(lambda: len(server.queue) == 2)
             await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "One done."})
             await wait_for(lambda: len(server.link.sent) == 2)

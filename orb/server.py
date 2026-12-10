@@ -524,11 +524,18 @@ class OrbServer:
         if name not in self.panels:
             raise web.HTTPNotFound(text=f"no open panel named {name!r}")
         self.drop_panel(name)
+        await self.drop_queued("panel", name)
         await self.broadcast({"type": "panel_close", "name": name})
         return web.json_response({"ok": True})
 
     def drop_panel(self, name: str) -> None:
         self.drop_page(self.panels, name)
+
+    async def drop_queued(self, kind: str, name: str) -> None:
+        sender = page_sender({"kind": kind, "page": name})
+        for dropped in [queued for queued in self.queue if queued.sender == sender]:
+            self.queue.remove(dropped)
+            await self.notify("error", f"not sent: the {kind} {name} closed", dropped.ref)
 
     def drop_page(self, open_pages: dict[str, dict], name: str) -> None:
         open_pages.pop(name, None)
@@ -830,6 +837,7 @@ class OrbServer:
             if not installed:
                 return f"no widget named {name!r} is installed or on"
         self.drop_page(self.widgets, name)
+        await self.drop_queued("widget", name)
         self.widgets_missing.pop(name, None)
         self.remember_widget(name, {"on": False})
         await self.broadcast({"type": "widget_close", "name": name})
@@ -1439,7 +1447,9 @@ class OrbServer:
         `orb.send`, echoed on the reply, or on the refusal of blank text, so the page can settle it; `sender` names
         that page, and the agent receives the text marked as the page's rather than as the user's words."""
         text = text.strip()
-        if text:
+        if text and any(queued.sender == sender for queued in self.queue):
+            await self.notify("error", "not sent: this page already has a request waiting", ref)
+        elif text:
             await self.submit(Request(text, speak, ref, woken, sender))
         elif ref is not None:
             await self.notify("info", "nothing to send: the text was empty", ref)
@@ -2199,6 +2209,7 @@ class OrbServer:
             name = str(message.get("name", ""))
             if name in self.panels:
                 self.drop_panel(name)
+                await self.drop_queued("panel", name)
                 await self.broadcast({"type": "panel_close", "name": name})
         elif kind == "widget":
             name = str(message.get("name", ""))

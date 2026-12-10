@@ -40,7 +40,7 @@ function reportHeight(root) {
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.orb = factory()({
-    post: (m) => root.parent.postMessage(m, "*"),
+    post: (m) => root.parent.postMessage(m, { targetOrigin: "*", includeUserActivation: true }),
     isActive: () => !!(root.navigator && root.navigator.userActivation && root.navigator.userActivation.isActive),
     listen: (fn) => root.addEventListener("message", (ev) => { if (ev.source === root.parent) fn(ev.data || {}); }),
     onKey: (fn) => root.addEventListener("keydown", fn),

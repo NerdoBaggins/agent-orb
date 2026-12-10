@@ -131,6 +131,10 @@ that has one adds it under Unreleased.
 - A `<channel` or `</channel` tag in text a panel or widget sends reaches the agent escaped as `&lt;channel`, so it
   cannot open or close the orb's own wrapper. A request you type that quotes `</channel>` shows in the transcript in
   full.
+- A panel's or widget's `orb.send`, `orb.speak`, `orb.command`, `orb.popout` and clicked actions count only a click or
+  key press in that page itself, never one elsewhere in the orb window, and the orb takes back the focus a page takes
+  while the pointer is not over it and nothing tabbed into it. A page has at most one request waiting while the agent
+  is busy, and it is dropped when the page closes.
 - After Stop, the `stopping…` caption clears when the turn ends, instead of staying up for 4 seconds
   ([#432](https://github.com/NerdoBaggins/agent-orb/issues/432)).
 - In split view, the panels list no longer runs off the window's left edge

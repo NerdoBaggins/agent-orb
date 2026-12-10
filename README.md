@@ -373,7 +373,7 @@ session.
 
 | Function | What |
 |---|---|
-| `orb.send(text, {speak})` | sends a request into the session from a click, and resolves with the reply |
+| `orb.send(text, {speak})` | sends a request into the session from a click in the page, and resolves with the reply; one request per page waits while the agent is busy |
 | `orb.speak(text)` | reads text aloud, with no agent turn |
 | `orb.stop()` | stops the speech, or the turn in flight |
 | `orb.popout(file, data, {width})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
