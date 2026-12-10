@@ -40,6 +40,10 @@ def test_report_fails_when_no_agent_answers_or_a_hard_check_fails(capsys):
     assert "FAIL browser" in out and "ok   uv" in out
 
 
+def test_one_agent_link_answering_passes_the_run_though_the_other_fails():
+    assert report([Check("uv", True, "x"), Check("claude channel", True, "y"), Check("copilot door", False, "n")]) == 0
+
+
 def test_a_claude_code_notice_wording_change_is_a_warning_that_does_not_fail_the_run(capsys):
     assert report([Check("uv", True, "x"), Check("claude channel", True, "y"), Check("claude notices", False, "reworded")]) == 0
     assert "warn claude notices" in capsys.readouterr().out
