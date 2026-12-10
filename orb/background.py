@@ -13,9 +13,12 @@ WILL_NOTIFY_AGAIN = ("stopped with background work of its own still running",
 BACKGROUND_TOOLS = {"Bash": "shell", "Agent": "agent", "Task": "agent"}
 
 
+NOTICE_TAG = "<task-notification>"
+
+
 def markers_missing_from(claude_code: Path) -> list[str]:
     with claude_code.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as code:
-        return [marker for marker in WILL_NOTIFY_AGAIN if code.find(marker.encode()) < 0]
+        return [marker for marker in (NOTICE_TAG, *WILL_NOTIFY_AGAIN) if code.find(marker.encode()) < 0]
 
 
 def task(kind: str, description: str, started_at: str | None) -> dict:
