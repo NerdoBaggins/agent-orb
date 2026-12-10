@@ -212,6 +212,20 @@ def test_running_tasks_are_listed_in_the_menu_and_counted_nowhere_on_the_closed_
 
 
 @pytest.mark.timeout(60)
+def test_tasks_already_running_when_the_page_opens_are_listed_in_the_menu(tmp_path):
+    server = make(tmp_path)
+    server.background = TASKS
+    seen = {}
+
+    async def act(page):
+        await open_menu(page)
+        seen["heading"] = await page.text_content("#running-title")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["heading"] == "running · 2"
+
+
+@pytest.mark.timeout(60)
 def test_the_closed_button_badges_unread_replies_and_mute(tmp_path):
     server = attached(tmp_path)
     seen = {}
