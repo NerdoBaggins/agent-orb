@@ -1,5 +1,5 @@
 // pulse: concentric rings that breathe at idle, ripple inward while listening, orbit while thinking, and expand
-// with the audio level while speaking. Flat 2D canvas, no shader, no assets.
+// with the audio level while listening and speaking. Flat 2D canvas, no shader, no assets.
 window.orbSkin = (() => {
   const TINT = {
     idle: [90, 209, 255],
@@ -22,8 +22,9 @@ window.orbSkin = (() => {
     ctx.clearRect(0, 0, width, height);
 
     // core
+    const heard = state === "listening" || state === "speaking" ? level : 0;
     const breathe = state === "idle" ? Math.sin(t * 1.4) * 0.05 : 0;
-    const core = base * (0.55 + breathe + (state === "speaking" ? level * 0.45 : 0));
+    const core = base * (0.55 + breathe + heard * 0.45);
     const glow = ctx.createRadialGradient(cx, cy, core * 0.1, cx, cy, core * 1.6);
     glow.addColorStop(0, rgba(tint, 0.95));
     glow.addColorStop(0.6, rgba(tint, 0.35));
@@ -39,8 +40,9 @@ window.orbSkin = (() => {
       let r, alpha = 0.35 - phase * 0.05, lw = 2;
       if (state === "listening") {
         const p = (1 - ((t * 0.6 + phase) % 1));
-        r = base * (0.7 + p * 1.3);
+        r = base * (0.7 + p * 1.3) * (1 + level * (0.2 + phase * 0.3));
         alpha *= 1 - p;
+        lw = 2 + level * 2;
       } else if (state === "thinking") {
         r = base * (0.8 + phase * 0.9);
       } else if (state === "speaking") {
