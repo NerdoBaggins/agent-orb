@@ -5,6 +5,8 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-09
+
 ### Upgrading
 
 - The bar is now a menu. A custom theme's `orb.css` that styled the corner pill styles a different thing: `.bar` is
