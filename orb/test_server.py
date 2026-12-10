@@ -758,9 +758,9 @@ def test_a_captured_recording_starts_with_the_last_four_frames_before_the_press(
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
-            for _ in range(6):
-                capture.frame(0.05)
-            await wait_for(lambda: len(server.preroll) == 4)
+            for value in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6):
+                capture.frame(0.05, value)
+            await wait_for(lambda: server.preroll and server.preroll[-1][0] == np.float32(0.6))
             await ws.send_json({"type": "ptt_start"})
             await until_state(ws, "listening")
             await asyncio.sleep(0.35)
