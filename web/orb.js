@@ -81,38 +81,6 @@
   menuUi.box.addEventListener("click", (ev) => { if (ev.target.closest("[data-closes]")) menuUi.close(); });
   addEventListener("pointerdown", (ev) => { if (!ev.target.closest("#menu-button, #menu, #panels-list")) menuUi.dismiss(); }, true);
 
-  // ---- background tasks ----
-
-  const backgroundUi = {
-    tasks: [],
-    set(tasks) {
-      this.tasks = tasks || [];
-      $("menu-running").hidden = this.tasks.length === 0;
-      $("running-title").textContent = `running · ${this.tasks.length}`;
-      this.render();
-    },
-    age(startedAt) {
-      const s = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
-      return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
-    },
-    render() {
-      const list = $("tasks-list");
-      list.replaceChildren(...this.tasks.map((t) => {
-        const row = document.createElement("div");
-        row.className = "task-row";
-        for (const [cls, text] of [["task-desc", t.description], ["task-kind", t.kind], ["task-age", t.startedAt ? this.age(t.startedAt) : ""]]) {
-          const cell = document.createElement("span");
-          cell.className = cls;
-          cell.textContent = text;
-          row.appendChild(cell);
-        }
-        row.title = t.description;
-        return row;
-      }));
-    },
-  };
-  setInterval(() => { if (menuUi.isOpen()) backgroundUi.render(); }, 1000);
-
   function showSpeed(value) {
     $("speed").value = value;
     $("speed-value").textContent = `${Number(value).toFixed(2)}×`;
@@ -260,7 +228,6 @@
     (m) => enrollUi.apply(m.enrolling),
     (m) => { orb.waiting = m.waiting || null; },
     (m) => showSpeed(m.speed ?? 1),
-    (m) => backgroundUi.set(m.background),
     function engines(m) {
       showEngines(m.engines, m.tts_engines || [], m.stt_engines || []);
       showVoices(m.voices);
@@ -304,7 +271,6 @@
       updateMic();
     },
     side: (m) => notice(m.answer),
-    background: (m) => backgroundUi.set(m.tasks),
     engines: (m) => {
       orb.voice = m.voice;
       orb.loading = m.loading;
@@ -366,6 +332,11 @@
     feed_status: (m) => (m.kind === "widget" ? widgetsUi : panelsUi).stale(m.name, m.error),
     page_status: (m) => { if (m.kind === "widget") widgetsUi.failed(m.name, m.error); },
   };
+
+  for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() })]) {
+    Object.assign(handlers, part.handlers);
+    snapshotParticipants.push(part.snapshot);
+  }
 
   function onMessage(m) {
     if (Object.hasOwn(handlers, m.type)) handlers[m.type](m);
