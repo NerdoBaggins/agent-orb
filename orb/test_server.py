@@ -76,10 +76,11 @@ class FakeStt:
     name, fallback_reason, failure = "fake", None, None
 
     def __init__(self, text):
-        self.text, self.received = text, []
+        self.text, self.received, self.clips = text, [], []
 
     def transcribe(self, samples) -> str:
         self.received.append(len(samples))
+        self.clips.append(samples)
         return self.text
 
 
@@ -765,8 +766,9 @@ def test_a_captured_recording_starts_with_the_last_four_frames_before_the_press(
             await until_state(ws, "listening")
             await asyncio.sleep(0.35)
             await ws.send_json({"type": "ptt_stop"})
-            await wait_for(lambda: server.stt.received)
-            assert server.stt.received == [4 * int(0.05 * SAMPLE_RATE)]
+            await wait_for(lambda: server.stt.clips)
+            frame = int(0.05 * SAMPLE_RATE)
+            assert server.stt.clips[0][::frame].tolist() == np.float32([0.3, 0.4, 0.5, 0.6]).tolist()
         finish(capture, pump)
     run(go())
 
