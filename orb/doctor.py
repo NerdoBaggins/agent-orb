@@ -283,12 +283,16 @@ def check_wake(section: dict, home: Path, engines: bool) -> list[Check]:
     return checks
 
 
+WARN_ONLY = ("claude notices",)
+
+
 def report(checks: list[Check]) -> int:
     width = max(len(c.name) for c in checks)
     for c in checks:
-        print(f"{'ok  ' if c.ok else 'FAIL'} {c.name.ljust(width)}  {c.detail}")
+        label = "ok  " if c.ok else "warn" if c.name in WARN_ONLY else "FAIL"
+        print(f"{label} {c.name.ljust(width)}  {c.detail}")
     # An agent link is optional until one is wanted; everything else must pass.
-    hard = [c for c in checks if not c.ok and c.name not in ("claude channel", "copilot door")]
+    hard = [c for c in checks if not c.ok and c.name not in ("claude channel", "copilot door", *WARN_ONLY)]
     links = [c for c in checks if c.name in ("claude channel", "copilot door")]
     if links and not any(c.ok for c in links):
         print("no agent answers: start Claude Code with the channel flag or Copilot with the agent-orb plugin (" +
