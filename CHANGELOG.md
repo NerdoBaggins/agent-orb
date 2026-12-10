@@ -44,7 +44,7 @@ that has one adds it under Unreleased.
 ### Added
 
 - `orb doctor` checks that the installed Claude Code still words a notice about an agent waiting on its own
-  background work the way the agents list reads it, and fails naming the wording it lost; without that wording the
+  background work the way the agents list reads it, and warns naming the wording it lost; without that wording the
   list drops such agents ([#408](https://github.com/NerdoBaggins/agent-orb/issues/408)).
 - `orb.popout(file, data)`: a panel or widget shows one of its own pages in a modal inside the orb window, from a click
   or key press, with the same theme and `orb.*` functions and the data it passes as `orb.data`. It is as high as its
