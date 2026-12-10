@@ -84,7 +84,7 @@ window.orbSkin = {
   draw(gl, { state, level, width, height, options }) {
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     const warm = options.tone === "warm";
-    const pulse = state === "speaking" ? level : state === "idle" ? 0.1 : 0.4;
+    const pulse = state === "speaking" || state === "listening" ? level : state === "idle" ? 0.1 : 0.4;
     gl.clearColor(warm ? 0.3 + pulse * 0.5 : 0.05, 0.1 + pulse * 0.2, warm ? 0.05 : 0.3 + pulse * 0.5, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
   },
