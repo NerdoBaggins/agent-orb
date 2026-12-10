@@ -8,5 +8,5 @@ from orb import PLUGIN_ROOT
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_a_pop_outs_address_and_size_hold_under_node():
-    r = subprocess.run(["node", "--test", str(PLUGIN_ROOT / "web" / "test_popout.mjs")], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["node", str(PLUGIN_ROOT / "web" / "test_popout.mjs")], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stdout + r.stderr
