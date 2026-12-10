@@ -8,5 +8,5 @@ from orb import PLUGIN_ROOT
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_agents_widgets_text_and_age_hold_under_node():
-    r = subprocess.run(["node", "--test", str(PLUGIN_ROOT / "web" / "test_agents_widget.mjs")], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["node", str(PLUGIN_ROOT / "web" / "test_agents_widget.mjs")], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stdout + r.stderr
