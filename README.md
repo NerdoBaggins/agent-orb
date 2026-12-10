@@ -226,7 +226,7 @@ plugin's folder (the skill tells the agent where that is).
 | `orb voice enroll [--agent claude\|copilot]` | enroll your voiceprint in the open orb (five phrases, hold to read) |
 | `orb log [-n N] [--agent claude\|copilot]` | the newest lines (60 unless you say) of this repo's orb log |
 | `orb engines [stop]` | the speech engines this copy's orbs share, and the orbs attached to each; `stop` closes them all (see [Shared engines](#shared-engines)) |
-| `orb doctor [--no-engines]` | read-only checks: tools, browser, config, skin, theme, actions, widgets, agent links, engine host, engines, wake word, server capture |
+| `orb doctor [--no-engines]` | read-only checks: tools, browser, config, skin, theme, actions, widgets, agent links, Claude Code's notice wording, engine host, engines, wake word, server capture |
 
 Every command also takes `--repo <path>` to act on another repo than the current one.
 
