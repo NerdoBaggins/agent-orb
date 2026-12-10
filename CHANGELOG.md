@@ -128,6 +128,8 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- The default skin, pulse, moves with your voice while the orb is listening; it used to react only to its own
+  speech.
 - A `<channel` or `</channel` tag in text a panel or widget sends reaches the agent escaped as `&lt;channel`, so it
   cannot open or close the orb's own wrapper. A request you type that quotes `</channel>` shows in the transcript in
   full.
