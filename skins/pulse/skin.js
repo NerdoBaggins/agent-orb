@@ -1,5 +1,3 @@
-// pulse: concentric rings that breathe at idle, ripple inward while listening, orbit while thinking, and expand
-// with the audio level while listening and speaking. Flat 2D canvas, no shader, no assets.
 window.orbSkin = (() => {
   const TINT = {
     idle: [90, 209, 255],
