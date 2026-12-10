@@ -1,10 +1,8 @@
 """What the attached agent is running in the background, as the menu's task list shows it: kind, description, start.
 Pure functions over what each agent records; the links do the reading."""
 import json
-import mmap
 import re
 from datetime import datetime
-from pathlib import Path
 
 TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 NOTE = re.compile(r"<note>(.*?)</note>", re.DOTALL)
@@ -14,11 +12,6 @@ BACKGROUND_TOOLS = {"Bash": "shell", "Agent": "agent", "Task": "agent"}
 
 
 NOTICE_TAG = "<task-notification>"
-
-
-def markers_missing_from(claude_code: Path) -> list[str]:
-    with claude_code.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as code:
-        return [marker for marker in (NOTICE_TAG, *WILL_NOTIFY_AGAIN) if code.find(marker.encode()) < 0]
 
 
 def task(kind: str, description: str, started_at: str | None) -> dict:
