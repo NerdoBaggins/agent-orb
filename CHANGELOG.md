@@ -18,9 +18,10 @@ that has one adds it under Unreleased.
 - A file in a panel or widget folder that is a link to somewhere outside that folder is no longer served; copy it in
   instead. A link to a file inside the folder still works, and so does a page whose own `index.html` links to a build
   output elsewhere.
-- Skin and theme files are served under a path of their own. A skin reaches its own files through relative imports
-  or `env.url("<file>")`, and a theme's CSS through relative `url()`s. Any absolute `/skin/…` or `/theme/…` URL, in an
-  import, a fetch, an image or a `url()`, no longer loads, and a skin whose files fail to load is replaced by the built-in orb.
+- Skin and theme files are served under a path of their own. A skin reaches its own files through relative imports or
+  `env.url("<file>")`, and a theme's CSS through relative `url()`s. Any absolute `/skin/…` or `/theme/…` URL, in an
+  import, a fetch, an image or a `url()`, no longer loads, and a skin whose files fail to load is replaced by the
+  built-in orb.
 
 ### Changed
 
