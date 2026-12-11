@@ -2,13 +2,11 @@ import asyncio
 
 import pytest
 
-from orb.test_transcript_speaker import transcript_page
+from orb.test_transcript_speaker import next_frames, transcript_page
 
 pytestmark = pytest.mark.browser
 
 pytest.importorskip("playwright.async_api")
-
-POLLED_S = 1500
 
 NEWEST_ROW = """() => {
   const box = document.querySelector('#builtin-transcript');
@@ -25,7 +23,7 @@ def replies(count):
 async def open_other_tab(page):
     await page.evaluate("""() => fetch('/panel?token=' + new URLSearchParams(location.search).get('token'), {method: 'POST',
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: 'releases', title: 'Release notes'})})""")
-    await page.wait_for_timeout(POLLED_S)
+    await page.wait_for_selector("#builtin-transcript", state="hidden", timeout=10000)
 
 
 async def back_to_transcript_tab(page):
@@ -46,7 +44,7 @@ async def at_the_bottom(page):
 
 async def scrolled_to_the_top(page):
     await page.evaluate("() => { document.querySelector('#builtin-transcript').scrollTop = 0; }")
-    await page.wait_for_timeout(300)
+    await next_frames(page)
 
 
 BEHIND_ANOTHER_TAB = (open_other_tab, back_to_transcript_tab)
@@ -64,9 +62,9 @@ def newest_after_hiding(tmp_path, reader, hiding):
         await reader(page)
         await hide(page)
         server.link.activity_state = {**server.link.activity_state, "feed": replies(40)}
-        await page.wait_for_timeout(POLLED_S)
+        await page.wait_for_function("document.querySelectorAll('#builtin-transcript .tr-row').length === 40", timeout=10000)
         await show(page)
-        await page.wait_for_timeout(800)
+        await next_frames(page)
         return await page.evaluate(NEWEST_ROW)
 
     return asyncio.run(transcript_page(tmp_path, with_replies, act))[1]
