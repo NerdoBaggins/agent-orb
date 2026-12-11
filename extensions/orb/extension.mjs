@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { joinSession } from "@github/copilot-sdk/extension";
 import { openDoor, stateDir } from "../../channel/door.mjs";
+import { copilotForeground } from "../../copilot/foreground.mjs";
 import { joinOptions } from "../../copilot/instructions.mjs";
 import { RECORD_NAME, copilotRoutes } from "../../copilot/routes.mjs";
 
@@ -13,4 +14,5 @@ openDoor({
   record: { sessionId: session.sessionId, repoRoot },
   routes: copilotRoutes(session, log),
   log,
+  foreground: copilotForeground(session),
 });

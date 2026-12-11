@@ -1,0 +1,168 @@
+import json
+import shutil
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+DOOR = Path(__file__).with_name("door.mjs")
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+DRIVER = """
+import readline from "node:readline";
+const { openDoor } = await import(process.env.DOOR_URL);
+const session = process.env.SESSION;
+let shown = process.env.SHOWN;
+const listeners = [];
+const foreground = process.env.FOREGROUND_FAILS
+  ? { ours: async () => { throw new Error("this Copilot has no foreground session API"); }, onChange() {} }
+  : { ours: async () => shown === session, onChange: (listener) => listeners.push(listener) };
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  shown = line.trim();
+  listeners.forEach((listener) => listener());
+});
+process.stdin.on("end", () => process.exit(0));
+openDoor({
+  recordFile: process.env.RECORD,
+  record: { sessionId: session },
+  routes: { "GET /health": async () => [200, { ok: true, sessionId: session }] },
+  log: (message) => process.stderr.write(message + "\\n"),
+  foreground,
+});
+"""
+
+
+class Extension:
+    def __init__(self, record: Path, session: str, shown: str, fails=False):
+        env = {"PATH": shutil.os.environ["PATH"], "DOOR_URL": DOOR.as_uri(), "RECORD": str(record),
+               "SESSION": session, "SHOWN": shown}
+        if fails:
+            env["FOREGROUND_FAILS"] = "1"
+        self.session = session
+        self.proc = subprocess.Popen(["node", "--input-type=module", "-e", DRIVER], env=env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+
+    def show(self, session: str):
+        self.proc.stdin.write(session + "\n")
+        self.proc.stdin.flush()
+
+    def close(self) -> str:
+        if self.proc.poll() is None:
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        return self.proc.stderr.read()
+
+
+def door_answers(record: Path, seconds=10.0) -> str | None:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            door = json.loads(record.read_text(encoding="utf-8"))
+            request = urllib.request.Request(f"http://127.0.0.1:{door['port']}/health", headers={"x-orb-secret": door["secret"]})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=1) as reply:
+                return json.loads(reply.read())["sessionId"]
+        except (OSError, ValueError, KeyError):
+            time.sleep(0.1)
+    return None
+
+
+def door_answers_as(record: Path, session: str, seconds=10.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if door_answers(record, deadline - time.monotonic()) == session:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_session_resumed_in_a_running_copilot_takes_the_orb(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    started = Extension(record, "started", shown="started")
+    resumed = None
+    try:
+        assert door_answers_as(record, "started")
+        started.show("resumed")
+        resumed = Extension(record, "resumed", shown="resumed")
+        assert door_answers_as(record, "resumed")
+    finally:
+        started.close()
+        if resumed:
+            resumed.close()
+
+
+def test_a_session_moved_to_the_background_lets_go_of_the_port(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    holder = Extension(record, "holder", shown="holder")
+    try:
+        assert door_answers_as(record, "holder")
+        holder.show("elsewhere")
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and door_answers(record, 0.2) is not None:
+            time.sleep(0.1)
+        assert door_answers(record, 0.2) is None and holder.proc.poll() is None
+    finally:
+        holder.close()
+
+
+def test_only_the_session_switched_to_takes_the_door_when_three_wait(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    sessions = [Extension(record, name, shown="first") for name in ("first", "second", "third")]
+    try:
+        assert door_answers_as(record, "first")
+        for extension in sessions:
+            extension.show("second")
+        assert door_answers_as(record, "second")
+        logs = [extension.close() for extension in sessions]
+        assert "listening" not in logs[2]
+    finally:
+        for extension in sessions:
+            extension.close()
+
+
+def test_a_session_switched_back_to_takes_the_door_back(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    sessions = [Extension(record, name, shown="first") for name in ("first", "second")]
+    try:
+        assert door_answers_as(record, "first")
+        for target in ("second", "first"):
+            for extension in sessions:
+                extension.show(target)
+            assert door_answers_as(record, target)
+    finally:
+        for extension in sessions:
+            extension.close()
+
+
+
+def test_a_session_switched_away_from_while_waiting_does_not_take_the_freed_port(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    holder = Extension(record, "holder", shown="holder")
+    waiting = None
+    try:
+        assert door_answers_as(record, "holder")
+        waiting = Extension(record, "waiting", shown="waiting")
+        time.sleep(0.5)
+        waiting.show("holder")
+        holder.close()
+        deadline = time.monotonic() + 4.5
+        while time.monotonic() < deadline:
+            assert door_answers(record, 0.2) is None
+            time.sleep(0.2)
+    finally:
+        holder.close()
+        if waiting:
+            waiting.close()
+
+def test_a_copilot_without_the_foreground_api_still_gets_a_door(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    alone = Extension(record, "alone", shown="nobody", fails=True)
+    try:
+        assert door_answers_as(record, "alone")
+    finally:
+        alone.close()
