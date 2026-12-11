@@ -311,6 +311,8 @@ def zombie(pid: int) -> bool:
         return ctypes.get_errno() == errno.ESRCH
     try:
         return stat_says_dead(Path(f"/proc/{pid}/stat").read_bytes())
+    except (FileNotFoundError, ProcessLookupError):
+        return True
     except OSError:
         return False
 
