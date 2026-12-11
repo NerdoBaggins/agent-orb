@@ -369,7 +369,7 @@ and shows it; several panels become tabs. The skill (`skills/orb/SKILL.md`) tell
 Tabs narrow as more panels open, down to a minimum width. Past that, a "⌄ N more" button at the end of the tab bar
 lists every open tab, with a box to filter them by title. The mouse wheel scrolls the tab bar, and the panel shown is
 always scrolled into view. Drag a tab to move it; the order is kept for this repo in your own config (`tab_order`),
-and a panel never shown before joins at the end.
+and a panel not in that order joins at the end.
 
 <p align="center">
   <img src="docs/images/window.webp" width="960" alt="The orb window: the pulse orb on the left with a clock widget in its corner, and a panel on the right charting a week of build times, with an explain button">
