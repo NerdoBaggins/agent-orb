@@ -56,9 +56,7 @@ async def arrived_frame(page, part, seconds=10):
 
 async def widget_frame(page):
     await page.wait_for_selector(".widget iframe", timeout=10000)
-    frame = next(f for f in page.frames if f.url.endswith("/context/index.html"))
-    await frame.wait_for_load_state()
-    return frame
+    return await arrived_frame(page, "/context/index.html")
 
 
 async def run_page(tmp_path, panels, act, server=None, device_scale=1):
