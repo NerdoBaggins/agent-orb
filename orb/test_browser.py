@@ -1,8 +1,9 @@
+import re
 import sys
 
 import pytest
 
-from orb import browser
+from orb import PLUGIN_ROOT, browser
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
@@ -43,6 +44,18 @@ def test_the_window_opens_as_an_app_in_the_orbs_own_private_profile(tmp_path, mo
     args, _, profile = opened(tmp_path, monkeypatch, platform)
     assert args[:2] == ["chrome", "--app=file:///tmp/open.claude.html"] and f"--user-data-dir={profile}" in args
     assert {"--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required"} <= set(args)
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_the_window_runs_no_extensions_even_ones_a_signed_in_profile_has_synced(tmp_path, monkeypatch, platform):
+    args, _, _ = opened(tmp_path, monkeypatch, platform)
+    assert "--disable-extensions" in args
+
+
+def test_the_type_box_asks_the_browser_not_to_autofill_or_correct_it():
+    box = re.search(r'<textarea id="typed"[^>]*>', (PLUGIN_ROOT / "web" / "index.html").read_text(encoding="utf-8")).group(0)
+    for attribute in ('autocomplete="off"', 'autocorrect="off"', 'autocapitalize="off"', 'spellcheck="false"'):
+        assert attribute in box
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])

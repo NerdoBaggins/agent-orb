@@ -7,7 +7,7 @@ from pathlib import Path
 
 from orb.state import config_root, user_only
 
-APP_FLAGS = ["--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check"]
+APP_FLAGS = ["--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check", "--disable-extensions"]
 
 
 def profile_dir(home: Path) -> Path:
