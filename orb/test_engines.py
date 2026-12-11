@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -1045,7 +1046,7 @@ def test_killing_an_engine_whose_pid_outlives_the_reap_wait_says_so(tmp_path, mo
     try:
         with caplog.at_level("WARNING", logger="orb"):
             process.kill()
-        assert [r.getMessage() for r in caplog.records] == [f"{process.label} reported pid {engine_pid}, which was still alive 0 s after it was killed"]
+        assert [r.getMessage() for r in caplog.records] == [f"{process.label} left pid {engine_pid} alive 0 s after it was killed"]
     finally:
         kill_pid(engine_pid)
 
@@ -1057,7 +1058,7 @@ def test_reaping_an_ended_engine_gives_up_at_the_deadline_it_was_given(tmp_path,
         process.end()
         monkeypatch.setattr(engines, "pid_alive", lambda pid: True)
         began = time.monotonic()
-        process.reap(began + 0.1)
+        process.reap([engine_pid], began + 0.1)
         assert time.monotonic() - began < engines.REAP_WAIT_S / 2
     finally:
         kill_pid(engine_pid)
@@ -1081,6 +1082,31 @@ def test_killing_an_engine_whose_pid_is_not_known_ends_the_python_its_launcher_s
         assert gone(engine_pid) and gone(process.process.pid)
     finally:
         kill_pid(engine_pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a process group is POSIX; Windows ends the tree with taskkill")
+def test_an_engine_whose_pid_is_not_known_still_lists_the_python_its_launcher_started(tmp_path):
+    process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
+    engine_pid = process.loaded["pid"]
+    process.loaded = {}
+    try:
+        assert engine_pid in process.processes()
+    finally:
+        process.kill()
+        kill_pid(engine_pid)
+
+
+def test_reaping_waits_for_each_pid_it_is_given_to_be_gone(tmp_path):
+    process = start("tts", {"engine": "fake"}, tmp_path)
+    lingering = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    threading.Timer(0.3, lambda: (lingering.kill(), lingering.wait())).start()
+    began = time.monotonic()
+    try:
+        process.reap([lingering.pid], time.monotonic() + 5.0)
+        assert time.monotonic() - began >= 0.3 and not pid_alive(lingering.pid)
+    finally:
+        lingering.kill()
+        process.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a group kill is POSIX; Windows runs taskkill")

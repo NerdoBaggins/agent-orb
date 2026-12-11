@@ -24,7 +24,7 @@ from orb import PLUGIN_ROOT
 from orb.audio import SAMPLE_RATE
 from orb.finite import is_finite
 from orb.pages import plain_name
-from orb.state import PID_LIMIT, kill_pid, pid_alive
+from orb.state import PID_LIMIT, kill_pid, pid_alive, process_group
 
 log = logging.getLogger("orb")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -412,8 +412,15 @@ class EngineProcess:
             pass
 
     def kill(self) -> None:
+        pids = self.processes()
         self.end()
-        self.reap(time.monotonic() + REAP_WAIT_S)
+        self.reap(pids, time.monotonic() + REAP_WAIT_S)
+
+    def processes(self) -> list[int]:
+        reported = [self.loaded["pid"]] if killable(self.loaded.get("pid")) else []
+        if sys.platform == "win32":
+            return reported
+        return reported + [pid for pid in process_group(self.process.pid) if killable(pid) and pid not in (*reported, self.process.pid)]
 
     def end(self) -> None:
         """Ends the engine pid its load reply named, if any, and the launcher's whole process group, since a launcher
@@ -434,10 +441,10 @@ class EngineProcess:
         self.process.kill()
         self.process.wait()
 
-    def reap(self, deadline: float) -> None:
-        pid = self.loaded.get("pid")
-        if killable(pid) and not wait_gone(pid, deadline - time.monotonic()):
-            log.warning("%s reported pid %s, which was still alive %.0f s after it was killed", self.label, pid, REAP_WAIT_S)
+    def reap(self, pids: list[int], deadline: float) -> None:
+        for pid in pids:
+            if not wait_gone(pid, deadline - time.monotonic()):
+                log.warning("%s left pid %s alive %.0f s after it was killed", self.label, pid, REAP_WAIT_S)
 
     def close(self) -> bool:
         """Closes the input and waits EXIT_WAIT_S. True when the process left on its own; otherwise it is killed, a

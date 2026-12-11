@@ -74,8 +74,11 @@ class FakeProcess:
         self.killed, self.alive, self.process.code = True, False, -9
         self.steps.append(("end", self.process.pid))
 
-    def reap(self, deadline):
-        self.steps.append(("reap", self.process.pid, deadline))
+    def processes(self):
+        return [] if self.killed else [self.loaded["pid"]]
+
+    def reap(self, pids, deadline):
+        self.steps.append(("reap", self.process.pid, deadline, pids))
 
     def close(self):
         self.close_input()
@@ -791,6 +794,13 @@ def test_the_engines_closed_together_are_all_killed_before_any_is_waited_on_and_
     ends, reaps = FakeProcess.steps[:3], FakeProcess.steps[3:]
     assert ends == [("end", 1), ("end", 2), ("end", 3)]
     assert [r[:2] for r in reaps] == [("reap", 1), ("reap", 2), ("reap", 3)] and len({r[2] for r in reaps}) == 1
+
+
+def test_an_engine_closed_together_is_reaped_for_the_processes_it_listed_before_it_was_killed(monkeypatch):
+    monkeypatch.setattr(engine_host, "EXIT_WAIT_S", 0.05)
+    monkeypatch.setattr(FakeProcess, "steps", [])
+    engine_host.close_together([FakeProcess(1, stubborn=True)])
+    assert [step[3] for step in FakeProcess.steps if step[0] == "reap"] == [[5001]]
 
 
 def test_an_engine_that_leaves_within_the_wait_is_not_killed_and_one_that_already_left_is_not_closed(monkeypatch):

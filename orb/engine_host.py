@@ -336,12 +336,13 @@ def close_together(processes: list[engines.EngineProcess]) -> None:
         try:
             process.process.wait(timeout=max(deadline - time.monotonic(), 0.0))
         except subprocess.TimeoutExpired:
+            pids = process.processes()
             process.end()
-            ended.append(process)
+            ended.append((process, pids))
             log.warning("%s did not exit within %.0f s of its input closing and was killed", process.label, EXIT_WAIT_S)
     reaped_by = time.monotonic() + REAP_WAIT_S
-    for process in ended:
-        process.reap(reaped_by)
+    for process, pids in ended:
+        process.reap(pids, reaped_by)
 
 
 def first_line(conn: socket.socket, reader, within_s: float, max_bytes: int) -> bytes:

@@ -317,6 +317,26 @@ def zombie(pid: int) -> bool:
         return False
 
 
+def process_group(pgid: int) -> list[int]:
+    if sys.platform == "darwin":
+        import ctypes
+        PROC_PGRP_ONLY, CAPACITY = 2, 4096
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        pids = (ctypes.c_int * CAPACITY)()
+        filled = libproc.proc_listpids(PROC_PGRP_ONLY, ctypes.c_uint32(pgid), pids, ctypes.sizeof(pids))
+        return [pid for pid in pids[:max(filled, 0) // ctypes.sizeof(ctypes.c_int)] if pid > 0]
+    members = []
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                proc_stat = (entry / "stat").read_bytes()
+            except OSError:
+                continue
+            if int(proc_stat[proc_stat.rindex(b")") + 2:].split()[2]) == pgid:
+                members.append(int(entry.name))
+    return members
+
+
 def stat_says_dead(proc_stat: bytes) -> bool:
     return proc_stat[proc_stat.rindex(b")") + 2] in b"ZX"
 
