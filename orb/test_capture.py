@@ -82,11 +82,15 @@ def test_a_frame_that_cannot_be_decoded_is_a_notice(tmp_path, line):
 
 
 def test_frames_that_arrived_while_nobody_read_them_do_not_end_the_capture(tmp_path, monkeypatch):
-    monkeypatch.setattr(capture_module, "STALL_S", 0.3)
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(capture_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
     capture = fake(tmp_path, frames=200, every=0.01)
     try:
         assert isinstance(capture.next_event(), Frame)
-        time.sleep(0.6)
+        clock.now += capture.stall_s + 1
+        deadline = time.monotonic() + 10
+        while capture.process.lines.empty() and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert isinstance(capture.next_event(), Frame)
     finally:
         capture.close()
