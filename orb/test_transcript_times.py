@@ -73,5 +73,5 @@ def test_while_the_zone_holds_a_voice_transcript_row_is_the_same_element_three_t
         await page.wait_for_timeout(3000)
         return await page.evaluate("() => document.querySelector('#builtin-transcript').firstElementChild?.drawn ?? false")
 
-    _, kept = asyncio.run(transcript_page(tmp_path, no_feed, a_row_three_seconds_on, zone="America/Los_Angeles"))
+    _, kept = asyncio.run(transcript_page(tmp_path, no_feed, a_row_three_seconds_on, zone="America/Los_Angeles", ready="#builtin-transcript"))
     assert kept is True
