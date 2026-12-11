@@ -198,6 +198,23 @@ def test_pid_alive_reads_a_zombie_whose_name_is_not_utf8():
         child.wait()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux only: whether an exited process is dead is read from /proc")
+def test_pid_alive_is_false_for_a_process_reaped_after_the_signal_found_it(monkeypatch):
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()
+    monkeypatch.setattr(state.os, "kill", lambda pid, sig: None)
+    assert not pid_alive(child.pid)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux only: whether an exited process is dead is read from /proc")
+def test_pid_alive_is_false_for_a_process_reaped_while_its_stat_was_read(monkeypatch):
+    def reaped(path):
+        raise ProcessLookupError(3, "No such process")
+    monkeypatch.setattr(state.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(state.Path, "read_bytes", reaped)
+    assert not pid_alive(os.getpid())
+
+
 @pytest.mark.parametrize("proc_stat, dead", [
     (b"41 (python3) S 1 41 41 0", False),
     (b"41 (python3) Z 1 41 41 0", True),
