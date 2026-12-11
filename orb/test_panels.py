@@ -9,8 +9,8 @@ from dataclasses import astuple
 from orb import pages
 from orb.state import private_root
 from orb.pages import PageError
-from orb.panels import Show, collect_files, find_saved, list_saved, name_for, resolve_show, valid_name
-from orb.pages import settled
+from orb.panels import Show, collect_files, find_saved, list_saved, name_for, read_manifest, resolve_show, valid_name
+from orb.pages import page_policy, settled
 
 
 def saved(root, name, title="T", description="D", with_index=True, manifest=True):
@@ -480,3 +480,23 @@ def test_a_stray_file_or_a_link_to_one_beside_the_saved_panels_is_not_a_problem(
     (root / "notes.txt").symlink_to(root / ".DS_Store")
     panels, problems = list_saved(repo, home)
     assert ([p.name for p in panels], problems) == (["alpha"], [])
+
+
+@pytest.mark.parametrize("allow", [["http://api.example.com"], ["https://api.example.com/path"], ["*"], "https://api.example.com", [7]])
+def test_a_panel_json_allow_that_is_not_a_list_of_https_origins_is_refused(tmp_path, allow):
+    folder = saved(tmp_path, "chart")
+    (folder / "panel.json").write_text(json.dumps({"title": "T", "description": "D", "allow": allow}), encoding="utf-8")
+    with pytest.raises(PageError, match="allow must be a list of https origins"):
+        read_manifest(folder)
+
+
+def test_a_panel_json_allow_reaches_the_saved_panel(tmp_path):
+    folder = saved(tmp_path / "panels", "chart")
+    (folder / "panel.json").write_text(json.dumps({"title": "T", "description": "D", "allow": ["https://api.example.com:8443"]}), encoding="utf-8")
+    assert read_manifest(folder)[2] == ("https://api.example.com:8443",)
+
+
+def test_the_page_policy_names_every_allowed_origin_after_the_default_sources(tmp_path):
+    policy = page_policy(("https://api.example.com",))
+    assert policy.startswith("sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'self' ")
+    assert policy.endswith(" https://fonts.gstatic.com https://api.example.com")

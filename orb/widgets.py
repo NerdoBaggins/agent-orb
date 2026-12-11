@@ -24,6 +24,7 @@ class Widget:
     corner: str
     path: Path
     scope: str
+    allow: tuple[str, ...] = ()
 
     def describe(self) -> dict:
         return {"name": self.name, "version": self.version, "description": self.description, "width": self.width,
@@ -63,8 +64,9 @@ def read_manifest(folder: Path, scope: str) -> Widget:
     if corner not in CORNERS:
         raise PageError(f"{where}: corner must be one of {', '.join(CORNERS)}")
     width, height = _size(data, where)
+    allow = pages.allowed_origins(data, where)
     pages.require_index(folder)
-    return Widget(name, data["version"], data["description"], width, height, corner, folder, scope)
+    return Widget(name, data["version"], data["description"], width, height, corner, folder, scope, allow)
 
 
 def list_installed(repo_root: Path, home: Path) -> tuple[list[Widget], list[str]]:

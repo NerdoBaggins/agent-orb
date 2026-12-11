@@ -269,6 +269,10 @@ class Request:
 def is_builtin(page: dict) -> bool:
     return isinstance(page["source"], widgets.Widget) and page["source"].scope == widgets.BUILTIN_SCOPE
 
+
+def page_headers(allow: tuple[str, ...]) -> dict[str, str]:
+    return {"Content-Security-Policy": pages.page_policy(allow), "X-Content-Type-Options": "nosniff"}
+
 class OrbServer:
     def __init__(self, repo_root: Path, agent: str, port: int, token: str, home: Path, link, stt=None, tts=None,
                  waker=None, wake_off: str | None = None, capture=None, capture_off: str | None = None, launch=start,
@@ -923,22 +927,24 @@ class OrbServer:
         if not secrets.compare_digest(request.match_info["secret"].encode(), self.page_secret(kind, name).encode()):
             raise web.HTTPForbidden(text="unknown page path")
         if name == "_orb":
+            guarded = page_headers(())
             if path.startswith("theme/"):
                 found = themes.theme_file(self.theme, path.removeprefix("theme/"))
                 if found is None:
                     raise web.HTTPNotFound(text="not in the theme's folder")
-                return web.FileResponse(found, headers={"Access-Control-Allow-Origin": "*"})
+                return web.FileResponse(found, headers=guarded | {"Access-Control-Allow-Origin": "*"})
             if path not in ("panel.js", "panel.css"):
                 raise web.HTTPNotFound()
-            return web.FileResponse(WEB / path)
+            return web.FileResponse(WEB / path, headers=guarded)
         page = open_pages.get(name)
         if not page or path not in page["files"]:
             raise web.HTTPNotFound(text="no such page file")
+        guarded = page_headers(getattr(page["source"], "allow", ()))
         data = page["files"][path]
         if path == "index.html" or "popout" in request.query:
             return web.Response(text=self.inject_panel_api(data.decode("utf-8", "replace")), content_type="text/html",
-                                headers={"Cache-Control": "no-store"})
-        return web.Response(body=data, content_type=mimetypes.guess_type(path)[0] or "application/octet-stream")
+                                headers=guarded | {"Cache-Control": "no-store"})
+        return web.Response(body=data, content_type=mimetypes.guess_type(path)[0] or "application/octet-stream", headers=guarded)
 
     def inject_panel_api(self, html: str) -> str:
         base = self.shared_base

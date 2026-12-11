@@ -90,6 +90,24 @@ def ignored_repo_pages(kind: str, repo_root: Path) -> list[str]:
     return [f"{folder}: a repo's own {kind} are not loaded; the orb shows {kind} only from your own folders"] if shipped else []
 
 
+PAGE_SANDBOX = "allow-scripts allow-forms allow-popups allow-modals"
+PAGE_SOURCES = ("https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com",
+                "https://fonts.googleapis.com", "https://fonts.gstatic.com")
+ALLOWED_ORIGIN = re.compile(r"https://[a-z0-9.-]+(:[0-9]{1,5})?")
+
+
+def allowed_origins(data: dict, where: Path) -> tuple[str, ...]:
+    allow = data.get("allow", [])
+    if not isinstance(allow, list) or not all(isinstance(o, str) and ALLOWED_ORIGIN.fullmatch(o) for o in allow):
+        raise PageError(f"{where}: allow must be a list of https origins, such as [\"https://api.example.com\"]")
+    return tuple(allow)
+
+
+def page_policy(allow: tuple[str, ...]) -> str:
+    sources = " ".join(("'self'", "'unsafe-inline'", "'unsafe-eval'", "data:", "blob:", *PAGE_SOURCES, *allow))
+    return f"sandbox {PAGE_SANDBOX}; default-src {sources}"
+
+
 def manifest(folder: Path, filename: str) -> dict:
     where = folder / filename
     try:

@@ -210,3 +210,13 @@ def test_the_plugin_ships_the_agents_widget_as_built_in_with_its_declared_size_a
     repo.mkdir()
     shipped = find("agents", repo, tmp_path / "home")
     assert (shipped.scope, shipped.width, shipped.height, shipped.corner) == ("built-in", 150, 40, "top-right")
+
+
+def test_a_widget_json_allow_reaches_the_widget_and_a_bad_one_is_refused(tmp_path):
+    folder = installed(tmp_path, "clock")
+    manifest = json.loads((folder / "widget.json").read_text(encoding="utf-8"))
+    (folder / "widget.json").write_text(json.dumps(manifest | {"allow": ["https://api.example.com"]}), encoding="utf-8")
+    assert read_manifest(folder, "user").allow == ("https://api.example.com",)
+    (folder / "widget.json").write_text(json.dumps(manifest | {"allow": ["http://api.example.com"]}), encoding="utf-8")
+    with pytest.raises(PageError, match="allow must be a list of https origins"):
+        read_manifest(folder, "user")

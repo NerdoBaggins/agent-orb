@@ -564,3 +564,18 @@ def test_a_panel_post_one_character_past_every_cap_is_refused_as_too_large(tmp_p
             response = await c.post("/panel", params={"token": TOKEN}, json=body)
             assert response.status == 413
     run(go())
+
+
+def test_a_panels_files_come_with_its_policy_and_no_type_sniffing(tmp_path):
+    server = make(tmp_path)
+    folder = saved_panel(server.home / ".config" / "orb" / "panels")
+    (folder / "chart.js").write_text("1", encoding="utf-8")
+
+    async def go():
+        async with await client_for(server) as c:
+            await show_saved(c)
+            for path in ("index.html", "chart.js"):
+                r = await c.get(server.panel_url("prs").replace("index.html", path))
+                assert r.headers["Content-Security-Policy"] == pages.page_policy(())
+                assert r.headers["X-Content-Type-Options"] == "nosniff"
+    run(go())

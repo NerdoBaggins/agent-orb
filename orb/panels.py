@@ -21,6 +21,7 @@ class SavedPanel:
     description: str
     path: Path
     scope: str
+    allow: tuple[str, ...] = ()
 
 
 def valid_name(name: str) -> str:
@@ -55,12 +56,13 @@ def panel_dirs(repo_root: Path, home: Path) -> list[tuple[str, Path]]:
     return scoped_dirs("panels", repo_root, home, named)
 
 
-def read_manifest(folder: Path) -> tuple[str, str]:
+def read_manifest(folder: Path) -> tuple[str, str, tuple[str, ...]]:
     data = pages.manifest(folder, "panel.json")
     if not isinstance(data.get("title"), str) or not isinstance(data.get("description"), str):
         raise PageError(f"{folder / 'panel.json'} needs a string title and a string description")
+    allow = pages.allowed_origins(data, folder / "panel.json")
     pages.require_index(folder)
-    return data["title"], data["description"]
+    return data["title"], data["description"], allow
 
 
 def list_saved(repo_root: Path, home: Path) -> tuple[list[SavedPanel], list[str]]:
@@ -76,8 +78,8 @@ def list_saved(repo_root: Path, home: Path) -> tuple[list[SavedPanel], list[str]
             try:
                 if not pages.readable_folder(folder):
                     continue
-                title, description = read_manifest(folder)
-                panels.append(SavedPanel(valid_name(folder.name), title, description, folder, scope))
+                title, description, allow = read_manifest(folder)
+                panels.append(SavedPanel(valid_name(folder.name), title, description, folder, scope, allow))
             except PageError as e:
                 problems.append(str(e))
     return panels, problems
