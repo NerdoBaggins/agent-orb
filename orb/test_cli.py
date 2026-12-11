@@ -119,6 +119,7 @@ def test_open_launches_the_browser_on_a_file_url_and_prints_the_address_without_
     launched = []
     monkeypatch.setattr(cli, "running_server", lambda previous: running)
     monkeypatch.setattr(cli, "open_windows", lambda server: 0)
+    monkeypatch.setattr(cli, "expect_window", lambda server: True)
     monkeypatch.setattr(cli.browser, "open_app_window", lambda url, profile: launched.append(url) or "Chrome")
     assert cli.main(["open", "--agent", "claude", "--repo", str(tmp_path / "repo"), "--home", str(tmp_path / "home")]) == 0
     monkeypatch.setattr(cli, "open_windows", lambda server: 1)
