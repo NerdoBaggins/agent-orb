@@ -1072,13 +1072,12 @@ def test_a_connection_made_after_the_accept_loops_poll_timeout_is_still_served(h
     listener, record = engine_host.listen(None)
     timed_out = threading.Event()
     threading.Thread(target=engine_host.accept_loop, args=(host, TimeoutNoting(listener, timed_out), record.token), daemon=True).start()
-    assert timed_out.wait(5), "the accept loop never timed out its poll"
-    client = socket.create_connection(("127.0.0.1", record.port), timeout=3)
     try:
-        client.sendall((json.dumps({"op": "hello", "token": record.token}) + "\n").encode("utf-8"))
-        assert client.recv(1024) == b'{"ok": true}\n'
+        assert timed_out.wait(5), "the accept loop never timed out its poll"
+        with socket.create_connection(("127.0.0.1", record.port), timeout=3) as client:
+            client.sendall((json.dumps({"op": "hello", "token": record.token}) + "\n").encode("utf-8"))
+            assert client.recv(1024) == b'{"ok": true}\n'
     finally:
-        client.close()
         listener.close()
 
 
