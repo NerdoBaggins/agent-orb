@@ -185,6 +185,19 @@ def test_pid_alive_is_false_for_an_exited_child_not_yet_reaped():
         child.wait()
 
 
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux only: a process name set through prctl is read back from /proc")
+def test_pid_alive_reads_a_zombie_whose_name_is_not_utf8():
+    rename = "import ctypes; ctypes.CDLL(None).prctl(15, b'engine-\\xff', 0, 0, 0)"
+    child = subprocess.Popen([sys.executable, "-c", rename], stdout=subprocess.PIPE)
+    child.stdout.read()
+    time.sleep(0.2)
+    try:
+        assert not pid_alive(child.pid)
+    finally:
+        child.wait()
+
+
 @pytest.mark.parametrize("proc_stat, dead", [
     (b"41 (python3) S 1 41 41 0", False),
     (b"41 (python3) Z 1 41 41 0", True),
