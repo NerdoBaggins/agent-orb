@@ -63,16 +63,20 @@ function freePort() {
   });
 }
 
-async function writeRecord(recordFile, fields) {
+async function writeRecord(recordFile, fields, current) {
   fs.mkdirSync(path.dirname(recordFile), { recursive: true, mode: 0o700 });
   const tmp = recordFile + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(fields, null, 2), { mode: 0o600 });
   for (let attempt = 1; ; attempt++) {
+    if (!current()) return false;
     try {
       fs.renameSync(tmp, recordFile);
-      return;
+      return true;
     } catch (err) {
-      if (!RECORD_HELD_ELSEWHERE.has(err?.code) || attempt >= RENAME_TRIES) throw err;
+      if (!RECORD_HELD_ELSEWHERE.has(err?.code) || attempt >= RENAME_TRIES) {
+        fs.rmSync(tmp, { force: true });
+        throw err;
+      }
       await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
     }
   }
@@ -136,6 +140,7 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
   let binding = false;
   let announced = false;
   let port = null;
+  let listener = 0;
 
   const bind = async () => {
     binding = true;
@@ -165,14 +170,19 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
       return;
     }
     const { port: bound } = server.address();
+    const mine = ++listener;
+    const current = () => mine === listener && shown && server.listening;
+    let written;
     try {
-      await writeRecord(recordFile, { port: bound, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
+      written = await writeRecord(recordFile, { port: bound, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() }, current);
     } catch (err) {
+      if (!current()) return;
       server.close();
-      log(`could not write the door record ${recordFile}: ${err?.code ?? err?.message ?? err}; let go of the door until this session is shown again`);
+      log(`could not write the door record ${recordFile}: ${err?.code ?? err?.message ?? err}; let go of the door and trying again in ${BIND_RETRY_MS} ms`);
+      setTimeout(() => follow(), BIND_RETRY_MS);
       return;
     }
-    log(`listening on http://${HOST}:${bound}`);
+    if (written) log(`listening on http://${HOST}:${bound}`);
   });
 
   let asked = 0;
