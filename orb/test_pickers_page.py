@@ -90,3 +90,34 @@ def test_a_configured_theme_that_cannot_be_used_is_named_in_the_notice_when_the_
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["notice"].startswith("theme: ") and seen["notice"].endswith("; using default")
+
+
+@pytest.mark.timeout(60)
+def test_the_skin_pickers_title_names_the_key_that_cycles_the_skins(tmp_path):
+    skinned(tmp_path, {})
+    (tmp_path / "home" / ".config" / "orb" / "config.json").write_text(json.dumps({"skin_key": "KeyJ"}), encoding="utf-8")
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        seen["title"] = await page.get_attribute("#skin-pick", "title")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["title"] == "Skin (J cycles)"
+
+
+@pytest.mark.timeout(60)
+def test_the_note_on_a_theme_just_chosen_is_shown_in_the_notice(tmp_path):
+    skinned(tmp_path, {})
+    hud(tmp_path, skin="jarvis-hud")
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await server.set_theme("hud")
+        await page.wait_for_timeout(2000)
+        seen["notice"] = await page.text_content("#notice")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert "jarvis-hud skin, which is not installed" in server.theme_note
+    assert seen["notice"] == server.theme_note
