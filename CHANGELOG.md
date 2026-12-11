@@ -20,7 +20,7 @@ that has one adds it under Unreleased.
   output elsewhere.
 - Skin and theme files are served under a path of their own. A skin reaches its own files through relative imports
   or `env.url("<file>")`, and a theme's CSS through relative `url()`s. Any absolute `/skin/…` or `/theme/…` URL, in an
-  import, a fetch, an image or a `url()`, no longer loads, and a skin that fails to load falls back to `pulse`.
+  import, a fetch, an image or a `url()`, no longer loads, and a skin whose files fail to load is replaced by the built-in orb.
 
 ### Changed
 
