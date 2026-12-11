@@ -38,8 +38,29 @@ engine.main()
 """
 
 TICKING_HARNESS = """
-import sys, time, types
+import sys, threading, time, types
 path, library = sys.argv[1], sys.argv[2]
+TICKS, TICKS_WITHIN_S = 3, 5.0
+ticks = threading.Condition()
+ticks.seen = 0
+
+
+class CountingTicks:
+    def __init__(self, out):
+        self.out = out
+
+    def write(self, text):
+        if "downloading it on the first run" in text:
+            with ticks:
+                ticks.seen += 1
+                ticks.notify_all()
+        return self.out.write(text)
+
+    def flush(self):
+        self.out.flush()
+
+
+sys.stdout = CountingTicks(sys.stdout)
 
 
 def stub(name, **members):
@@ -50,7 +71,8 @@ def stub(name, **members):
 
 
 def slow(*args, **kwargs):
-    time.sleep(0.6)
+    with ticks:
+        ticks.wait_for(lambda: ticks.seen >= TICKS, TICKS_WITHIN_S)
 
 
 if library == "moonshine":
