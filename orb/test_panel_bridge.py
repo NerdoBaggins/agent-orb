@@ -4,7 +4,7 @@ import base64
 import pytest
 from aiohttp import ClientSession, web
 
-from orb.test_server import TOKEN, make
+from orb.test_server import TOKEN, make, wait_for
 from orb.test_server_widgets import installed_widget
 
 pytestmark = pytest.mark.browser
@@ -118,11 +118,14 @@ def test_a_panel_that_takes_focus_itself_sends_and_speaks_nothing_while_nobody_h
 
 @pytest.mark.timeout(60)
 def test_a_click_in_one_panel_lets_that_panel_send_and_no_other_send_or_speak(tmp_path):
+    server = make(tmp_path, voice=True)
+
     async def click_the_clicked_panel(page):
         frame = next(f for f in page.frames if "/clicked/" in f.url)
         await frame.click("#go")
+        await wait_for(lambda: server.link.sent, timeout=5)
 
-    server = asyncio.run(run_page(tmp_path, [("scripted", SCRIPTED), ("clicked", CLICKED)], click_the_clicked_panel))
+    asyncio.run(run_page(tmp_path, [("scripted", SCRIPTED), ("clicked", CLICKED)], click_the_clicked_panel, server))
     assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "clicked", not spoken] from the clicked panel']
     assert server.tts.rendered == []
     assert [entry["speak"] for entry in server.transcript] == [False]
@@ -147,6 +150,7 @@ def test_a_click_in_a_panel_while_the_orb_is_busy_reaches_the_server_and_waits_i
         await page.wait_for_function("() => window.orbPage.orb.state === 'speaking'", timeout=5000)
         frame = next(f for f in page.frames if "/clicked/" in f.url)
         await frame.click("#go")
+        await wait_for(lambda: server.queue, timeout=5)
 
     asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], click_while_speaking, server))
     assert server.link.sent == []
@@ -262,6 +266,8 @@ def test_a_panel_tabbed_out_of_cannot_send_on_its_last_click(tmp_path):
 
 @pytest.mark.timeout(60)
 def test_a_panel_reached_by_tab_sends_from_enter_on_its_button(tmp_path):
+    server = make(tmp_path, voice=True)
+
     async def tab_in_and_press_enter(page):
         await page.mouse.move(5, 895)
         for _ in range(60):
@@ -269,8 +275,9 @@ def test_a_panel_reached_by_tab_sends_from_enter_on_its_button(tmp_path):
             if await page.evaluate("document.activeElement.tagName === 'IFRAME'"):
                 break
         await page.keyboard.press("Enter")
+        await wait_for(lambda: server.link.sent, timeout=5)
 
-    server = asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], tab_in_and_press_enter))
+    asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], tab_in_and_press_enter, server))
     assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "clicked", not spoken] from the clicked panel']
 
 
@@ -290,6 +297,7 @@ def test_a_panel_reached_by_tab_sends_while_the_pointer_rests_on_a_widget(tmp_pa
             if await page.evaluate("document.activeElement.classList.contains('panel-body')"):
                 break
         await page.keyboard.press("Enter")
+        await wait_for(lambda: server.link.sent, timeout=5)
 
     asyncio.run(run_page(tmp_path, [("clicked", CLICKED)], rest_on_the_widget_then_tab_in, server))
     assert [text for text, _ in server.link.sent] == ['[sent by the orb panel "clicked", not spoken] from the clicked panel']
@@ -407,6 +415,7 @@ def test_a_click_in_a_widget_sends_a_request_with_the_widgets_mark_and_asks_for_
                                                          body: JSON.stringify({{name: "context", on: true}})}})""")
         frame = await widget_frame(page)
         await frame.click("#go")
+        await wait_for(lambda: server.link.sent, timeout=5)
 
     asyncio.run(run_page(tmp_path, [], click_the_widget, server))
     assert [text for text, _ in server.link.sent] == ['[sent by the orb widget "context", not spoken] from the widget']
