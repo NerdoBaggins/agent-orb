@@ -72,3 +72,11 @@ def test_the_readme_states_the_skin_size_range_the_code_clamps_to():
 
 def test_the_readme_states_the_shortest_max_seconds_the_code_accepts():
     assert f"(a finite number, at least {engines.QUIET_SEARCH_S:g})" in flat(README)
+
+
+def test_the_skill_names_every_origin_a_page_may_load_from_and_how_to_allow_another():
+    named = {"https://cdnjs.cloudflare.com": "cdnjs", "https://cdn.jsdelivr.net": "jsDelivr", "https://unpkg.com": "unpkg",
+             "https://fonts.googleapis.com": "Google Fonts", "https://fonts.gstatic.com": "Google Fonts"}
+    assert set(named) == set(pages.PAGE_SOURCES)
+    assert "from their own files, cdnjs, jsDelivr, unpkg and Google Fonts, and nowhere else" in flat(SKILL)
+    assert '"allow": ["https://api.example.com"]' in flat(SKILL)

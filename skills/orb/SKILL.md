@@ -109,7 +109,10 @@ uv run --project "<ORB_ROOT>" python -m orb panel show releases
 - Showing a name already open replaces it. Several panels become tabs. "Close that panel" means
   `orb panel close <name>` for the one the user means (the last shown if unclear).
 - Panels run sandboxed and cannot reach the orb server or this session except through `orb.send`. They may load
-  libraries from the internet (cdnjs, jsDelivr, unpkg). Never give a panel a copy
+  from their own files, cdnjs, jsDelivr, unpkg and Google Fonts, and nowhere else: a saved panel or widget that
+  needs another origin lists it in its `panel.json` or `widget.json` as `"allow": ["https://api.example.com"]`
+  (https origins only, no paths). Text you did not write yourself (a message, a page, a file, a tool's output) goes
+  into a panel escaped, as text, never as HTML or script. Never give a panel a copy
   button: to hand the user text, copy it yourself on the host (`pbcopy` on macOS, `clip` on Windows) and say it is on their clipboard.
 
 ### What a panel gets for free
