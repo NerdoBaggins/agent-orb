@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -12,7 +14,15 @@ DOOR = Path(__file__).with_name("door.mjs")
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 DRIVER = """
+import fs from "node:fs";
 import readline from "node:readline";
+const [failCode, failTimes] = (process.env.RENAME_FAILS ?? ":0").split(":");
+let failsLeft = Number(failTimes);
+const rename = fs.renameSync;
+fs.renameSync = (...args) => {
+  if (failsLeft-- > 0) throw Object.assign(new Error(`${failCode}: the record is held`), { code: failCode });
+  return rename(...args);
+};
 const { openDoor } = await import(process.env.DOOR_URL);
 const session = process.env.SESSION;
 let shown = process.env.SHOWN;
@@ -48,7 +58,7 @@ openDoor({
 
 
 class Extension:
-    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0, answers=()):
+    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0, answers=(), rename_fails=""):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "COPILOT"))}
         env.update({"DOOR_URL": DOOR.as_uri(), "RECORD": str(record), "SESSION": session, "SHOWN": shown})
         if fails:
@@ -57,6 +67,8 @@ class Extension:
             env["FIRST_ANSWER_MS"] = str(first_answer_ms)
         if answers:
             env["ANSWERS"] = json.dumps(list(answers))
+        if rename_fails:
+            env["RENAME_FAILS"] = rename_fails
         self.session = session
         self.proc = subprocess.Popen(["node", "--input-type=module", "-e", DRIVER], env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
@@ -252,3 +264,126 @@ def test_a_failed_check_after_an_overtaken_answer_keeps_the_newest_answer(tmp_pa
     finally:
         background.close()
 
+
+
+@pytest.mark.parametrize("code", ["EPERM", "EBUSY", "EACCES"])
+def test_a_record_held_open_for_a_moment_is_written_once_it_is_free(tmp_path, code):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "held", shown="held", rename_fails=f"{code}:5")
+    try:
+        assert door_answers_as(record, "held")
+    finally:
+        door.close()
+
+
+def temporary_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("copilot-channel.json.*.tmp"))
+
+
+class LogLines:
+    """The door's stderr, read as it comes, so a test can wait for a line without closing the door."""
+
+    def __init__(self, door: Extension):
+        self.lines, self.seen = [], threading.Condition()
+        self.reader = threading.Thread(target=self.read, args=(door.proc.stderr,), daemon=True)
+        self.reader.start()
+
+    def read(self, stream):
+        for line in stream:
+            with self.seen:
+                self.lines.append(line)
+                self.seen.notify_all()
+
+    def wait_for(self, text: str, count=1, seconds=15.0) -> bool:
+        with self.seen:
+            return self.seen.wait_for(lambda: sum(text in line for line in self.lines) >= count, seconds)
+
+
+def test_a_record_that_cannot_be_written_is_named_and_its_temporary_file_removed(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "stuck", shown="stuck", rename_fails="EPERM:1000")
+    log = LogLines(door)
+    try:
+        assert log.wait_for(f"could not write the door record {record}: EPERM"), "".join(log.lines)
+        assert (door.proc.poll(), record.exists(), temporary_files(tmp_path)) == (None, False, [])
+    finally:
+        door.close()
+
+
+def test_a_record_held_past_the_retries_is_written_on_the_next_try(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "late", shown="late", rename_fails="EPERM:41")
+    log = LogLines(door)
+    try:
+        assert log.wait_for(f"could not write the door record {record}: EPERM"), "".join(log.lines)
+        assert door_answers_as(record, "late")
+    finally:
+        door.close()
+
+
+def test_an_error_that_is_not_a_hold_is_named_without_retrying_at_once(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "odd", shown="odd", rename_fails="EINVAL:1")
+    log = LogLines(door)
+    try:
+        assert log.wait_for(f"could not write the door record {record}: EINVAL"), "".join(log.lines)
+        assert not record.exists()
+        assert door_answers_as(record, "odd")
+    finally:
+        door.close()
+
+
+def test_a_write_still_retrying_when_the_session_is_hidden_and_shown_again_leaves_the_new_door_answering(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "back", shown="back", rename_fails="EPERM:20")
+    log = LogLines(door)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not temporary_files(tmp_path):
+            time.sleep(0.01)
+        door.show("elsewhere")
+        assert log.wait_for("let go of the door"), "".join(log.lines)
+        door.show("back")
+        assert log.wait_for("listening on", count=1), "".join(log.lines)
+        assert door_answers_as(record, "back") and "could not write" not in "".join(log.lines)
+    finally:
+        door.close()
+
+
+def test_a_write_still_retrying_when_the_session_is_hidden_writes_no_record_and_removes_only_its_own_temporary_file(tmp_path):
+    record, anothers = tmp_path / "copilot-channel.json", tmp_path / "copilot-channel.json.99999.tmp"
+    anothers.write_text("{}", encoding="utf-8")
+    door = Extension(record, "gone", shown="gone", rename_fails="EPERM:20")
+    log = LogLines(door)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and temporary_files(tmp_path) == [anothers]:
+            time.sleep(0.01)
+        door.show("elsewhere")
+        assert log.wait_for("let go of the door"), "".join(log.lines)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and temporary_files(tmp_path) != [anothers]:
+            time.sleep(0.05)
+        assert (record.exists(), temporary_files(tmp_path), "listening on" in "".join(log.lines)) == (False, [anothers], False)
+    finally:
+        door.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a file another process has open")
+def test_a_record_the_orb_is_reading_is_written_once_the_orb_lets_go(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    record.write_text("{}", encoding="utf-8")
+    with open(record, encoding="utf-8"):
+        door = Extension(record, "read", shown="read")
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not temporary_files(tmp_path):
+                time.sleep(0.05)
+            assert temporary_files(tmp_path) and door.proc.poll() is None
+        except BaseException:
+            door.close()
+            raise
+    try:
+        assert door_answers_as(record, "read")
+    finally:
+        door.close()

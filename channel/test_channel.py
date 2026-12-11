@@ -29,6 +29,16 @@ class Channel:
         self.proc = subprocess.Popen(["node", str(CHANNEL)], cwd=repo, env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
         self.record_path = channel_file(state_dir(home, repo))
+        self.logged: list[str] = []
+        threading.Thread(target=lambda: self.logged.extend(self.proc.stderr), daemon=True).start()
+
+    def says(self, text, timeout=10):
+        deadline = time.time() + timeout
+        while not any(text in line for line in list(self.logged)):
+            if time.time() > deadline:
+                return False
+            time.sleep(0.05)
+        return True
 
     def rpc(self, message):
         self.proc.stdin.write(json.dumps(message) + "\n")
@@ -40,11 +50,12 @@ class Channel:
     def record(self, timeout=10):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if self.record_path.exists():
+            try:
                 return json.loads(self.record_path.read_text(encoding="utf-8"))
-            time.sleep(0.05)
+            except (FileNotFoundError, PermissionError):
+                time.sleep(0.05)
         self.proc.kill()
-        raise AssertionError(f"no channel.json at {self.record_path}; stderr: {self.proc.stderr.read()}")
+        raise AssertionError(f"no channel.json at {self.record_path}; stderr: {''.join(self.logged)}")
 
     def initialize(self, timeout=10):
         self.rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}}})
@@ -190,7 +201,7 @@ def test_second_channel_for_the_same_repo_waits_instead_of_taking_the_port(tmp_p
     port = first.record()["port"]
     second = Channel(repo, home)
     try:
-        time.sleep(1.5)
+        assert second.says("is held by another live session")
         assert second.proc.poll() is None
         assert json.loads(first.record_path.read_text(encoding="utf-8"))["pid"] == first.proc.pid
         first.close()
@@ -221,7 +232,7 @@ def test_a_second_channel_still_waits_when_node_is_told_to_use_a_proxy_that_miss
     second = Channel(repo, home, {"NODE_USE_ENV_PROXY": "1", "HTTP_PROXY": f"http://127.0.0.1:{proxy.server_address[1]}",
                                   "http_proxy": f"http://127.0.0.1:{proxy.server_address[1]}", "NO_PROXY": "", "no_proxy": ""})
     try:
-        time.sleep(1.5)
+        assert second.says("is held by another live session")
         assert json.loads(first.record_path.read_text(encoding="utf-8"))["pid"] == first.proc.pid
     finally:
         first.close(), second.close()

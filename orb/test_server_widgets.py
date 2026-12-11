@@ -7,9 +7,26 @@ import sys
 import pytest
 
 from orb.config import private_config_path, save_widget
-from orb.test_server import TOKEN, client_for, make, run, wait_for
+from orb import pages
+from orb.test_server import TOKEN, client_for, handled_so_far, make, messages_until, run, wait_for
 from orb.test_server_panels import WRITE_NUMBERED_DATA, fast, show, user_feed, watching
 from orb.test_server_side import connect, next_json, of_type
+
+def counting_cycles(server, monkeypatch):
+    cycles, refresh = [], server.refresh_pickers
+
+    async def counted():
+        cycles.append(None)
+        await refresh()
+    monkeypatch.setattr(server, "refresh_pickers", counted)
+    return cycles
+
+
+async def cycled(cycles):
+    """The page watcher has been once round afresh since now: retried missing widgets, then tended every page."""
+    now = len(cycles)
+    await wait_for(lambda: len(cycles) >= now + 2, timeout=10)
+
 
 WRITE_ENV = (sys.executable, "-c", "import json, os; json.dump({k: os.environ.get(k) for k in ('ORB_REPO', 'ORB_AGENT', 'ORB_SESSION')}, open('data.json', 'w'))")
 
@@ -201,7 +218,7 @@ def test_a_place_with_a_field_missing_is_not_saved(tmp_path):
             await turn(c, "context", True)
             await ws.send_json({"type": "widget_place", "name": "context", "x": 0.25})
             await ws.send_json({"type": "widget_place", "name": "context", "x": "left", "y": 0, "width": 1, "height": 1})
-            await asyncio.sleep(0.1)
+            await handled_so_far(server, ws)
             assert saved(server)["widgets"]["context"] == {"on": True} and server.widget_entries["context"] == {"on": True}
     run(go())
 
@@ -314,11 +331,13 @@ def test_a_panel_and_a_widget_of_one_name_run_the_shared_feed_once_per_interval(
             ws = await connect(c)
             await show(c, "context")
             await turn(c, "context", True)
+            cycles = counting_cycles(server, monkeypatch)
             task = watching(server)
             await next_json(ws, of_type("widget_data"))
-            await asyncio.sleep(0.3)
+            ran = server.feed_runs["context"]["run"]
+            await cycled(cycles)
             task.cancel()
-            assert (feed / "starts").read_text() == "x"
+            assert (server.feed_runs["context"]["run"], (feed / "starts").read_text()) == (ran, "x")
     run(go())
 
 
@@ -352,8 +371,7 @@ def test_closing_the_panel_keeps_the_feed_running_for_the_widget_of_the_same_nam
             await wait_for(lambda: server.feed_runs.get("context", {}).get("run") is not None)
             feed_run = server.feed_runs["context"]["run"]
             await c.post("/panel/close", params={"token": TOKEN}, json={"name": "context"})
-            await asyncio.sleep(0.1)
-            assert not feed_run.cancelled() and "context" in server.feed_runs
+            assert not feed_run.cancelling() and "context" in server.feed_runs
             await turn(c, "context", False)
             await wait_for(lambda: feed_run.cancelled())
             task.cancel()
@@ -455,7 +473,7 @@ def test_a_place_the_config_would_refuse_or_for_a_widget_not_shown_is_not_saved(
             await ws.send_json({"type": "widget_place", "name": "context", "x": 2, "y": 0.5, "width": 180, "height": 44})
             await ws.send_json({"type": "widget_place", "name": "context", "x": 0.5, "y": 0.5, "width": -40, "height": 44})
             await ws.send_json({"type": "widget_place", "name": "ghost", "x": 0.5, "y": 0.5, "width": 180, "height": 44})
-            await asyncio.sleep(0.1)
+            await handled_so_far(server, ws)
             assert saved(server)["widgets"] == {"context": {"on": True}}
             from orb.config import load_for
             assert load_for(server.repo_root, server.home)["widgets"] == {"context": {"on": True}}
@@ -556,8 +574,9 @@ def test_a_feed_json_in_the_repos_folders_never_runs_for_a_widget(tmp_path, monk
             ws = await connect(c)
             await turn(c, "context", True)
             await next_json(ws, of_type("widget"))
+            cycles = counting_cycles(server, monkeypatch)
             task = watching(server)
-            await asyncio.sleep(0.5)
+            await cycled(cycles)
             task.cancel()
             assert "context" not in server.feed_runs and server.widgets["context"]["data"] is None
             assert not (folder / "data.json").exists() and not (beside / "data.json").exists()
@@ -631,18 +650,21 @@ def test_a_widget_turned_off_while_its_retry_is_under_way_leaves_the_watcher_run
         server = missing_at_start(tmp_path)
         await server.show_saved_widgets()
         installed_widget(server)
-        real = server.show_widget
+        real, entered, gate = server.show_widget, asyncio.Event(), asyncio.Event()
 
-        async def slow_show(name):
-            await asyncio.sleep(0.2)
+        async def held_show(name):
+            entered.set()
+            await gate.wait()
             return await real(name)
-        monkeypatch.setattr(server, "show_widget", slow_show)
+        monkeypatch.setattr(server, "show_widget", held_show)
+        cycles = counting_cycles(server, monkeypatch)
         async with await client_for(server) as c:
             ws = await connect(c)
             task = watching(server)
-            await asyncio.sleep(0.05)
+            await asyncio.wait_for(entered.wait(), 5)
             assert (await turn(c, "context", False)).status == 200
-            await asyncio.sleep(0.4)
+            gate.set()
+            await cycled(cycles)
             assert not task.done() and "context" not in server.widgets_missing
             assert "context" not in server.widgets and saved(server)["widgets"]["context"] == {"on": False}
             seen = []
@@ -705,8 +727,9 @@ def test_a_retry_that_raises_leaves_the_watcher_running(tmp_path, monkeypatch):
         async def broken(name):
             raise RuntimeError("surprise")
         monkeypatch.setattr(server, "show_widget", broken)
+        cycles = counting_cycles(server, monkeypatch)
         task = watching(server)
-        await asyncio.sleep(0.1)
+        await cycled(cycles)
         assert not task.done()
         task.cancel()
     run(go())
@@ -721,16 +744,19 @@ def test_the_same_breakage_seen_again_is_not_broadcast_again(tmp_path, monkeypat
             ws = await connect(c)
             await turn(c, "context", True)
             await next_json(ws, of_type("widget"))
+            cycles = counting_cycles(server, monkeypatch)
             task = watching(server)
             (folder / "index.html").unlink()
             first = await next_json(ws, of_type("page_status"))
-            await asyncio.sleep(0.1)
+            await cycled(cycles)
             (folder / "widget.json").write_text((folder / "widget.json").read_text() + " ", encoding="utf-8")
-            await asyncio.sleep(0.2)
-            with pytest.raises(asyncio.TimeoutError):
-                await asyncio.wait_for(next_json(ws, of_type("page_status")), 0.3)
+            page = server.open_pages()["widget"]["context"]
+            await wait_for(lambda: page["signature"] == pages.signature(page["source"].path))
+            await cycled(cycles)
+            await ws.send_json({"type": "speed", "value": server.speed})
+            since = await messages_until(ws, {"type": "speed", "value": server.speed})
             task.cancel()
-            assert "no index.html" in first["error"]
+            assert "no index.html" in first["error"] and [m for m in since if m.get("type") == "page_status"] == []
     run(go())
 
 
@@ -801,7 +827,7 @@ def test_a_place_naming_only_one_side_of_its_pane_is_not_saved(tmp_path):
             ws = await connect(c)
             await turn(c, "context", True)
             await ws.send_json({"type": "widget_place", "name": "context", "x": 0.25, "y": 0.5, "width": 180, "height": 44, "pane_width": 800})
-            await asyncio.sleep(0.1)
+            await handled_so_far(server, ws)
             assert saved(server)["widgets"]["context"] == {"on": True}
     run(go())
 
@@ -844,10 +870,11 @@ def test_a_users_feed_of_the_built_in_widgets_name_does_not_run_for_it(tmp_path,
         user_feed(server, WRITE_NUMBERED_DATA, name="agents", every=60)
         async with await client_for(server) as c:
             ws = await connect(c)
+            cycles = counting_cycles(server, monkeypatch)
             task = watching(server)
             await turn(c, "agents", True)
             await next_json(ws, of_type("widget"))
-            await asyncio.sleep(0.5)
+            await cycled(cycles)
             task.cancel()
             assert "agents" not in server.feed_runs and server.widgets["agents"]["data"] == {"agents": []}
     run(go())

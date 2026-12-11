@@ -1051,16 +1051,33 @@ def test_the_host_never_reads_an_orbs_pid(host, wire, monkeypatch):
     assert reads == []
 
 
+class TimeoutNoting:
+    """A listener that notes each time its accept gives up on its timeout."""
+
+    def __init__(self, listener, timed_out):
+        self.listener, self.timed_out = listener, timed_out
+
+    def accept(self):
+        try:
+            return self.listener.accept()
+        except socket.timeout:
+            self.timed_out.set()
+            raise
+
+    def __getattr__(self, name):
+        return getattr(self.listener, name)
+
+
 def test_a_connection_made_after_the_accept_loops_poll_timeout_is_still_served(host):
     listener, record = engine_host.listen(None)
-    threading.Thread(target=engine_host.accept_loop, args=(host, listener, record.token), daemon=True).start()
-    time.sleep(0.7)
-    client = socket.create_connection(("127.0.0.1", record.port), timeout=3)
+    timed_out = threading.Event()
+    threading.Thread(target=engine_host.accept_loop, args=(host, TimeoutNoting(listener, timed_out), record.token), daemon=True).start()
     try:
-        client.sendall((json.dumps({"op": "hello", "token": record.token}) + "\n").encode("utf-8"))
-        assert client.recv(1024) == b'{"ok": true}\n'
+        assert timed_out.wait(5), "the accept loop never timed out its poll"
+        with socket.create_connection(("127.0.0.1", record.port), timeout=3) as client:
+            client.sendall((json.dumps({"op": "hello", "token": record.token}) + "\n").encode("utf-8"))
+            assert client.recv(1024) == b'{"ok": true}\n'
     finally:
-        client.close()
         listener.close()
 
 
@@ -1100,9 +1117,17 @@ def test_a_host_started_while_the_lifetime_lock_is_held_waits_for_it_to_be_relea
     written = []
     monkeypatch.setattr(engine_wire, "write_record", lambda home, host_identity, record: written.append(record))
     monkeypatch.setattr(engine_host.signal, "signal", lambda *args: None)
-    threading.Timer(0.5, held.close).start()
+    refused, try_lock = threading.Event(), engine_wire._try_lock
+
+    def noting_refusal(handle):
+        taken = try_lock(handle)
+        if not taken:
+            refused.set()
+        return taken
+    monkeypatch.setattr(engine_wire, "_try_lock", noting_refusal)
+    threading.Thread(target=lambda: refused.wait(5) and held.close(), daemon=True).start()
     engine_host.run(tmp_path, "abc", None, Registry(time.monotonic, grace=0, host_idle=0), tick=0.05)
-    assert len(written) == 1
+    assert (refused.is_set(), len(written)) == (True, 1)
 
 
 class SentNoting:

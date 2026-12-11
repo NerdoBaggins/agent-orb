@@ -6,7 +6,7 @@ import pytest
 from orb import server as server_module
 from orb.engines import EngineError
 from orb.test_server import FakeStt, InterruptibleLink, client_for, make, run, wait_for
-from orb.test_server_side import CLIP, ask_and_wait_for_send, connect
+from orb.test_server_side import CLIP, ask_and_wait_for_send, connect, settled
 from orb.test_server_interrupt import BlockingLink
 
 
@@ -36,10 +36,27 @@ async def stopped_mid_transcription(server):
     return heard
 
 
+class ContendedLock(asyncio.Lock):
+    """Counts the attempts to take it, so a test can wait until a second user is queued behind the first."""
+
+    def __init__(self):
+        super().__init__()
+        self.tries = 0
+
+    async def acquire(self):
+        self.tries += 1
+        return await super().acquire()
+
+
 def held_server(tmp_path, *texts):
     server = make(tmp_path, voice=True)
     server.stt = HeldStt(*(texts or ("delete everything",)))
+    server.stt_in_use = ContendedLock()
     return server
+
+
+async def queued_behind_the_first(server):
+    await wait_for(lambda: server.stt_in_use.tries == 2)
 
 
 def test_stop_while_transcribing_returns_the_orb_to_idle_before_the_transcription_ends(tmp_path):
@@ -60,7 +77,7 @@ def test_words_heard_before_stop_never_reach_the_agent(tmp_path):
             heard = await stopped_mid_transcription(server)
             server.stt.release.set()
             await heard
-            await asyncio.sleep(0.2)
+            await settled(server)
             assert server.link.sent == [] and server.queue == [] and server.state == "idle"
     run(go())
 
@@ -113,7 +130,8 @@ def test_switching_engines_waits_for_a_transcription_stop_left_running(tmp_path,
         monkeypatch.setattr(server_module, "Stt", lambda settings_for, home, launch: new)
         heard = await stopped_mid_transcription(server)
         switched = asyncio.create_task(server.use_stt(server.config["stt"] | {"engine": "other"}))
-        await asyncio.sleep(0.2)
+        await queued_behind_the_first(server)
+        assert not switched.done() and not old.closed
         old.release.set()
         await heard
         assert await switched is None
@@ -161,7 +179,7 @@ def test_two_clips_transcribing_at_once_both_go_to_the_agent_in_order(tmp_path):
             first = asyncio.create_task(server.heard_clip(CLIP))
             await asyncio.to_thread(server.stt.started.wait, 3)
             second = asyncio.create_task(server.heard_clip(CLIP))
-            await asyncio.sleep(0.1)
+            await queued_behind_the_first(server)
             server.stt.release.set()
             await first
             await second
@@ -189,12 +207,12 @@ def test_stop_drops_every_clip_transcribing_at_once(tmp_path):
             first = asyncio.create_task(server.heard_clip(CLIP))
             await asyncio.to_thread(server.stt.started.wait, 3)
             second = asyncio.create_task(server.heard_clip(CLIP))
-            await asyncio.sleep(0.1)
+            await queued_behind_the_first(server)
             await server.stop()
             server.stt.release.set()
             await first
             await second
-            await asyncio.sleep(0.2)
+            await settled(server)
             assert server.link.sent == [] and server.queue == []
     run(go())
 
@@ -210,7 +228,7 @@ def test_stop_while_a_reply_plays_drops_the_words_being_transcribed_and_returns_
             await server.stop()
             server.stt.release.set()
             await heard
-            await asyncio.sleep(0.2)
+            await settled(server)
             assert server.link.sent == [] and server.queue == [] and server.state == "idle"
     run(go())
 

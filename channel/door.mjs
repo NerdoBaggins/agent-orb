@@ -7,6 +7,9 @@ import path from "node:path";
 const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 32 * 1024;
 const BIND_RETRY_MS = 3000;
+const RECORD_HELD_ELSEWHERE = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_TRIES = 40;
+const RENAME_RETRY_MS = 50;
 
 export function repoId(root) {
   const real = fs.realpathSync.native(root);
@@ -60,11 +63,25 @@ function freePort() {
   });
 }
 
-function writeRecord(recordFile, fields) {
+const ownTemporary = (recordFile) => `${recordFile}.${process.pid}.tmp`;
+
+async function writeRecord(recordFile, fields, current) {
   fs.mkdirSync(path.dirname(recordFile), { recursive: true, mode: 0o700 });
-  const tmp = recordFile + ".tmp";
+  const tmp = ownTemporary(recordFile);
   fs.writeFileSync(tmp, JSON.stringify(fields, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, recordFile);
+  for (let attempt = 1; ; attempt++) {
+    if (!current()) return false;
+    try {
+      fs.renameSync(tmp, recordFile);
+      return true;
+    } catch (err) {
+      if (!RECORD_HELD_ELSEWHERE.has(err?.code) || attempt >= RENAME_TRIES) {
+        fs.rmSync(tmp, { force: true });
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
+    }
+  }
 }
 
 function readJson(req) {
@@ -125,6 +142,7 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
   let binding = false;
   let announced = false;
   let port = null;
+  let listener = 0;
 
   const bind = async () => {
     binding = true;
@@ -147,14 +165,27 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
     }
     setTimeout(() => server.listen(port, HOST), BIND_RETRY_MS);
   });
-  server.on("listening", () => {
+  server.on("listening", async () => {
     binding = false;
     if (!shown) {
       server.close();
       return;
     }
-    writeRecord(recordFile, { port: server.address().port, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
-    log(`listening on http://${HOST}:${server.address().port}`);
+    const { port: bound } = server.address();
+    const mine = ++listener;
+    const current = () => mine === listener && shown && server.listening;
+    let written;
+    try {
+      written = await writeRecord(recordFile, { port: bound, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() }, current);
+    } catch (err) {
+      if (!current()) return;
+      server.close();
+      log(`could not write the door record ${recordFile}: ${err?.code ?? err?.message ?? err}; let go of the door and trying again in ${BIND_RETRY_MS} ms`);
+      setTimeout(() => follow(), BIND_RETRY_MS);
+      return;
+    }
+    if (written) log(`listening on http://${HOST}:${bound}`);
+    else if (mine === listener) fs.rmSync(ownTemporary(recordFile), { force: true });
   });
 
   let asked = 0;

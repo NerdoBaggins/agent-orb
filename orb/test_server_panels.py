@@ -8,6 +8,7 @@ import pytest
 
 from orb import PLUGIN_ROOT, cli, pages, panels, releases
 from orb import server as server_module
+from orb.state import kill_pid, pid_alive
 from orb.test_server import TOKEN, client_for, make, run
 
 
@@ -164,6 +165,22 @@ def watching(server):
     return asyncio.create_task(server.watch_pages())
 
 
+def counting_tends(server, monkeypatch):
+    tends, tend = [], server.tend_feed
+
+    async def counted(kind, name, page):
+        tends.append(name)
+        await tend(kind, name, page)
+    monkeypatch.setattr(server, "tend_feed", counted)
+    return tends
+
+
+async def tended(tends, name):
+    """The watcher has tended `name` afresh since now and finished with it."""
+    now = tends.count(name)
+    await wait_for(lambda: tends.count(name) >= now + 2, timeout=10)
+
+
 def test_a_saved_panel_shown_by_name_is_read_from_its_own_folder_and_an_unknown_name_is_refused(tmp_path):
     async def go():
         server = make(tmp_path)
@@ -243,9 +260,10 @@ def test_a_feed_added_while_its_panel_is_open_starts(tmp_path, monkeypatch):
         server = make(tmp_path)
         async with await client_for(server) as c:
             ws = await connect(c)
+            tends = counting_tends(server, monkeypatch)
             task = watching(server)
             await show(c, "prs")
-            await asyncio.sleep(0.1)
+            await tended(tends, "prs")
             user_feed(server, WRITE_NUMBERED_DATA)
             assert (await next_json(ws, of_type("panel_data")))["data"] == {"run": 1}
             task.cancel()
@@ -259,11 +277,14 @@ def test_a_feed_waits_its_interval_after_a_failure(tmp_path, monkeypatch):
         feed = user_feed(server, (sys.executable, "-c", "import pathlib; p = pathlib.Path('tries'); "
                                   "p.write_text(str(int(p.read_text()) + 1 if p.exists() else 1)); raise SystemExit(1)"), every=30)
         async with await client_for(server) as c:
+            tends = counting_tends(server, monkeypatch)
             task = watching(server)
             await show(c, "prs")
-            await asyncio.sleep(0.5)
+            await wait_for(lambda: server.feed_runs.get("prs", {}).get("run") and server.feed_runs["prs"]["run"].done(), timeout=10)
+            failed = server.feed_runs["prs"]["run"]
+            await tended(tends, "prs")
             task.cancel()
-            assert (feed / "tries").read_text() == "1"
+            assert (server.feed_runs["prs"]["run"], (feed / "tries").read_text()) == (failed, "1")
     run(go())
 
 
@@ -357,11 +378,12 @@ def test_a_feed_is_not_run_while_another_orb_just_wrote_its_output(tmp_path, mon
         feed = user_feed(server, WRITE_NUMBERED_DATA, every=30)
         (feed / "data.json").write_text('{"run": 7}')
         async with await client_for(server) as c:
+            tends = counting_tends(server, monkeypatch)
             task = watching(server)
             await show(c, "prs")
-            await asyncio.sleep(0.3)
+            await tended(tends, "prs")
             task.cancel()
-            assert not (feed / "runs").exists()
+            assert server.feed_runs["prs"]["run"] is None
     run(go())
 
 
@@ -377,10 +399,11 @@ def test_closing_a_panel_kills_the_feed_it_was_running(tmp_path, monkeypatch):
             await wait_for(lambda: (feed / "pid").exists() and (feed / "pid").read_text(), timeout=5)
             await c.post("/panel/close", params={"token": TOKEN}, json={"name": "prs"})
             pid = int((feed / "pid").read_text())
-            await asyncio.sleep(0.3)
-            task.cancel()
-            with pytest.raises(ProcessLookupError):
-                os.kill(pid, 0)
+            try:
+                await wait_for(lambda: not pid_alive(pid), timeout=10)
+            finally:
+                task.cancel()
+                kill_pid(pid)
     run(go())
 
 
@@ -449,10 +472,11 @@ def test_a_panel_closed_while_the_poll_is_under_way_gets_no_feed_run(tmp_path, m
                     server.drop_panel("b")
                 await real(kind, name, panel)
             monkeypatch.setattr(server, "tend_feed", close_b_then_tend)
+            tends = counting_tends(server, monkeypatch)
             task = watching(server)
-            await asyncio.sleep(0.3)
+            await tended(tends, "a")
             task.cancel()
-            assert not (feed / "runs").exists()
+            assert "b" not in server.feed_runs and not (feed / "runs").exists()
     run(go())
 
 

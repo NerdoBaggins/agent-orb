@@ -160,21 +160,38 @@ def test_a_lock_held_elsewhere_is_not_taken_when_there_is_no_wait(tmp_path):
         held.close()
 
 
-def test_a_lock_held_elsewhere_is_given_up_after_the_wait(tmp_path):
+class FakeTime:
+    """engine_wire's clock, where sleeping moves time on at once."""
+
+    def __init__(self, on_sleep=lambda: None):
+        self.now, self.slept, self.on_sleep = 0.0, [], on_sleep
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+        self.on_sleep()
+
+
+def test_a_lock_held_elsewhere_is_given_up_after_the_wait(tmp_path, monkeypatch):
     held = engine_wire.hold_lock(tmp_path / "l")
+    clock = FakeTime()
+    monkeypatch.setattr(engine_wire, "time", clock)
     try:
-        started = time.monotonic()
         assert engine_wire.hold_lock(tmp_path / "l", wait_s=0.3) is None
-        assert time.monotonic() - started >= 0.3
+        assert 0.3 <= clock.now < 0.3 + engine_wire.LOCK_POLL_S
     finally:
         held.close()
 
 
-def test_a_lock_released_during_the_wait_is_taken(tmp_path):
+def test_a_lock_released_during_the_wait_is_taken(tmp_path, monkeypatch):
     held = engine_wire.hold_lock(tmp_path / "l")
-    threading.Timer(0.2, held.close).start()
+    clock = FakeTime(on_sleep=held.close)
+    monkeypatch.setattr(engine_wire, "time", clock)
     taken = engine_wire.hold_lock(tmp_path / "l", wait_s=10)
-    assert taken is not None
+    assert (taken is not None, len(clock.slept)) == (True, 1)
     taken.close()
 
 
