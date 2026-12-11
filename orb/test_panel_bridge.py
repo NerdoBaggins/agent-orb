@@ -33,6 +33,7 @@ async def browser(p):
 SNAPSHOT_APPLIED = ("() => window.orbPage?.orb.ws?.readyState === WebSocket.OPEN"
                     " && document.getElementById('attach').textContent !== 'connecting…'")
 PANELS_MOUNTED = "(n) => document.querySelectorAll('iframe.panel-body').length >= n"
+PANE_SETTLED = "() => document.getElementById('orb-pane').getAnimations().length === 0"
 TRIED = "() => document.title === 'tried'"
 
 
@@ -80,6 +81,7 @@ async def run_page(tmp_path, panels, act, server=None, device_scale=1):
             await page.wait_for_function(PANELS_MOUNTED, arg=len(panels), timeout=10000)
             for name, _ in panels:
                 await frame_at(page, f"/{name}/")
+            await page.wait_for_function(PANE_SETTLED, timeout=10000)
             await act(page)
             await page.wait_for_timeout(1500)
             await b.close()
