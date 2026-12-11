@@ -324,6 +324,7 @@ class OrbServer:
         self.heard: set = set()  # replies the user does not need spoken: spoken already, or there at the first look
         self.last_said: str | None = None  # the newest reply, a request's or the session's, for "repeat that"
         self.empty_since: float | None = time.monotonic()
+        self.leaving = False
         self.stopping = False
         self.recording: list[np.ndarray] | None = None
         self.hearing: set[object] = set()
@@ -2307,6 +2308,8 @@ class OrbServer:
         return web.json_response({"ok": True})
 
     async def window_coming(self, request: web.Request) -> web.Response:
+        if self.stopping or self.leaving:
+            raise web.HTTPGone()
         self.empty_since = time.monotonic()
         return web.json_response({"ok": True})
 
@@ -2314,6 +2317,7 @@ class OrbServer:
         """Returns once no page has been connected for `grace` seconds, or at once after a stop."""
         while not self.stopping and (self.sockets or self.empty_since is None or time.monotonic() - self.empty_since < grace):
             await asyncio.sleep(poll)
+        self.leaving = True
 
     async def run(self) -> None:
         # The first answer to /health already says whether an agent is attached, so `orb open` never reports "not

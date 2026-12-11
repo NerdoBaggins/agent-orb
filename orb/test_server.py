@@ -178,7 +178,38 @@ def test_a_window_on_its_way_restarts_the_grace_of_a_server_with_none(tmp_path):
         async with await client_for(server) as c:
             assert (await c.post("/window-coming", headers={"X-Orb-Token": TOKEN})).status == 200
         return time.monotonic() - server.empty_since
-    assert run(go()) < 5
+    assert run(go()) < 1
+
+
+def test_a_server_whose_grace_has_run_out_refuses_a_window_on_its_way(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        await server.watch_window(grace=0, poll=0)
+        async with await client_for(server) as c:
+            return (await c.post("/window-coming", headers={"X-Orb-Token": TOKEN})).status
+    assert run(go()) == 410
+
+
+def test_a_stopping_server_refuses_a_window_on_its_way(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            await c.post("/stop", headers={"X-Orb-Token": TOKEN})
+            return (await c.post("/window-coming", headers={"X-Orb-Token": TOKEN})).status
+    assert run(go()) == 410
+
+
+def test_orb_open_reaches_the_window_coming_route_of_a_real_server(tmp_path):
+    from orb import cli
+
+    async def go():
+        server = make(tmp_path)
+        server.empty_since = time.monotonic() - server_module.WINDOW_GRACE_S + 1
+        async with await client_for(server):
+            told = await asyncio.to_thread(cli.expect_window, {"port": server.port, "token": TOKEN})
+        return told, time.monotonic() - server.empty_since
+    told, elapsed = run(go())
+    assert told is True and elapsed < 1
 
 
 def test_page_and_script_are_served_with_no_store_so_a_reload_never_mixes_versions(tmp_path):
