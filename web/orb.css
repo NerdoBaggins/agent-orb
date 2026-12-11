@@ -86,6 +86,8 @@ body.menu-open iframe { pointer-events: none; }
   width: max-content; max-width: var(--corner-room, 70vw); text-align: center; font-size: 13px; color: var(--orb-warn);
 }
 #link-trouble:empty { display: none; }
+#link-note { color: var(--orb-dim); }
+#link-note:empty { display: none; }
 #stage { position: absolute; inset: 0; display: flex; }
 #orb-pane {
   container-type: inline-size;

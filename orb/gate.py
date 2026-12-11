@@ -194,6 +194,11 @@ def delivered(entries: list[dict] | None, server: str = CHANNEL_SERVER) -> set[s
     return {request_id for entry in entries or () if (request_id := orb_request_id(entry, server))}
 
 
+def first_prompt(entries: list[dict] | None) -> str | None:
+    return next((text for e in entries or () if e.get("type") == "user" and not e.get("isSidechain")
+                 and (text := _text_of(e).strip())), None)
+
+
 def custom_title(entries: list[dict] | None) -> str | None:
     """The name `/rename` gave the session; the last rename wins."""
     titles = [e.get("customTitle") for e in entries or () if e.get("type") == "custom-title"]

@@ -110,8 +110,9 @@
     sizeTimer = setTimeout(() => send({ type: "skin_size", value: orb.size }), 150);
   });
 
-  function setAttached(attached, text) {
+  function setAttached(attached, text, note) {
     orb.attached = attached;
+    $("link-note").textContent = note || "";
     const el = $("attach");
     el.textContent = text;
     el.className = "bar-link " + (attached ? "ok" : "bad");
@@ -243,7 +244,7 @@
       orb.transcript = m.transcript || [];
       orb.session = m.session || orb.session;
     },
-    (m) => setAttached(m.attached, m.attach_text),
+    (m) => setAttached(m.attached, m.attach_text, m.attach_note),
     (m) => setState(m.state, m.said),
     (m) => skin.load(m.skin),
     (m) => showSize(m.skin.size),
@@ -286,7 +287,7 @@
     },
     level: (m) => { ptt.micLevel = m.level; },
     enroll: (m) => enrollUi.apply(m.done ? null : m),
-    attached: (m) => setAttached(m.attached, m.text),
+    attached: (m) => setAttached(m.attached, m.text, m.note),
     state: (m) => setState(m.state, m.said),
     heard: (m) => {
       orb.transcript.push({ request: m.text, reply: null, status: "pending" });

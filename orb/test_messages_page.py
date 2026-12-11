@@ -79,6 +79,22 @@ def test_an_attached_message_saying_detached_shows_its_reason_over_the_orb(tmp_p
     assert seen["trouble"] == "the session went away"
 
 
+
+@pytest.mark.timeout(60)
+def test_an_attached_message_naming_its_session_shows_the_name_over_the_orb(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "attached", "attached": True, "text": "Attached: Copilot · Catch Up Session",
+                                  "note": "Copilot · Catch Up Session"})
+        seen["named"] = await page.text_content("#link-note") if await page.is_visible("#link-note") else None
+        await told(server, page, {"type": "attached", "attached": True, "text": "Attached: Copilot · Catch Up Session", "note": ""})
+        seen["unnamed"] = await page.is_visible("#link-note")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"named": "Copilot · Catch Up Session", "unnamed": False}
+
 @pytest.mark.timeout(60)
 def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
     server = make(tmp_path, voice=True)

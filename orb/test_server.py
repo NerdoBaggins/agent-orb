@@ -71,6 +71,9 @@ class FakeLink:
             return "Not attached: fix it"
         return f"Attached: Fake · {self.session_name}" if self.session_name else "Attached: Fake"
 
+    def note(self, attached):
+        return ""
+
 
 class FakeStt:
     name, fallback_reason, failure = "fake", None, None
@@ -251,7 +254,7 @@ def test_a_changed_attach_text_reaches_the_page_once(tmp_path):
             await ws.receive_json()
             server.link.session_name = "Kitchen-Laptop"
             await server.announce_attachment()
-            assert (await ws.receive_json()) == {"type": "attached", "attached": True, "text": "Attached: Fake · Kitchen-Laptop"}
+            assert (await ws.receive_json()) == {"type": "attached", "attached": True, "text": "Attached: Fake · Kitchen-Laptop", "note": ""}
             await server.announce_attachment()
             await server.set_state("idle")
             assert (await ws.receive_json()) == {"type": "state", "state": "idle"}

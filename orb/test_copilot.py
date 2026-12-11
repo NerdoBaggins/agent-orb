@@ -9,7 +9,7 @@ import pytest
 from orb import agents
 from orb.agents import Stopped
 from orb.feed import ORB_TAG
-from orb.copilot import (CopilotLink, cancelled, open_work, read_events, reply_to, request_running, session_name,
+from orb.copilot import (CopilotLink, cancelled, live_sessions, open_work, read_events, reply_to, request_running, session_name,
                          SessionMoved, turn_failure, waiting_on)
 from orb.copilot import Door
 
@@ -223,6 +223,59 @@ def test_describe_shows_the_session_name_when_copilot_has_one(tmp_path, monkeypa
     ws.joinpath("workspace.yaml").write_text("name: Checkout Master Branch\n", encoding="utf-8")
     assert link.describe(True) == "Attached: Copilot · Checkout Master Branch"
 
+
+
+REPO = Path("/work/ios")
+GONE_PID = 2**31 - 1
+
+
+def session(home: Path, sid: str, cwd: Path, name: str, lock_pid: int | None):
+    folder = home / "session-state" / sid
+    folder.mkdir(parents=True)
+    folder.joinpath("workspace.yaml").write_text(f"id: {sid}\ncwd: {cwd}\nname: {name}\n", encoding="utf-8")
+    if lock_pid is not None:
+        folder.joinpath(f"inuse.{lock_pid}.lock").write_text(str(lock_pid), encoding="utf-8")
+
+
+def test_a_session_of_the_repo_held_by_a_live_copilot_is_live(tmp_path):
+    session(tmp_path, "held", REPO, "Catch Up Session", os.getpid())
+    session(tmp_path, "stale", REPO, "Old Work", GONE_PID)
+    session(tmp_path, "unheld", REPO, "Never Opened", None)
+    session(tmp_path, "elsewhere", Path("/work/android"), "Other Repo", os.getpid())
+    assert live_sessions(tmp_path, REPO) == ["held"]
+
+
+def attached_link(home: Path, sid: str, monkeypatch) -> CopilotLink:
+    link = CopilotLink(DOOR, home=home, repo=REPO, run=lambda mode, timeout_s, prompt="": {"sessionId": sid})
+    monkeypatch.setattr("orb.copilot.read_door", lambda record: Door(1, "s", sid))
+    assert link.probe()
+    return link
+
+
+def test_the_orb_names_its_session_when_two_of_the_repo_are_live(tmp_path, monkeypatch):
+    session(tmp_path, "shown", REPO, "Catch Up Session", os.getpid())
+    session(tmp_path, "behind", REPO, "Session Initialization", os.getpid())
+    assert attached_link(tmp_path, "shown", monkeypatch).note(True) == "Copilot · Catch Up Session"
+
+
+def test_the_orb_names_no_session_when_only_one_of_the_repo_is_live(tmp_path, monkeypatch):
+    session(tmp_path, "shown", REPO, "Catch Up Session", os.getpid())
+    assert attached_link(tmp_path, "shown", monkeypatch).note(True) == ""
+
+
+def test_a_live_copilot_with_no_door_is_waiting_not_missing(tmp_path, monkeypatch):
+    session(tmp_path, "loading", REPO, "Catch Up Session", os.getpid())
+    link = CopilotLink(DOOR, home=tmp_path, repo=REPO)
+    monkeypatch.setattr("orb.copilot.read_door", lambda record: None)
+    assert not link.probe()
+    assert link.describe(False) == agents.COPILOT_LOADING
+
+
+def test_no_live_copilot_still_says_how_to_start_it(tmp_path, monkeypatch):
+    link = CopilotLink(DOOR, home=tmp_path, repo=REPO)
+    monkeypatch.setattr("orb.copilot.read_door", lambda record: None)
+    assert not link.probe()
+    assert agents.COPILOT_START in link.describe(False)
 
 def test_send_hands_copilot_the_request_as_spoken_behind_the_orb_tag_and_nothing_else(tmp_path, monkeypatch):
     prompts = []

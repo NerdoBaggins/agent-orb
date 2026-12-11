@@ -14,7 +14,7 @@ from orb import agents, loopback
 from orb.background import copilot_running_tasks
 from orb import commands
 from orb.feed import ORB_TAG, closing_text, copilot_busy, copilot_compacted, copilot_feed, failed_request, turn_ended_since, turn_since
-from orb.state import read_turn
+from orb.state import pid_alive, read_turn
 
 SEND_TIMEOUT_S = 30
 POLL_S = 1
@@ -34,17 +34,28 @@ def copilot_home(env=None) -> Path:
     return Path(env.get("COPILOT_HOME") or Path.home() / ".copilot")
 
 
-def session_name(home: Path, session_id: str) -> str | None:
-    """The `name:` line of the session's workspace.yaml: what Copilot's own tab shows, user-named or summarised."""
+def workspace_field(home: Path, session_id: str, field: str) -> str | None:
     try:
         lines = (home / "session-state" / session_id / "workspace.yaml").read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
     for line in lines:
         key, sep, value = line.partition(":")
-        if sep and key.strip() == "name" and value.strip():
+        if sep and key.strip() == field and value.strip():
             return value.strip().strip("'\"")
     return None
+
+
+def session_name(home: Path, session_id: str) -> str | None:
+    """The `name:` line of the session's workspace.yaml: what Copilot's own tab shows, user-named or summarised."""
+    return workspace_field(home, session_id, "name")
+
+
+def live_sessions(home: Path, repo: Path) -> list[str]:
+    """The sessions of `repo` a running Copilot holds: Copilot keeps an `inuse.<pid>.lock` in each session it loads."""
+    held = sorted({lock.parent.name for lock in (home / "session-state").glob("*/inuse.*.lock")
+                   if lock.name.split(".")[1].isdigit() and pid_alive(int(lock.name.split(".")[1]))})
+    return [sid for sid in held if workspace_field(home, sid, "cwd") == str(repo)]
 
 
 # ---- following one request through the session's event log ----
@@ -245,11 +256,13 @@ def call_door(door: Door, method: str, route: str, body: dict | None, timeout_s:
 class CopilotLink:
     name = "Copilot"
 
-    def __init__(self, door_record: Path, home: Path | None = None, run=None, turns: Path | None = None):
+    def __init__(self, door_record: Path, home: Path | None = None, run=None, turns: Path | None = None,
+                 repo: Path | None = None):
         """`turns` is the orb's state folder for the repo, where the plugin's hooks record Copilot's turns."""
         self.record = door_record
         self.home = home or copilot_home()
         self.turns = turns
+        self.repo = repo
         self.session_id: str | None = None
         self.orb_messages: set[str] = set()  # ids of the messages the orb sent, so the feed can mark them
         self.let_go: set[str] = set()  # those Stop stopped waiting for: their replies are spoken like any other
@@ -281,7 +294,14 @@ class CopilotLink:
         if attached and self.session_id:
             name = session_name(self.home, self.session_id)
             return f"Attached: Copilot · {name}" if name else f"Attached: Copilot ({self.session_id[:8]})"
+        if self.repo and live_sessions(self.home, self.repo):
+            return agents.COPILOT_LOADING
         return "Not attached: start Copilot in this repo with the agent-orb plugin: " + agents.COPILOT_START
+
+    def note(self, attached: bool) -> str:
+        if not (attached and self.session_id and self.repo) or len(live_sessions(self.home, self.repo)) < 2:
+            return ""
+        return f"Copilot · {session_name(self.home, self.session_id) or self.session_id[:8]}"
 
     def send(self, text: str, request_id: str) -> str | None:
         """Blocks until Copilot has answered this request, following it in the session's event log, so background
