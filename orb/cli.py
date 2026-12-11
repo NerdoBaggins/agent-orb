@@ -94,8 +94,12 @@ def expect_window(server: dict) -> bool:
     try:
         with loopback.urlopen(request, timeout=2):
             return True
-    except (urllib.error.URLError, OSError):
+    except urllib.error.URLError as e:
+        return not isinstance(e.reason, ConnectionError)
+    except ConnectionError:
         return False
+    except OSError:
+        return True
 
 
 def open_windows(server: dict) -> int:

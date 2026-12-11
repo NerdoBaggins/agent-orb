@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import urllib.error
 from types import SimpleNamespace
 
 import pytest
@@ -194,6 +195,20 @@ def test_orb_open_gives_up_on_a_server_that_never_answers_after_60_s(tmp_path, m
     server = type("Server", (), {"poll": lambda self: None})()
     with pytest.raises(SystemExit, match=r"^orb server did not answer within 60s; see "):
         cli.wait_healthy(4321, "token", server, tmp_path / "orb.log", tmp_path / "orb.out")
+
+
+@pytest.mark.parametrize(("failure", "alive"), [
+    (urllib.error.URLError(ConnectionRefusedError()), False),
+    (urllib.error.HTTPError("http://127.0.0.1/window-coming", 404, "Not Found", None, None), True),
+    (ConnectionResetError(), False),
+    (TimeoutError("timed out"), True),
+    (urllib.error.URLError(TimeoutError("timed out")), True),
+])
+def test_only_a_refused_connection_means_the_server_with_no_window_is_gone(monkeypatch, failure, alive):
+    def fail(*args, **kwargs):
+        raise failure
+    monkeypatch.setattr(cli.loopback, "urlopen", fail)
+    assert cli.expect_window({"port": 4321, "token": "s3cret-token"}) is alive
 
 
 def test_orb_open_tells_a_server_with_no_window_that_one_is_coming_before_it_opens_it(tmp_path, monkeypatch, capsys):
