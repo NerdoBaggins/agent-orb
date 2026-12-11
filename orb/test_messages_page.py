@@ -133,6 +133,43 @@ def test_a_session_label_placed_under_the_orb_sits_with_the_controls(tmp_path):
     asyncio.run(run_page(tmp_path, [], act, server))
     assert (seen["parent"], seen["chosen"]) == ("controls", "under-orb")
 
+
+NAMED = {"type": "attached", "attached": True, "text": "Attached: Copilot · Catch Up Session", "note": "Copilot · Catch Up Session"}
+RECTS = """() => Object.fromEntries(["link-note", "notice", "orb-pane"].map((id) => {
+  const r = document.getElementById(id).getBoundingClientRect();
+  return [id, { top: r.top, bottom: r.bottom, right: r.right }];
+}))"""
+
+
+@pytest.mark.timeout(60)
+def test_a_session_label_at_the_top_sits_clear_of_a_notice(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, NAMED)
+        await told(server, page, {"type": "notice", "level": "info", "text": "two agents are running"})
+        seen.update(await page.evaluate(RECTS))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert 0 <= seen["link-note"]["top"] - seen["notice"]["bottom"] < 12
+
+
+@pytest.mark.timeout(60)
+def test_a_session_label_in_a_corner_follows_the_pane_when_it_narrows(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, NAMED)
+        await told(server, page, {"type": "label_place", "place": "bottom-right"})
+        await page.evaluate("() => { document.getElementById('orb-pane').style.flex = '0 0 260px'; }")
+        await page.wait_for_function("() => document.getElementById('link-note').getBoundingClientRect().right <= document.getElementById('orb-pane').getBoundingClientRect().right", timeout=5000)
+        seen.update(await page.evaluate(RECTS))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["link-note"]["right"] <= seen["orb-pane"]["right"]
+
 @pytest.mark.timeout(60)
 def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
     server = make(tmp_path, voice=True)

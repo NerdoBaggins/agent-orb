@@ -121,6 +121,7 @@
       const el = $("link-note");
       el.dataset.place = this.place;
       if (this.place === "under-orb") $("controls").prepend(el);
+      else if (this.place === "top") $("status-lines").append(el);
       else if (el.parentElement !== $("orb-pane")) $("orb-pane").append(el);
       el.style.left = el.style.top = "";
       if (this.place === "top" || this.place === "under-orb" || !el.textContent) return;
@@ -135,7 +136,7 @@
       el.style.top = `${spot.top}px`;
     },
   };
-  addEventListener("resize", () => sessionLabel.layout());
+  new ResizeObserver(() => sessionLabel.layout()).observe($("orb-pane"));
 
   function setAttached(attached, text, note) {
     orb.attached = attached;

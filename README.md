@@ -338,6 +338,7 @@ a choice made in one repo stays there.
 | `skin_sizes` | `{}` — `{<skin>: <scale, 0.5 to 2>}`, set from the size slider |
 | `skin_key` | `KeyB` — cycles through the installed skins; the `skin` menu in settings picks one |
 | `theme` | `default` — styles the controls and every panel; the `theme` menu in settings picks one |
+| `label_place` | `top` — where the attached session's name sits while more than one session of the repo is live: `top`, `under-orb`, `top-left`, `bottom-left` or `bottom-right`; the `session name` menu in settings picks one |
 | `speak` | `true` |
 | `mute_key` | `KeyM` |
 | `panels_key` | `KeyP` — hides the open panels, and brings them back as they were |
@@ -796,6 +797,7 @@ engines, the wake word when one is on, and server capture when it is on. Each fa
 | What you see | What it means |
 |---|---|
 | **Not attached: start Claude Code in this repo with …** | Claude Code was started without the channel flag, or in another folder. Quit and restart it with the command shown. |
+| **Not attached: Copilot is running here but the session on screen has not loaded the orb …** | Copilot is waiting for you to allow the agent-orb extension in the session it shows, or it was started without the plugin or experimental mode. Answer its prompt, or restart it with the command shown. |
 | **Not attached: start Copilot in this repo with …** | No Copilot with the agent-orb plugin is running in this repo, or Copilot's experimental mode is off, so it never loaded the orb's extension. Start Copilot with the command shown. |
 | **orb already open for … in …** | That repo already has an orb for that agent with its window open. Use that window, or stop it with `orb stop` to start another. |
 | **no Chrome found** | Install it; the orb window needs it. |

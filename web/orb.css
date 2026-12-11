@@ -87,8 +87,8 @@ body.menu-open iframe { pointer-events: none; }
 }
 #link-trouble:empty { display: none; }
 #link-note { position: absolute; z-index: 15; pointer-events: none; white-space: nowrap; font-size: 13px; color: var(--orb-dim); }
-#link-note[data-place="top"] { top: 48px; left: 50%; transform: translateX(-50%); }
-#link-note[data-place="under-orb"] { position: static; text-align: center; margin-bottom: 6px; }
+#link-note[data-place="top"], #link-note[data-place="under-orb"] { position: static; }
+#link-note[data-place="under-orb"] { text-align: center; margin-bottom: 6px; }
 #link-note:empty { display: none; }
 #stage { position: absolute; inset: 0; display: flex; }
 #orb-pane {
