@@ -123,7 +123,10 @@ def git_common_dir(path: Path) -> Path | None:
         if marker.is_dir():
             return marker.resolve()
         if marker.is_file():
-            link = marker.read_text(encoding="utf-8").strip()
+            try:
+                link = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                return None
             if not link.startswith("gitdir:"):
                 return None
             gitdir = (folder / link.removeprefix("gitdir:").strip()).resolve()
@@ -136,7 +139,9 @@ def git_common_dir(path: Path) -> Path | None:
 
 def in_checkout_of(cwd: Path, repo: Path) -> bool:
     common = git_common_dir(repo)
-    return common is not None and git_common_dir(cwd) == common
+    if common is None:
+        return cwd == repo or repo in cwd.parents
+    return git_common_dir(cwd) == common
 
 
 def live_claude_sessions(home: Path, repo: Path) -> list[dict]:

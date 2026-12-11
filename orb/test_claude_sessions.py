@@ -1,5 +1,9 @@
 import json
 import os
+import subprocess
+import sys
+
+import pytest
 from pathlib import Path
 
 from orb import agents
@@ -90,8 +94,13 @@ def test_an_orb_in_a_worktree_counts_the_main_checkout_and_its_sibling_worktrees
     here, sibling = worktree(repo, tmp_path / "repo-2"), worktree(repo, tmp_path / "repo-3")
     claude_session(home, os.getpid(), repo, "main")
     claude_session(home, os.getppid(), sibling, "sibling")
-    claude_session(home, 1, here / "src", "here")
-    assert sorted(r["sessionId"] for r in agents.live_claude_sessions(home, here)) == ["here", "main", "sibling"]
+    third = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        claude_session(home, third.pid, here / "src", "here")
+        assert sorted(r["sessionId"] for r in agents.live_claude_sessions(home, here)) == ["here", "main", "sibling"]
+    finally:
+        third.kill()
+        third.wait()
 
 
 
@@ -103,3 +112,24 @@ def test_a_session_record_without_an_absolute_folder_is_no_session_of_the_repo(t
     (home / "sessions" / "1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "no-folder"}), encoding="utf-8")
     (home / "sessions" / "2.json").write_text(json.dumps({"pid": os.getppid(), "sessionId": "relative", "cwd": "src"}), encoding="utf-8")
     assert agents.live_claude_sessions(home, repo) == []
+
+
+
+def test_an_orb_outside_any_git_checkout_counts_sessions_in_its_folder(tmp_path):
+    home, folder = tmp_path / "claude", tmp_path / "plain"
+    (folder / "sub").mkdir(parents=True)
+    claude_session(home, os.getpid(), folder, "here")
+    claude_session(home, os.getppid(), folder / "sub", "below")
+    assert sorted(r["sessionId"] for r in agents.live_claude_sessions(home, folder)) == ["below", "here"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX only: a file its owner cannot read")
+def test_an_unreadable_git_file_is_no_checkout(tmp_path):
+    marker = tmp_path / "wt" / ".git"
+    marker.parent.mkdir()
+    marker.write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    marker.chmod(0)
+    try:
+        assert agents.git_common_dir(tmp_path / "wt") is None
+    finally:
+        marker.chmod(0o600)
