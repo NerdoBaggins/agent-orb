@@ -200,6 +200,7 @@ def test_orb_open_gives_up_on_a_server_that_never_answers_after_60_s(tmp_path, m
 @pytest.mark.parametrize(("failure", "alive"), [
     (urllib.error.URLError(ConnectionRefusedError()), False),
     (urllib.error.HTTPError("http://127.0.0.1/window-coming", 404, "Not Found", None, None), True),
+    (urllib.error.HTTPError("http://127.0.0.1/window-coming", 410, "Gone", None, None), False),
     (ConnectionResetError(), True),
     (urllib.error.URLError(ConnectionResetError()), True),
     (TimeoutError("timed out"), True),

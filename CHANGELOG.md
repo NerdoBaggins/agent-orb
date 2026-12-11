@@ -7,6 +7,7 @@ that has one adds it under Unreleased.
 
 - When more than one session of the repo is running (Copilot, or Claude Code including its worktrees), the orb names the one it is attached to in faint text. Settings → session name places it at the top, under the orb, or in a corner, where it keeps clear of widgets.
 - A Copilot running in the repo whose on-screen session has not loaded the orb now says so, instead of saying to start Copilot.
+- `orb open` on an orb whose window was just closed no longer leaves a dead window when the server was about to stop: it gives the reopened window the full 20 seconds to connect, and starts a new server if the old one has already stopped.
 
 ## 0.8.0 — 2026-12-11
 

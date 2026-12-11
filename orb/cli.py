@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 
 from orb import PLUGIN_ROOT, agents, browser, engine_client, logs, loopback, pages, panels, widgets
@@ -94,6 +95,8 @@ def expect_window(server: dict) -> bool:
     try:
         with loopback.urlopen(request, timeout=2):
             return True
+    except urllib.error.HTTPError as e:
+        return e.code != HTTPStatus.GONE
     except urllib.error.URLError as e:
         return not isinstance(e.reason, ConnectionRefusedError)
     except OSError:
@@ -146,11 +149,12 @@ def cmd_open(args) -> int:
 
     previous = read_json(server_file(state, agent))
     running = running_server(previous)
-    if running and open_windows(running) == 0 and not expect_window(running):
+    windows = open_windows(running) if running else None
+    if windows == 0 and not expect_window(running):
         print("the orb server with no window stopped before a new one could reach it; starting another")
         running = None
     if running:
-        if open_windows(running) == 0:
+        if windows == 0:
             try:
                 opened = browser.open_app_window(window_url(state, agent, running), browser.profile_dir(home))
             except browser.NoBrowser as e:
