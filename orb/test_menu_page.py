@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+import playwright.async_api
 import pytest
 
 from orb.test_panel_bridge import run_page
@@ -144,8 +145,11 @@ def test_escape_closes_the_menu_while_the_speed_slider_has_the_focus(tmp_path):
         await page.keyboard.press("Escape")
         seen["open"] = await menu_open(page)
         await page.keyboard.press("KeyM")
-        await page.wait_for_timeout(500)
-        seen["mute_key_works"] = await page.is_visible("#badge-muted")
+        try:
+            await page.wait_for_selector("#badge-muted", state="visible", timeout=5000)
+            seen["mute_key_works"] = True
+        except playwright.async_api.TimeoutError:
+            seen["mute_key_works"] = False
 
     asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
     assert seen == {"open": False, "mute_key_works": True}
