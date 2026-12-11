@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from orb.test_panel_bridge import run_page
+from orb.test_panel_bridge import frame_at, run_page
 from orb.test_server import TOKEN, make
 
 pytestmark = pytest.mark.browser
@@ -15,8 +15,8 @@ document.addEventListener("securitypolicyviolation", (e) => {{ document.body.dat
 OUTCOME = "() => [document.body.dataset.blocked || '', !!document.body.dataset.done]"
 
 
-def frame_of(page, name):
-    return next(f for f in page.frames if f"/{name}/" in f.url)
+async def frame_of(page, name):
+    return await frame_at(page, f"/{name}/")
 
 
 @pytest.mark.timeout(60)
@@ -24,7 +24,7 @@ def test_a_panel_cannot_load_from_an_origin_nothing_allowed(tmp_path):
     seen = {}
 
     async def load(page):
-        frame = frame_of(page, "elsewhere")
+        frame = await frame_of(page, "elsewhere")
         await frame.wait_for_function("() => document.body.dataset.done")
         seen["outcome"] = await frame.evaluate(OUTCOME)
 
@@ -44,7 +44,7 @@ def test_a_saved_panel_loads_from_an_origin_its_panel_json_allows(tmp_path):
     async def load(page):
         await page.request.post(f"{page.url.split('/?')[0]}/panel?token={TOKEN}", data={"name": "elsewhere", "saved": "elsewhere"})
         await page.wait_for_function("() => [...document.querySelectorAll('iframe')].some(f => f.src.includes('/elsewhere/'))")
-        frame = frame_of(page, "elsewhere")
+        frame = await frame_of(page, "elsewhere")
         await frame.wait_for_function("() => document.body.dataset.done")
         seen["outcome"] = await frame.evaluate(OUTCOME)
 
@@ -58,7 +58,7 @@ def test_a_panel_opened_in_a_tab_of_its_own_runs_with_no_origin(tmp_path):
 
     async def open_alone(page):
         tab = await page.context.browser.new_page()
-        await tab.goto(frame_of(page, "elsewhere").url)
+        await tab.goto((await frame_of(page, "elsewhere")).url)
         seen["origin"] = await tab.evaluate("() => window.origin")
 
     asyncio.run(run_page(tmp_path, [("elsewhere", "<!doctype html><p>alone</p>")], open_alone))
@@ -76,7 +76,7 @@ def test_a_panel_cannot_post_a_form_to_an_origin_nothing_allowed(tmp_path):
     seen = {}
 
     async def post(page):
-        frame = frame_of(page, "poster")
+        frame = await frame_of(page, "poster")
         await frame.wait_for_function("() => document.body.dataset.blocked")
         seen["blocked"] = await frame.evaluate("() => document.body.dataset.blocked")
 
