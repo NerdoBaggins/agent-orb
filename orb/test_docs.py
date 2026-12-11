@@ -83,6 +83,10 @@ def test_the_skill_names_every_origin_a_page_may_load_from_and_how_to_allow_anot
     assert '"allow": ["https://api.example.com"]' in flat(README)
 
 
+def test_the_readme_has_a_theme_reach_its_fonts_and_images_through_relative_urls():
+    assert 'name them with relative `url()`s, such as `url("fonts/hud.woff2")`' in flat(README)
+
+
 def test_the_skin_guide_reaches_a_skins_own_files_only_through_env_url():
     guide = (PLUGIN_ROOT / "skins" / "README.md").read_text(encoding="utf-8")
     assert 'await import(env.url("vendor/three.module.js"))' in guide
