@@ -129,7 +129,7 @@ def test_while_a_reply_is_read_its_speaker_stops_it_the_others_wait_and_other_sp
         during = await page.evaluate("""() => [...document.querySelectorAll('#builtin-transcript .tr-say')].map(b =>
           [b.classList.contains('stop'), b.disabled])""")
         await page.click("#builtin-transcript .tr-row:nth-child(1) .tr-say")
-        await wait_for(lambda: server.state != "speaking", timeout=10)
+        await wait_for(lambda: server.state != "speaking", timeout=2)
         stopped = server.state
         await page_state(page, stopped)
         await server.speak_text("Something else the orb says.")
