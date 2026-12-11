@@ -136,6 +136,9 @@ class Engine:
         self.send(message)
         return self.reply()
 
+    def await_progress(self, expected):
+        assert json.loads(self.proc.stdout.readline()) == {"progress": expected}
+
     def hang_up(self):
         self.proc.stdin.close()
 
@@ -305,6 +308,7 @@ def test_a_stalled_livekit_device_call_exits_within_5_s_of_input_closing():
     engine = livekit("stalled")
     try:
         engine.send(load())
+        engine.await_progress("opening the microphone")
         engine.hang_up()
         assert engine.exits_within(5)
     finally:
