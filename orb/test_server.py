@@ -1209,11 +1209,11 @@ def test_the_lead_of_a_streamed_reply_is_measured_across_its_sentences(tmp_path)
     run(go())
 
 
-def test_first_after_in_the_log_is_measured_to_the_first_audio_sent_to_the_window(tmp_path, caplog):
+def first_after_logged(tmp_path, caplog, held_until, **hold):
     release = tmp_path / "release"
 
     async def go():
-        server = streaming_server(tmp_path, pieces=3, seconds_per_word=0.4, hold_piece=2, hold_piece_until=str(release))
+        server = streaming_server(tmp_path, pieces=3, seconds_per_word=0.4, **{held_until: str(release)}, **hold)
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -1228,7 +1228,15 @@ def test_first_after_in_the_log_is_measured_to_the_first_audio_sent_to_the_windo
         server.tts.close()
     run(go())
     [line] = [r.message for r in caplog.records if r.message.startswith("speaking")]
-    assert float(re.search(r"first after ([\d.]+)s", line).group(1)) >= 0.5
+    return float(re.search(r"first after ([\d.]+)s", line).group(1))
+
+
+def test_first_after_in_the_log_is_measured_to_the_first_audio_sent_to_the_window(tmp_path, caplog):
+    assert first_after_logged(tmp_path, caplog, "hold_piece_until", hold_piece=2) >= 0.5
+
+
+def test_first_after_in_the_log_is_the_first_audio_and_not_the_last(tmp_path, caplog):
+    assert first_after_logged(tmp_path, caplog, "hold_final_until") < 0.5
 
 
 def test_a_finished_reply_logs_the_render_factor_of_its_render(tmp_path, caplog):
