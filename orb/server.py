@@ -2324,6 +2324,7 @@ class OrbServer:
 
     async def watch_window(self, grace: float = WINDOW_GRACE_S, poll: float = 1) -> None:
         """Returns once no page has been connected for `grace` seconds, or at once after a stop."""
+        self.empty_since = time.monotonic()
         while not self.stopping and (self.sockets or self.empty_since is None or time.monotonic() - self.empty_since < grace):
             await asyncio.sleep(poll)
         self.leaving = True
