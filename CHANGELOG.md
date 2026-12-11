@@ -13,7 +13,7 @@ that has one adds it under Unreleased.
   Fonts. A saved panel or widget that reaches another origin lists it in an `"allow"` list in its `panel.json` or
   `widget.json`, as `https://host` or `https://host:port`: plain `http://` (a local service included), paths and `*`
   are refused, so a page that needs one of those can no longer reach it. A one-off panel has no manifest and cannot
-  add origins. An edited `allow` takes effect when the panel is shown again
+  add origins. An edited `allow` takes effect in a widget at once, and in a panel when it is shown again
   ([#506](https://github.com/NerdoBaggins/agent-orb/issues/506)).
 - A file in a panel or widget folder that is a link to somewhere outside that folder is no longer served; copy it in
   instead. A link to a file inside the folder still works, and so does a page whose own `index.html` links to a build
@@ -24,7 +24,7 @@ that has one adds it under Unreleased.
 
 ### Changed
 
-- The built-in engines run from pinned lock files (`uv run --locked`). Kokoro checks each model file against its
+- The built-in engines that install packages run from pinned lock files (`uv run --locked`). Kokoro checks each model file against its
   published SHA-256 as it downloads and keeps only a match; files already in its cache are not checked again
   ([#507](https://github.com/NerdoBaggins/agent-orb/issues/507)).
 - An unknown action's error tells the panel or widget only that the action is missing; where its `actions.json` would
