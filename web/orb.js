@@ -1515,54 +1515,7 @@
   $("releases-toggle").addEventListener("click", toggleReleases);
   $("settings-toggle").addEventListener("click", toggleSettings);
 
-  const RELEASES_TEXT_SIZE_KEY = "orb.releasesTextSize";
-  function savedReleasesTextSize() {
-    try { return storedTextSize(localStorage.getItem(RELEASES_TEXT_SIZE_KEY)); } catch { return TEXT_SIZES.start; }
-  }
-  function saveReleasesTextSize(size) {
-    try { localStorage.setItem(RELEASES_TEXT_SIZE_KEY, String(size)); } catch {}
-  }
-
-  const releasesUi = {
-    size: savedReleasesTextSize(),
-    resize(direction) {
-      this.size = nextTextSize(this.size, direction);
-      saveReleasesTextSize(this.size);
-      this.render();
-    },
-    render() {
-      const box = $("builtin-releases"), p = orb.panels.get("releases");
-      if (!box || !p) return;
-      const rows = releaseRows(p.data);
-      box.style.fontSize = `${this.size}px`;
-      box.replaceChildren(this.controls());
-      if (!rows.length) { box.append("No release notes were found."); return; }
-      rows.forEach((row, i) => box.appendChild(this.row(row, `row${i}`)));
-    },
-    controls() {
-      const bar = document.createElement("div");
-      bar.className = "rn-zoom";
-      for (const { text, direction, name } of [{ text: "A−", direction: -1, name: "Smaller text" }, { text: "A+", direction: 1, name: "Larger text" }]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = text;
-        button.title = name;
-        button.setAttribute("aria-label", name);
-        button.addEventListener("click", () => this.resize(direction));
-        bar.appendChild(button);
-      }
-      return bar;
-    },
-    row({ kind, text, request, stripe }, id) {
-      const element = document.createElement("div");
-      element.className = `rn-${kind}${stripe ? " rn-stripe" : ""}`;
-      const label = document.createElement(kind === "release" ? "h3" : "span");
-      label.textContent = text;
-      element.appendChild(label);
-      if (request) element.appendChild(explainer.button("releases", id, request));
-      return element;
-    },
-  };
+  const releasesUi = releasesPart({ $, releases: () => orb.panels.get("releases"), explainButton: (id, request) => explainer.button("releases", id, request) });
 
   const explainer = {
     explaining: null,
