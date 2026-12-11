@@ -346,6 +346,24 @@ def test_a_write_still_retrying_when_the_session_is_hidden_and_shown_again_leave
         door.close()
 
 
+def test_a_write_still_retrying_when_the_session_is_hidden_writes_no_record_and_leaves_no_temporary_file(tmp_path):
+    record, tmp = tmp_path / "copilot-channel.json", tmp_path / "copilot-channel.json.tmp"
+    door = Extension(record, "gone", shown="gone", rename_fails="EPERM:20")
+    log = LogLines(door)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not tmp.exists():
+            time.sleep(0.01)
+        door.show("elsewhere")
+        assert log.wait_for("let go of the door"), "".join(log.lines)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and tmp.exists():
+            time.sleep(0.05)
+        assert (record.exists(), tmp.exists(), "listening on" in "".join(log.lines)) == (False, False, False)
+    finally:
+        door.close()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a file another process has open")
 def test_a_record_the_orb_is_reading_is_written_once_the_orb_lets_go(tmp_path):
     record = tmp_path / "copilot-channel.json"

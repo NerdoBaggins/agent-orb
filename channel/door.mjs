@@ -183,6 +183,7 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
       return;
     }
     if (written) log(`listening on http://${HOST}:${bound}`);
+    else if (mine === listener) fs.rmSync(recordFile + ".tmp", { force: true });
   });
 
   let asked = 0;
