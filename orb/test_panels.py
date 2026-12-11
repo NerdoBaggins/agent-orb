@@ -204,6 +204,14 @@ def test_a_file_beside_the_page_that_links_out_of_its_folder_is_not_served(tmp_p
     assert "index.html" in served and not {"key.txt", "sub/key.txt"} & served
 
 
+def test_a_page_that_links_out_of_its_folder_is_still_served_as_the_page(tmp_path, symlinks):
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "out.html").write_text("<p>built</p>", encoding="utf-8")
+    (tmp_path / "solo").mkdir()
+    (tmp_path / "solo" / "index.html").symlink_to(tmp_path / "build" / "out.html")
+    assert collect_files(tmp_path / "solo" / "index.html") == {"index.html": b"<p>built</p>"}
+
+
 def test_a_file_beside_the_page_that_links_inside_its_folder_is_served(tmp_path, symlinks):
     folder = one_off_folder(tmp_path / "chart")
     (folder / "data.json").write_text("{}", encoding="utf-8")
@@ -482,7 +490,8 @@ def test_a_stray_file_or_a_link_to_one_beside_the_saved_panels_is_not_a_problem(
     assert ([p.name for p in panels], problems) == (["alpha"], [])
 
 
-@pytest.mark.parametrize("allow", [["http://api.example.com"], ["https://api.example.com/path"], ["*"], "https://api.example.com", [7]])
+@pytest.mark.parametrize("allow", [["http://api.example.com"], ["https://api.example.com/path"], ["*"], "https://api.example.com", [7],
+                                   {"https://api.example.com": 1}])
 def test_a_panel_json_allow_that_is_not_a_list_of_https_origins_is_refused(tmp_path, allow):
     folder = saved(tmp_path, "chart")
     (folder / "panel.json").write_text(json.dumps({"title": "T", "description": "D", "allow": allow}), encoding="utf-8")
@@ -496,7 +505,7 @@ def test_a_panel_json_allow_reaches_the_saved_panel(tmp_path):
     assert read_manifest(folder)[2] == ("https://api.example.com:8443",)
 
 
-def test_the_page_policy_sandboxes_the_page_and_lets_loads_and_form_posts_reach_only_its_sources_and_allow(tmp_path):
+def test_the_page_policy_sandboxes_the_page_and_lets_loads_and_form_posts_reach_only_its_sources_and_allow():
     directives = dict(d.split(" ", 1) for d in page_policy(("https://api.example.com",)).split("; "))
     assert directives["sandbox"] == "allow-scripts allow-forms allow-popups allow-modals"
     for name in ("default-src", "form-action"):

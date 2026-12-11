@@ -574,8 +574,8 @@ def test_a_panels_files_come_with_its_policy_and_no_type_sniffing(tmp_path):
     async def go():
         async with await client_for(server) as c:
             await show_saved(c)
-            for path in ("index.html", "chart.js"):
-                r = await c.get(server.panel_url("prs").replace("index.html", path))
+            for url in (server.panel_url("prs"), server.panel_url("prs").replace("index.html", "chart.js"), f"{server.shared_base}panel.js"):
+                r = await c.get(url)
                 assert r.headers["Content-Security-Policy"] == pages.page_policy(())
                 assert r.headers["X-Content-Type-Options"] == "nosniff"
     run(go())

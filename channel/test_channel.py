@@ -242,5 +242,6 @@ def test_the_channel_needs_no_npm_package_beyond_node_itself():
     folder = Path(__file__).parent
     assert "dependencies" not in json.loads((folder / "package.json").read_text(encoding="utf-8"))
     assert list(json.loads((folder / "package-lock.json").read_text(encoding="utf-8"))["packages"]) == [""]
-    imported = {m for source in folder.glob("*.mjs") for m in re.findall(r'^import .* from "([^"]+)";', source.read_text(encoding="utf-8"), re.M)}
-    assert all(m.startswith(("node:", "./")) for m in imported)
+    named = r'(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["\']([^"\']+)["\']'
+    imported = {m for source in folder.glob("*.mjs") for m in re.findall(named, source.read_text(encoding="utf-8"))}
+    assert imported and all(m.startswith(("node:", "./")) for m in imported)

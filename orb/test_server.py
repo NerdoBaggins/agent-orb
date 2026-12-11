@@ -2084,7 +2084,7 @@ def test_skin_files_are_served_only_under_the_skins_secret_path(tmp_path):
             assert (await c.get(f"{base}vendor/three.js")).status == 200
             assert (await c.get(f"/skin/{'0' * 32}/vendor/three.js", headers={"Sec-Fetch-Site": "same-origin"})).status == 403
             assert (await c.get(f"/skin/{server.page_secret('theme', server.theme.name)}/skin.js")).status == 403
-            assert (await c.get(f"{base}../config.json")).status in (403, 404)
+            assert (await c.get(f"{base}../config.json")).status == 404
             assert (await c.get(f"{base}vendor")).status == 404
             assert (await c.get("/health", headers={"Sec-Fetch-Site": "same-origin"})).status == 403
     run(go())

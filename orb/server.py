@@ -965,19 +965,19 @@ class OrbServer:
             tags += f'<link rel="stylesheet" href="{href}">'
         return tags
 
-    def asset_secret_ok(self, request: web.Request, kind: str) -> None:
+    def require_asset_secret(self, request: web.Request, kind: str) -> None:
         if not secrets.compare_digest(request.match_info["secret"].encode(), self.page_secret(kind, self.asset_name(kind)).encode()):
             raise web.HTTPForbidden(text="unknown asset path")
 
     async def theme_file(self, request: web.Request) -> web.Response:
-        self.asset_secret_ok(request, "theme")
+        self.require_asset_secret(request, "theme")
         path = themes.theme_file(self.theme, request.match_info["path"])
         if path is None:
             raise web.HTTPNotFound(text="not in the theme's folder")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     async def skin_file(self, request: web.Request) -> web.Response:
-        self.asset_secret_ok(request, "skin")
+        self.require_asset_secret(request, "skin")
         path = skins.skin_file(self.skin, request.match_info["path"])
         if path is None:
             raise web.HTTPNotFound(text="not in the skin's folder")

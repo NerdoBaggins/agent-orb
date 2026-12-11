@@ -75,9 +75,8 @@ def test_the_readme_states_the_shortest_max_seconds_the_code_accepts():
 
 
 def test_the_skill_names_every_origin_a_page_may_load_from_and_how_to_allow_another():
-    named = {"https://cdnjs.cloudflare.com": "cdnjs", "https://cdn.jsdelivr.net": "jsDelivr", "https://unpkg.com": "unpkg",
-             "https://fonts.googleapis.com": "Google Fonts", "https://fonts.gstatic.com": "Google Fonts"}
-    assert set(named) == set(pages.PAGE_SOURCES)
+    assert set(pages.PAGE_SOURCES) == {"https://cdnjs.cloudflare.com", "https://cdn.jsdelivr.net", "https://unpkg.com",
+                                       "https://fonts.googleapis.com", "https://fonts.gstatic.com"}
     assert "form posts reach only their own files, cdnjs, jsDelivr, unpkg and Google Fonts" in flat(SKILL)
     assert '"allow": ["https://api.example.com"]' in flat(SKILL)
     assert "posts forms only to its own files, cdnjs, jsDelivr, unpkg and Google Fonts" in flat(README)
