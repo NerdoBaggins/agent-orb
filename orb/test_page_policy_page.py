@@ -63,3 +63,22 @@ def test_a_panel_opened_in_a_tab_of_its_own_runs_with_no_origin(tmp_path):
 
     asyncio.run(run_page(tmp_path, [("elsewhere", "<!doctype html><p>alone</p>")], open_alone))
     assert seen["origin"] == "null"
+
+
+POSTS_ELSEWHERE = f"""<!doctype html><body><script>
+document.addEventListener("securitypolicyviolation", (e) => {{ document.body.dataset.blocked = e.violatedDirective + " " + e.blockedURI; }});
+</script><form method="post" action="{ELSEWHERE}/form"><input name="d" value="secret"></form>
+<script>document.forms[0].submit();</script></body>"""
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_cannot_post_a_form_to_an_origin_nothing_allowed(tmp_path):
+    seen = {}
+
+    async def post(page):
+        frame = frame_of(page, "poster")
+        await frame.wait_for_function("() => document.body.dataset.blocked")
+        seen["blocked"] = await frame.evaluate("() => document.body.dataset.blocked")
+
+    asyncio.run(run_page(tmp_path, [("poster", POSTS_ELSEWHERE)], post))
+    assert seen["blocked"] == f"form-action {ELSEWHERE}/form"

@@ -104,8 +104,8 @@ def allowed_origins(data: dict, where: Path) -> tuple[str, ...]:
 
 
 def page_policy(allow: tuple[str, ...]) -> str:
-    sources = " ".join(("'self'", "'unsafe-inline'", "'unsafe-eval'", "data:", "blob:", *PAGE_SOURCES, *allow))
-    return f"sandbox {PAGE_SANDBOX}; default-src {sources}"
+    origins = " ".join(("'self'", *PAGE_SOURCES, *allow))
+    return f"sandbox {PAGE_SANDBOX}; default-src {origins} 'unsafe-inline' 'unsafe-eval' data: blob:; form-action {origins}"
 
 
 def manifest(folder: Path, filename: str) -> dict:

@@ -78,5 +78,5 @@ def test_the_skill_names_every_origin_a_page_may_load_from_and_how_to_allow_anot
     named = {"https://cdnjs.cloudflare.com": "cdnjs", "https://cdn.jsdelivr.net": "jsDelivr", "https://unpkg.com": "unpkg",
              "https://fonts.googleapis.com": "Google Fonts", "https://fonts.gstatic.com": "Google Fonts"}
     assert set(named) == set(pages.PAGE_SOURCES)
-    assert "from their own files, cdnjs, jsDelivr, unpkg and Google Fonts, and nowhere else" in flat(SKILL)
+    assert "form posts reach only their own files, cdnjs, jsDelivr, unpkg and Google Fonts" in flat(SKILL)
     assert '"allow": ["https://api.example.com"]' in flat(SKILL)

@@ -496,7 +496,9 @@ def test_a_panel_json_allow_reaches_the_saved_panel(tmp_path):
     assert read_manifest(folder)[2] == ("https://api.example.com:8443",)
 
 
-def test_the_page_policy_names_every_allowed_origin_after_the_default_sources(tmp_path):
-    policy = page_policy(("https://api.example.com",))
-    assert policy.startswith("sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'self' ")
-    assert policy.endswith(" https://fonts.gstatic.com https://api.example.com")
+def test_the_page_policy_sandboxes_the_page_and_lets_loads_and_form_posts_reach_only_its_sources_and_allow(tmp_path):
+    directives = dict(d.split(" ", 1) for d in page_policy(("https://api.example.com",)).split("; "))
+    assert directives["sandbox"] == "allow-scripts allow-forms allow-popups allow-modals"
+    for name in ("default-src", "form-action"):
+        sources = directives[name].split()
+        assert sources[:1] == ["'self'"] and "https://api.example.com" in sources and "https://unpkg.com" in sources
