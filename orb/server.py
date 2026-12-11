@@ -2053,6 +2053,8 @@ class OrbServer:
         yield self.tts.render(sentence)
 
     async def rendered(self, sentence: str, render, limit: float | None):
+        if limit is not None:
+            await asyncio.to_thread(self.tts.start_if_stopped)
         loop = asyncio.get_running_loop()
         arrived: asyncio.Queue = asyncio.Queue()
         finished = object()

@@ -566,7 +566,7 @@ class Engine:
     def manifest(self) -> Manifest:
         return self.process.manifest
 
-    def _running(self) -> None:
+    def start_if_stopped(self) -> None:
         if not self.process.alive:
             try:
                 self.process = self.launch(self.kind, self.settings_for(self.name), self.home, self.env, unreported)
@@ -574,7 +574,7 @@ class Engine:
                 self._fall_back(e)
 
     def call(self, request: Request, timeout: float = CALL_TIMEOUT_S) -> dict:
-        self._running()
+        self.start_if_stopped()
         try:
             reply = self.process.call(build_request(request, self.name), timeout)
         except EngineError as e:
@@ -583,7 +583,7 @@ class Engine:
         return reply
 
     def stream(self, request: Request, timeout: float = CALL_TIMEOUT_S) -> Iterator[dict]:
-        self._running()
+        self.start_if_stopped()
         process, delivered = self.process, False
         try:
             for reply in process.stream(build_request(request, self.name), timeout):
