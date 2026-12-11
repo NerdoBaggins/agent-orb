@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -12,7 +14,15 @@ DOOR = Path(__file__).with_name("door.mjs")
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 DRIVER = """
+import fs from "node:fs";
 import readline from "node:readline";
+const [failCode, failTimes] = (process.env.RENAME_FAILS ?? ":0").split(":");
+let failsLeft = Number(failTimes);
+const rename = fs.renameSync;
+fs.renameSync = (...args) => {
+  if (failsLeft-- > 0) throw Object.assign(new Error(`${failCode}: the record is held`), { code: failCode });
+  return rename(...args);
+};
 const { openDoor } = await import(process.env.DOOR_URL);
 const session = process.env.SESSION;
 let shown = process.env.SHOWN;
@@ -48,7 +58,7 @@ openDoor({
 
 
 class Extension:
-    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0, answers=()):
+    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0, answers=(), rename_fails=""):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "COPILOT"))}
         env.update({"DOOR_URL": DOOR.as_uri(), "RECORD": str(record), "SESSION": session, "SHOWN": shown})
         if fails:
@@ -57,6 +67,8 @@ class Extension:
             env["FIRST_ANSWER_MS"] = str(first_answer_ms)
         if answers:
             env["ANSWERS"] = json.dumps(list(answers))
+        if rename_fails:
+            env["RENAME_FAILS"] = rename_fails
         self.session = session
         self.proc = subprocess.Popen(["node", "--input-type=module", "-e", DRIVER], env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
@@ -252,3 +264,55 @@ def test_a_failed_check_after_an_overtaken_answer_keeps_the_newest_answer(tmp_pa
     finally:
         background.close()
 
+
+
+@pytest.mark.parametrize("code", ["EPERM", "EBUSY", "EACCES"])
+def test_a_record_held_open_for_a_moment_is_written_once_it_is_free(tmp_path, code):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "held", shown="held", rename_fails=f"{code}:5")
+    try:
+        assert door_answers_as(record, "held")
+    finally:
+        door.close()
+
+
+@pytest.mark.parametrize("fails", ["EPERM:1000", "EINVAL:1"], ids=["held past the retries", "not a held file"])
+def test_a_record_that_cannot_be_written_is_named_and_the_door_stays_up(tmp_path, fails):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "stuck", shown="stuck", rename_fails=fails)
+    named = f"could not write the door record {record}: {fails.split(':')[0]}"
+    lines, said = [], threading.Event()
+
+    def read_log():
+        for line in door.proc.stderr:
+            lines.append(line)
+            if named in line:
+                said.set()
+    reader = threading.Thread(target=read_log, daemon=True)
+    reader.start()
+    try:
+        assert said.wait(10), "".join(lines)
+        assert door.proc.poll() is None and not record.exists()
+    finally:
+        door.close()
+        reader.join(5)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a file another process has open")
+def test_a_record_the_orb_is_reading_is_written_once_the_orb_lets_go(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    record.write_text("{}", encoding="utf-8")
+    with open(record, encoding="utf-8"):
+        door = Extension(record, "read", shown="read")
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not (tmp_path / "copilot-channel.json.tmp").exists():
+                time.sleep(0.05)
+            assert (tmp_path / "copilot-channel.json.tmp").exists() and door.proc.poll() is None
+        except BaseException:
+            door.close()
+            raise
+    try:
+        assert door_answers_as(record, "read")
+    finally:
+        door.close()

@@ -7,6 +7,9 @@ import path from "node:path";
 const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 32 * 1024;
 const BIND_RETRY_MS = 3000;
+const RECORD_HELD_ELSEWHERE = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_TRIES = 40;
+const RENAME_RETRY_MS = 50;
 
 export function repoId(root) {
   const real = fs.realpathSync.native(root);
@@ -60,11 +63,19 @@ function freePort() {
   });
 }
 
-function writeRecord(recordFile, fields) {
+async function writeRecord(recordFile, fields) {
   fs.mkdirSync(path.dirname(recordFile), { recursive: true, mode: 0o700 });
   const tmp = recordFile + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(fields, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, recordFile);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(tmp, recordFile);
+      return;
+    } catch (err) {
+      if (!RECORD_HELD_ELSEWHERE.has(err?.code) || attempt >= RENAME_TRIES) throw err;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS));
+    }
+  }
 }
 
 function readJson(req) {
@@ -147,14 +158,21 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
     }
     setTimeout(() => server.listen(port, HOST), BIND_RETRY_MS);
   });
-  server.on("listening", () => {
+  server.on("listening", async () => {
     binding = false;
     if (!shown) {
       server.close();
       return;
     }
-    writeRecord(recordFile, { port: server.address().port, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
-    log(`listening on http://${HOST}:${server.address().port}`);
+    const { port: bound } = server.address();
+    try {
+      await writeRecord(recordFile, { port: bound, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
+    } catch (err) {
+      server.close();
+      log(`could not write the door record ${recordFile}: ${err?.code ?? err?.message ?? err}; let go of the door until this session is shown again`);
+      return;
+    }
+    log(`listening on http://${HOST}:${bound}`);
   });
 
   let asked = 0;
