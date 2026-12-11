@@ -128,8 +128,6 @@ def in_checkout_of(cwd: Path, repo: Path) -> bool:
 
 
 def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
-    """The Claude Code sessions running in `repo` or one of its worktrees: Claude Code keeps sessions/<pid>.json
-    for each process."""
     live = []
     for path in sorted((home / "sessions").glob("*.json")):
         try:

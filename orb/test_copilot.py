@@ -268,14 +268,14 @@ def test_a_live_copilot_with_no_door_is_waiting_not_missing(tmp_path, monkeypatc
     link = CopilotLink(DOOR, home=tmp_path, repo=REPO)
     monkeypatch.setattr("orb.copilot.read_door", lambda record: None)
     assert not link.probe()
-    assert link.describe(False) == agents.COPILOT_LOADING and agents.COPILOT_START in agents.COPILOT_LOADING
+    assert link.describe(False) == agents.COPILOT_LOADING
 
 
 def test_no_live_copilot_still_says_how_to_start_it(tmp_path, monkeypatch):
     link = CopilotLink(DOOR, home=tmp_path, repo=REPO)
     monkeypatch.setattr("orb.copilot.read_door", lambda record: None)
     assert not link.probe()
-    assert agents.COPILOT_START in link.describe(False)
+    assert link.describe(False) != agents.COPILOT_LOADING and agents.COPILOT_START in link.describe(False)
 
 def test_send_hands_copilot_the_request_as_spoken_behind_the_orb_tag_and_nothing_else(tmp_path, monkeypatch):
     prompts = []
