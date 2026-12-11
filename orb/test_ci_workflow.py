@@ -18,4 +18,5 @@ def test_ci_runs_the_node_the_readme_requires():
 
 
 def test_ci_token_only_reads_the_repository():
-    assert re.search(r"^permissions:\n  contents: read\n", WORKFLOW, re.MULTILINE)
+    [block] = re.findall(r"^( *)permissions:\n((?:\1  .*\n)*)", WORKFLOW, re.MULTILINE)
+    assert block[1].split() == ["contents:", "read"]
