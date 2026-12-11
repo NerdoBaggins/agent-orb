@@ -314,7 +314,7 @@ def test_the_backstop_ends_a_hook_grace_seconds_after_its_deadline():
             "with deadline(0.3, 1.5):\n    re.match(r'(a+)+$', 'a' * 60 + 'b')\n")
     started = time.monotonic()
     result = run_python(code)
-    assert result.returncode != 0 and time.monotonic() - started >= 1.7
+    assert result.returncode != 0 and 1.7 <= time.monotonic() - started < 4.5
 
 
 def test_a_hook_still_inside_its_deadline_is_not_ended_by_the_backstop():
