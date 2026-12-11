@@ -310,13 +310,13 @@ def zombie(pid: int) -> bool:
             return False
         return ctypes.get_errno() == errno.ESRCH
     try:
-        return stat_says_dead(Path(f"/proc/{pid}/stat").read_text())
+        return stat_says_dead(Path(f"/proc/{pid}/stat").read_bytes())
     except OSError:
         return False
 
 
-def stat_says_dead(proc_stat: str) -> bool:
-    return proc_stat[proc_stat.rindex(")") + 2] in "ZX"
+def stat_says_dead(proc_stat: bytes) -> bool:
+    return proc_stat[proc_stat.rindex(b")") + 2] in b"ZX"
 
 
 def kill_pid(pid: int) -> None:

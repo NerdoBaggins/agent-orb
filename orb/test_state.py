@@ -186,10 +186,11 @@ def test_pid_alive_is_false_for_an_exited_child_not_yet_reaped():
 
 
 @pytest.mark.parametrize("proc_stat, dead", [
-    ("41 (python3) S 1 41 41 0", False),
-    ("41 (python3) Z 1 41 41 0", True),
-    ("41 (a) b) X 1 41 41 0", True),
-    ("41 (a) Z) R 1 41 41 0", False),
+    (b"41 (python3) S 1 41 41 0", False),
+    (b"41 (python3) Z 1 41 41 0", True),
+    (b"41 (a) b) X 1 41 41 0", True),
+    (b"41 (a) Z) R 1 41 41 0", False),
+    (b"41 (engine-\xff) Z 1 41 41 0", True),
 ])
 def test_a_linux_stat_line_reads_dead_only_for_a_zombie_or_dead_state(proc_stat, dead):
     assert stat_says_dead(proc_stat) is dead
