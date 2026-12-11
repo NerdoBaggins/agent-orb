@@ -2,6 +2,7 @@
 ~/.config/orb. Needs node on PATH; hermetic otherwise."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -235,3 +236,11 @@ def test_port_is_reused_across_restarts(tmp_path):
         assert second.record()["port"] == port
     finally:
         second.close()
+
+
+def test_the_channel_needs_no_npm_package_beyond_node_itself():
+    folder = Path(__file__).parent
+    assert "dependencies" not in json.loads((folder / "package.json").read_text(encoding="utf-8"))
+    assert list(json.loads((folder / "package-lock.json").read_text(encoding="utf-8"))["packages"]) == [""]
+    imported = {m for source in folder.glob("*.mjs") for m in re.findall(r'^import .* from "([^"]+)";', source.read_text(encoding="utf-8"), re.M)}
+    assert all(m.startswith(("node:", "./")) for m in imported)
