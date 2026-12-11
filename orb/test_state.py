@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import pytest
 
 from orb import state
 from orb.gate import Walk
-from orb.state import channel_file, pid_alive, read_json, repo_id, running_server, server_file, state_dir, write_json
+from orb.state import channel_file, pid_alive, stat_says_dead, read_json, repo_id, running_server, server_file, state_dir, write_json
 
 
 def test_repo_id_is_stable_for_the_same_path(tmp_path):
@@ -171,6 +172,27 @@ def test_pid_alive_is_false_for_a_process_that_exited_while_its_handle_is_still_
     child.wait()
     assert not pid_alive(child.pid)
 
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX only: a zombie is an exited child its parent has not reaped")
+def test_pid_alive_is_false_for_an_exited_child_not_yet_reaped():
+    child = subprocess.Popen([sys.executable, "-c", "pass"], stdout=subprocess.PIPE)
+    child.stdout.read()
+    time.sleep(0.2)
+    try:
+        assert not pid_alive(child.pid)
+    finally:
+        child.wait()
+
+
+@pytest.mark.parametrize("proc_stat, dead", [
+    ("41 (python3) S 1 41 41 0", False),
+    ("41 (python3) Z 1 41 41 0", True),
+    ("41 (a) b) X 1 41 41 0", True),
+    ("41 (a) Z) R 1 41 41 0", False),
+])
+def test_a_linux_stat_line_reads_dead_only_for_a_zombie_or_dead_state(proc_stat, dead):
+    assert stat_says_dead(proc_stat) is dead
 
 TURN_AT = datetime(2026, 10, 21, 3, 0, tzinfo=timezone.utc)
 

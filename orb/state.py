@@ -1,5 +1,6 @@
 """Per-user runtime state: ~/.config/orb/state/<repo id>/, holding server.<agent>.json and channel.json.
 Nothing here is ever written into the repo."""
+import errno
 import hashlib
 import json
 import os
@@ -296,7 +297,26 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    return not zombie(pid)
+
+
+def zombie(pid: int) -> bool:
+    if sys.platform == "darwin":
+        import ctypes
+        PROC_PIDTBSDINFO, BSDINFO_SIZE = 3, 136
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        info = ctypes.create_string_buffer(BSDINFO_SIZE)
+        if libproc.proc_pidinfo(pid, PROC_PIDTBSDINFO, ctypes.c_uint64(0), info, BSDINFO_SIZE) > 0:
+            return False
+        return ctypes.get_errno() == errno.ESRCH
+    try:
+        return stat_says_dead(Path(f"/proc/{pid}/stat").read_text())
+    except OSError:
+        return False
+
+
+def stat_says_dead(proc_stat: str) -> bool:
+    return proc_stat[proc_stat.rindex(")") + 2] in "ZX"
 
 
 def kill_pid(pid: int) -> None:
