@@ -24,8 +24,9 @@ that has one adds it under Unreleased.
 
 ### Changed
 
-- The built-in engines that install packages run from pinned lock files (`uv run --locked`). Kokoro checks each model file against its
-  published SHA-256 as it downloads and keeps only a match; files already in its cache are not checked again
+- The built-in engines that install packages run from pinned lock files (`uv run --locked`). Kokoro checks each model
+  file against its published SHA-256 as it downloads and keeps only a match; files already in its cache are not checked
+  again
   ([#507](https://github.com/NerdoBaggins/agent-orb/issues/507)).
 - An unknown action's error tells the panel or widget only that the action is missing; where its `actions.json` would
   live goes to the orb's log.
