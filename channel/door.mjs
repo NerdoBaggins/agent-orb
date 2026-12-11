@@ -63,9 +63,11 @@ function freePort() {
   });
 }
 
+const ownTemporary = (recordFile) => `${recordFile}.${process.pid}.tmp`;
+
 async function writeRecord(recordFile, fields, current) {
   fs.mkdirSync(path.dirname(recordFile), { recursive: true, mode: 0o700 });
-  const tmp = recordFile + ".tmp";
+  const tmp = ownTemporary(recordFile);
   fs.writeFileSync(tmp, JSON.stringify(fields, null, 2), { mode: 0o600 });
   for (let attempt = 1; ; attempt++) {
     if (!current()) return false;
@@ -183,7 +185,7 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
       return;
     }
     if (written) log(`listening on http://${HOST}:${bound}`);
-    else if (mine === listener) fs.rmSync(recordFile + ".tmp", { force: true });
+    else if (mine === listener) fs.rmSync(ownTemporary(recordFile), { force: true });
   });
 
   let asked = 0;

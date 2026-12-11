@@ -276,6 +276,10 @@ def test_a_record_held_open_for_a_moment_is_written_once_it_is_free(tmp_path, co
         door.close()
 
 
+def temporary_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("copilot-channel.json.*.tmp"))
+
+
 class LogLines:
     """The door's stderr, read as it comes, so a test can wait for a line without closing the door."""
 
@@ -301,7 +305,7 @@ def test_a_record_that_cannot_be_written_is_named_and_its_temporary_file_removed
     log = LogLines(door)
     try:
         assert log.wait_for(f"could not write the door record {record}: EPERM"), "".join(log.lines)
-        assert (door.proc.poll(), record.exists(), (tmp_path / "copilot-channel.json.tmp").exists()) == (None, False, False)
+        assert (door.proc.poll(), record.exists(), temporary_files(tmp_path)) == (None, False, [])
     finally:
         door.close()
 
@@ -335,7 +339,7 @@ def test_a_write_still_retrying_when_the_session_is_hidden_and_shown_again_leave
     log = LogLines(door)
     try:
         deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not (tmp_path / "copilot-channel.json.tmp").exists():
+        while time.monotonic() < deadline and not temporary_files(tmp_path):
             time.sleep(0.01)
         door.show("elsewhere")
         assert log.wait_for("let go of the door"), "".join(log.lines)
@@ -346,20 +350,21 @@ def test_a_write_still_retrying_when_the_session_is_hidden_and_shown_again_leave
         door.close()
 
 
-def test_a_write_still_retrying_when_the_session_is_hidden_writes_no_record_and_leaves_no_temporary_file(tmp_path):
-    record, tmp = tmp_path / "copilot-channel.json", tmp_path / "copilot-channel.json.tmp"
+def test_a_write_still_retrying_when_the_session_is_hidden_writes_no_record_and_removes_only_its_own_temporary_file(tmp_path):
+    record, anothers = tmp_path / "copilot-channel.json", tmp_path / "copilot-channel.json.99999.tmp"
+    anothers.write_text("{}", encoding="utf-8")
     door = Extension(record, "gone", shown="gone", rename_fails="EPERM:20")
     log = LogLines(door)
     try:
         deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not tmp.exists():
+        while time.monotonic() < deadline and temporary_files(tmp_path) == [anothers]:
             time.sleep(0.01)
         door.show("elsewhere")
         assert log.wait_for("let go of the door"), "".join(log.lines)
         deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and tmp.exists():
+        while time.monotonic() < deadline and temporary_files(tmp_path) != [anothers]:
             time.sleep(0.05)
-        assert (record.exists(), tmp.exists(), "listening on" in "".join(log.lines)) == (False, False, False)
+        assert (record.exists(), temporary_files(tmp_path), "listening on" in "".join(log.lines)) == (False, [anothers], False)
     finally:
         door.close()
 
@@ -372,9 +377,9 @@ def test_a_record_the_orb_is_reading_is_written_once_the_orb_lets_go(tmp_path):
         door = Extension(record, "read", shown="read")
         try:
             deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and not (tmp_path / "copilot-channel.json.tmp").exists():
+            while time.monotonic() < deadline and not temporary_files(tmp_path):
                 time.sleep(0.05)
-            assert (tmp_path / "copilot-channel.json.tmp").exists() and door.proc.poll() is None
+            assert temporary_files(tmp_path) and door.proc.poll() is None
         except BaseException:
             door.close()
             raise
