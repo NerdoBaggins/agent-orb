@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
-# dependencies = ["useful-moonshine-onnx", "onnxruntime", "numpy"]
+# dependencies = ["useful-moonshine-onnx==20251121", "onnxruntime==1.32.0", "numpy"]
 # ///
 """Moonshine through useful-moonshine-onnx: CPU, offline after the first download (Hugging Face cache). The orb
 hands it clips of at most `max_seconds`; each is trimmed of silence and normalized before decoding, and a stuck

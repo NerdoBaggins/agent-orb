@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
-# dependencies = ["openwakeword", "onnxruntime", "numpy"]
+# dependencies = ["openwakeword==0.6.0", "onnxruntime==1.32.0", "numpy"]
 # ///
 """Silero VAD through openWakeWord's wrapper (its bundled onnx model, downloaded once with the rest of
 openWakeWord's feature models). A frame in, the probability of speech out."""

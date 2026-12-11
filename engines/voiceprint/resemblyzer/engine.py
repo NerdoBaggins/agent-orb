@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
-# dependencies = ["resemblyzer", "numpy"]
+# dependencies = ["resemblyzer==0.1.4", "numpy", "setuptools<82"]
 # ///
 """A speaker embedding per clip through Resemblyzer (its pretrained encoder, CPU). 16 kHz float32 in, a 256-float
 vector out; two vectors of one voice sit close under cosine similarity."""
