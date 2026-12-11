@@ -1,3 +1,4 @@
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -22,11 +23,12 @@ DEPENDENT = sorted(p for p in ENGINES.glob("*/*/engine.py") if inline_dependenci
 
 
 @pytest.mark.parametrize("engine", DEPENDENT, ids=lambda p: f"{p.parent.parent.name}/{p.parent.name}")
-def test_an_engine_with_dependencies_runs_from_a_lock_that_names_them(engine):
+def test_an_engine_with_dependencies_runs_only_from_a_lock_that_names_them(engine):
     lock = engine.with_name("engine.py.lock")
     assert lock.is_file()
     locked = tomllib.loads(lock.read_text(encoding="utf-8"))["manifest"]["requirements"]
     assert {normal(r["name"]) for r in locked} == inline_dependencies(engine)
+    assert "--locked" in json.loads(engine.with_name("engine.json").read_text(encoding="utf-8"))["run"]
 
 
 def test_every_shipped_engine_that_downloads_packages_is_checked():
