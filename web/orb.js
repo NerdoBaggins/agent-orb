@@ -136,7 +136,7 @@
       el.style.top = `${spot.top}px`;
     },
   };
-  new ResizeObserver(() => sessionLabel.layout()).observe($("orb-pane"));
+  addEventListener("resize", () => sessionLabel.layout());
 
   function setAttached(attached, text, note) {
     orb.attached = attached;
