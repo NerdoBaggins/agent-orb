@@ -2920,6 +2920,7 @@ def test_a_panel_send_without_a_click_or_key_press_is_refused_and_never_reaches_
             await ws.send_json(message)
             notice = await ws.receive_json()
             assert notice["type"] == "notice" and notice["ref"] == "panel:3" and "click or key press" in notice["text"]
+            await handled_so_far(server, ws)
             assert server.link.sent == [] and server.transcript == [] and server.state == "idle"
     run(go())
 
