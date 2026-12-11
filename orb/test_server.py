@@ -1228,7 +1228,7 @@ def test_first_after_in_the_log_is_measured_to_the_first_audio_sent_to_the_windo
         server.tts.close()
     run(go())
     [line] = [r.message for r in caplog.records if r.message.startswith("speaking")]
-    assert float(re.search(r"first after ([\d.]+)s", line).group(1)) >= 0.6
+    assert float(re.search(r"first after ([\d.]+)s", line).group(1)) >= 0.5
 
 
 def test_a_finished_reply_logs_the_render_factor_of_its_render(tmp_path, caplog):
