@@ -246,6 +246,7 @@ async def held_behind_a_terminal_turn(server, c, *texts):
     for text in texts:
         server.stt.text = text
         await server.heard_clip(CLIP)
+    await asyncio.gather(*server.tasks)
     return ws
 
 
