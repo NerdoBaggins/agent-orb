@@ -2073,18 +2073,19 @@ def test_a_choice_that_is_not_offered_or_an_unknown_option_changes_nothing(tmp_p
     run(go())
 
 
-def test_skin_files_are_served_from_the_skins_folder_with_the_token_or_as_the_pages_own_import(tmp_path):
+def test_skin_files_are_served_only_under_the_skins_secret_path(tmp_path):
     skinned(tmp_path, {})
 
     async def go():
         server = make(tmp_path)
+        base = server.snapshot()["skin"]["base"]
         async with await client_for(server) as c:
-            assert (await c.get("/skin/skin.js", params={"token": TOKEN})).status == 200
-            assert (await c.get("/skin/vendor/three.js", headers={"Sec-Fetch-Site": "same-origin"})).status == 200
-            assert (await c.get("/skin/vendor/three.js", headers={"Sec-Fetch-Site": "cross-site"})).status == 403
-            assert (await c.get("/skin/vendor/three.js")).status == 403
-            assert (await c.get("/skin/../config.json", params={"token": TOKEN})).status == 404
-            assert (await c.get("/skin/vendor", params={"token": TOKEN})).status == 404
+            assert (await c.get(f"{base}skin.js")).status == 200
+            assert (await c.get(f"{base}vendor/three.js")).status == 200
+            assert (await c.get(f"/skin/{'0' * 32}/vendor/three.js", headers={"Sec-Fetch-Site": "same-origin"})).status == 403
+            assert (await c.get(f"/skin/{server.page_secret('theme', server.theme.name)}/skin.js")).status == 403
+            assert (await c.get(f"{base}../config.json")).status in (403, 404)
+            assert (await c.get(f"{base}vendor")).status == 404
             assert (await c.get("/health", headers={"Sec-Fetch-Site": "same-origin"})).status == 403
     run(go())
 

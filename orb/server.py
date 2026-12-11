@@ -359,8 +359,8 @@ class OrbServer:
         self.app.router.add_post("/command", self.command_endpoint)
         self.app.router.add_post("/voice", self.voice_endpoint)
         self.app.router.add_post("/enroll", self.enroll_endpoint)
-        self.app.router.add_get("/skin/{path:.+}", self.skin_file)
-        self.app.router.add_get("/theme/{path:.+}", self.theme_file)
+        self.app.router.add_get("/skin/{secret}/{path:.+}", self.skin_file)
+        self.app.router.add_get("/theme/{secret}/{path:.+}", self.theme_file)
         self.app.router.add_get("/ws", self.websocket)
         self.app.router.add_get("/p/{secret}/{name}/{path:.*}", self.panel_file)
         self.app.router.add_get("/w/{secret}/{name}/{path:.*}", self.widget_file)
@@ -372,13 +372,14 @@ class OrbServer:
     def origin(self) -> str:
         return loopback.origin(self.port)
 
-    def own_page_asset(self, request: web.Request) -> bool:
-        """A skin's module imports and a theme's fonts and images carry no token; the browser marks them as coming
-        from this page."""
-        return request.path.startswith(("/skin/", "/theme/")) and request.headers.get("Sec-Fetch-Site") == "same-origin"
-
     def page_secret(self, kind: str, name: str) -> str:
         return hmac.new(self.page_key, f"{kind}/{name}".encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+    def asset_name(self, kind: str) -> str:
+        return (self.skin if kind == "skin" else self.theme).name
+
+    def asset_base(self, kind: str) -> str:
+        return f"/{kind}/{self.page_secret(kind, self.asset_name(kind))}/"
 
     @property
     def shared_base(self) -> str:
@@ -388,7 +389,7 @@ class OrbServer:
         return request.path.startswith(f"{self.shared_base}theme/")
 
     def page_path(self, request: web.Request) -> bool:
-        return request.path.startswith(("/p/", "/w/"))
+        return request.path.startswith(("/p/", "/w/", "/skin/", "/theme/"))
 
     def token_ok(self, request: web.Request) -> bool:
         given = request.headers.get("X-Orb-Token") or request.query.get("token") or ""
@@ -400,7 +401,7 @@ class OrbServer:
         # A font a theme's panels.css names is a CORS fetch, and a sandboxed panel's origin is opaque: "null".
         if origin is not None and origin != self.origin and not (origin == "null" and self.panel_theme_path(request)):
             raise web.HTTPForbidden(text="foreign origin")
-        if not self.page_path(request) and not self.token_ok(request) and not self.own_page_asset(request):
+        if not self.page_path(request) and not self.token_ok(request):
             raise web.HTTPForbidden(text="missing or wrong token")
         response = await handler(request)
         # Every file here is read from disk on each request and edited in place; a cached orb.js under a new
@@ -964,13 +965,19 @@ class OrbServer:
             tags += f'<link rel="stylesheet" href="{href}">'
         return tags
 
+    def asset_secret_ok(self, request: web.Request, kind: str) -> None:
+        if not secrets.compare_digest(request.match_info["secret"].encode(), self.page_secret(kind, self.asset_name(kind)).encode()):
+            raise web.HTTPForbidden(text="unknown asset path")
+
     async def theme_file(self, request: web.Request) -> web.Response:
+        self.asset_secret_ok(request, "theme")
         path = themes.theme_file(self.theme, request.match_info["path"])
         if path is None:
             raise web.HTTPNotFound(text="not in the theme's folder")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
     async def skin_file(self, request: web.Request) -> web.Response:
+        self.asset_secret_ok(request, "skin")
         path = skins.skin_file(self.skin, request.match_info["path"])
         if path is None:
             raise web.HTTPNotFound(text="not in the skin's folder")
@@ -1267,7 +1274,7 @@ class OrbServer:
 
     async def index(self, request: web.Request) -> web.Response:
         html = (WEB / "index.html").read_text(encoding="utf-8")
-        theme = self.theme_tags(f"/theme/orb.css?token={self.token}", "orb.css")
+        theme = self.theme_tags(f"{self.asset_base('theme')}orb.css", "orb.css")
         escaped = {key: html_text.escape(value) for key, value in {"TOKEN": self.token, "REPO": self.repo_root.name, "AGENT": self.link.name}.items()}
         for key, value in {**escaped, "THEME": theme}.items():
             html = html.replace("{{" + key + "}}", value)
@@ -1283,7 +1290,7 @@ class OrbServer:
                 "voices": self.voice_menu, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
                 "render": self.config["render"], "rendering": self.rendering,
                 "voice": bool(self.stt and self.tts), "speak": self.voice, "said": self.said, "mute_key": self.config["mute_key"], "panels_key": self.config["panels_key"], "wake": self.wake_snapshot(), "enrolling": self.enroll_snapshot(), "ptt_key": self.config["ptt_key"], "speed": self.speed, "background": self.background, "waiting": self.waiting, "session": self.session,
-                "skin": self.skin.describe() | {"values": self.skin_values, "size": size_for(self.config["skin_sizes"], self.skin.name)}, "skin_key": self.config["skin_key"],
+                "skin": self.skin.describe() | {"base": self.asset_base("skin"), "values": self.skin_values, "size": size_for(self.config["skin_sizes"], self.skin.name)}, "skin_key": self.config["skin_key"],
                 **self.installed_pickers(),
                 "theme": self.theme.describe() | {"note": self.theme_note},
                 "panels": [self.panel_message(name) for name in self.panels],

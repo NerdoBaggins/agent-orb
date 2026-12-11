@@ -45,9 +45,9 @@ def test_the_orb_page_loads_the_themes_tokens_then_its_sheet_after_the_default(t
         async with await client_for(server) as c:
             page = await (await c.get("/", params={"token": TOKEN})).text()
             default, tokens = page.index("/static/orb.css"), page.index("--orb-accent: #00e5ff;")
-            sheet = page.index(f'href="/theme/orb.css?token={TOKEN}"')
+            sheet = page.index(f'href="{server.asset_base("theme")}orb.css"')
             assert default < tokens < sheet < page.index("<body")
-            assert "border-radius: 0" in await (await c.get("/theme/orb.css", params={"token": TOKEN})).text()
+            assert "border-radius: 0" in await (await c.get(f"{server.asset_base('theme')}orb.css")).text()
     run(go())
 
 
@@ -83,8 +83,9 @@ def test_a_panels_theme_files_are_served_under_the_secret_to_a_sandboxed_frame_a
             await show(c, "chart")
             assert (await c.get(server.panel_url("chart"), headers={"Origin": "null"})).status == 403
             assert (await c.get(f"{server.shared_base}panel.js", headers={"Origin": "null"})).status == 403
-            assert (await c.get("/theme/fonts/hud.woff2", headers={"Sec-Fetch-Site": "same-origin"})).status == 200
-            assert (await c.get("/theme/fonts/hud.woff2")).status == 403
+            theme_base = server.asset_base("theme")
+            assert (await c.get(f"{theme_base}fonts/hud.woff2")).status == 200
+            assert (await c.get(f"/theme/{'0' * 32}/fonts/hud.woff2", headers={"Sec-Fetch-Site": "same-origin"})).status == 403
     run(go())
 
 

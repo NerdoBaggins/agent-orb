@@ -1979,7 +1979,7 @@
         return;
       }
       const script = document.createElement("script");
-      script.src = `/skin/skin.js?token=${encodeURIComponent(token)}&skin=${encodeURIComponent(info.name)}`;
+      script.src = `${info.base}skin.js`;
       script.onload = () => this.start();
       script.onerror = () => this.giveUp("skin.js failed to load");
       document.head.appendChild(script);
@@ -1989,7 +1989,7 @@
       if (!s || typeof s.draw !== "function") { this.giveUp("skin.js did not set window.orbSkin.draw"); return; }
       try {
         if (typeof s.init === "function") {
-          await s.init(canvas, ctx, { options: this.values, url: (path) => `/skin/${path}?token=${encodeURIComponent(token)}` });
+          await s.init(canvas, ctx, { options: this.values, url: (path) => `${this.info.base}${path}` });
         }
         this.draw = s.draw;
       } catch (err) {

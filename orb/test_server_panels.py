@@ -96,7 +96,7 @@ def test_snapshot_lists_open_panels_and_the_skin(tmp_path):
             snap = await (await c.get("/health", params={"token": TOKEN})).json()
             assert snap["skin"]["name"] == "pulse" and snap["skin"]["fallback_reason"] is None
             assert [p["name"] for p in snap["panels"]] == ["transcript"] and snap["panels"][0]["builtin"] is True
-            js = await c.get("/skin/skin.js", params={"token": TOKEN})
+            js = await c.get(f"{server.asset_base('skin')}skin.js")
             assert js.status == 200 and "orbSkin" in await js.text()
     run(go())
 
