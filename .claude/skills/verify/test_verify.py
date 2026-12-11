@@ -260,7 +260,7 @@ def test_a_hook_running_past_its_timeout_is_recorded_and_stopped_with_what_it_st
                       "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
                       f"pathlib.Path({str(child_pid)!r}).write_text(str(child.pid))\n"
                       "time.sleep(30)\n", encoding="utf-8")
-    hook = {"command": f'"{sys.executable}" "{script}"', "timeout": 1}
+    hook = {"command": f'"{sys.executable}" "{script}"', "timeout": 2}
     session = session_with(tmp_path, hooks={"Stop": [{"hooks": [hook]}]})
     started = time.monotonic()
     asyncio.run(session.run_hooks("Stop", {}))
@@ -268,7 +268,7 @@ def test_a_hook_running_past_its_timeout_is_recorded_and_stopped_with_what_it_st
     assert within(5, lambda: child_pid.exists() and child_pid.read_text()), "the hook never started its child"
     pid = int(child_pid.read_text())
     try:
-        assert ("past its 1s timeout" in session.hook_failures[0], elapsed < 5, within(10, lambda: not pid_alive(pid))) \
+        assert ("past its 2s timeout" in session.hook_failures[0], elapsed < 5, within(10, lambda: not pid_alive(pid))) \
             == (True, True, True)
     finally:
         kill_pid(pid)
