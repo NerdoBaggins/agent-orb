@@ -61,7 +61,9 @@ def newest_after_hiding(tmp_path, reader, hiding):
     async def act(page, server):
         await reader(page)
         await hide(page)
-        server.link.activity_state = {**server.link.activity_state, "feed": replies(40)}
+        arrived = replies(40)
+        server.seen_id = arrived[-1]["id"]
+        server.link.activity_state = {**server.link.activity_state, "feed": arrived}
         await page.wait_for_function("document.querySelectorAll('#builtin-transcript .tr-row').length === 40", timeout=10000)
         await show(page)
         await next_frames(page)
