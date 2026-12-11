@@ -199,16 +199,54 @@ def test_running_tasks_are_listed_in_the_menu_and_counted_nowhere_on_the_closed_
         first = await page.text_content("#tasks-list .task-age")
         await page.wait_for_timeout(2100)
         seen["ticks"] = await page.text_content("#tasks-list .task-age") != first
-        await server.broadcast({"type": "background", "tasks": []})
-        await page.wait_for_timeout(300)
-        seen["gone"] = not await page.is_visible("#menu-running")
 
     async def recent(page):
         await page.evaluate("() => { Date.now = (() => { const t = performance.now(); return () => Date.parse('2026-12-07T10:00:00Z') + performance.now() - t; })(); }")
         await act(page)
 
     asyncio.run(run_page(tmp_path, [], recent, server))
-    assert seen == {"button": "", "heading": "running · 2", "rows": ["Review the branch", "Full suite"], "ticks": True, "gone": True}
+    assert seen == {"button": "", "heading": "running · 2", "rows": ["Review the branch", "Full suite"], "ticks": True}
+
+
+@pytest.mark.timeout(60)
+def test_the_running_section_shows_in_the_open_menu_only_while_tasks_are_running(tmp_path):
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        await open_menu(page)
+        for step, tasks in (("none", []), ("some", TASKS), ("none again", [])):
+            await server.broadcast({"type": "background", "tasks": tasks})
+            await page.wait_for_timeout(300)
+            seen[step] = await page.is_visible("#menu-running")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"none": False, "some": True, "none again": False}
+
+
+REDRAWS = "() => window.redraws"
+COUNT_REDRAWS = """() => {
+  window.redraws = 0;
+  new MutationObserver(() => window.redraws++).observe(document.getElementById("tasks-list"), {childList: true});
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_the_running_list_is_redrawn_each_second_only_while_the_menu_is_open(tmp_path):
+    server = make(tmp_path)
+    server.background = TASKS
+    seen = {}
+
+    async def act(page):
+        await page.evaluate(COUNT_REDRAWS)
+        await page.wait_for_timeout(2100)
+        seen["closed"] = await page.evaluate(REDRAWS)
+        await open_menu(page)
+        await page.wait_for_timeout(2100)
+        seen["open"] = await page.evaluate(REDRAWS) >= 2
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"closed": 0, "open": True}
 
 
 @pytest.mark.timeout(60)
