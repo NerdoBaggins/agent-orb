@@ -50,9 +50,10 @@ class Channel:
     def record(self, timeout=10):
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if self.record_path.exists():
+            try:
                 return json.loads(self.record_path.read_text(encoding="utf-8"))
-            time.sleep(0.05)
+            except (FileNotFoundError, PermissionError):
+                time.sleep(0.05)
         self.proc.kill()
         raise AssertionError(f"no channel.json at {self.record_path}; stderr: {''.join(self.logged)}")
 
