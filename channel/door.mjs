@@ -157,13 +157,18 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
     log(`listening on http://${HOST}:${server.address().port}`);
   });
 
+  let asked = 0;
   const follow = async () => {
+    const question = ++asked;
+    let answer;
     try {
-      shown = await foreground.ours();
+      answer = await foreground.ours();
     } catch (err) {
       log(`no foreground session to follow (${err?.message ?? err}); holding the door`);
-      shown = true;
+      answer = true;
     }
+    if (question !== asked) return;
+    shown = answer;
     if (shown && !server.listening && !binding) await bind();
     if (!shown && server.listening) {
       server.close();
