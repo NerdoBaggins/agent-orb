@@ -92,3 +92,14 @@ def test_an_orb_in_a_worktree_counts_the_main_checkout_and_its_sibling_worktrees
     claude_session(home, os.getppid(), sibling, "sibling")
     claude_session(home, 1, here / "src", "here")
     assert sorted(r["sessionId"] for r in agents.live_claude_sessions(home, here)) == ["here", "main", "sibling"]
+
+
+
+def test_a_session_record_without_an_absolute_folder_is_no_session_of_the_repo(tmp_path, monkeypatch):
+    home, repo = tmp_path / "claude", tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    (home / "sessions").mkdir(parents=True)
+    (home / "sessions" / "1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "no-folder"}), encoding="utf-8")
+    (home / "sessions" / "2.json").write_text(json.dumps({"pid": os.getppid(), "sessionId": "relative", "cwd": "src"}), encoding="utf-8")
+    assert agents.live_claude_sessions(home, repo) == []
