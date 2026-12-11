@@ -117,14 +117,26 @@ def claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def git_common_dir(path: Path) -> Path | None:
+    for folder in (path, *path.parents):
+        marker = folder / ".git"
+        if marker.is_dir():
+            return marker.resolve()
+        if marker.is_file():
+            link = marker.read_text(encoding="utf-8").strip()
+            if not link.startswith("gitdir:"):
+                return None
+            gitdir = (folder / link.removeprefix("gitdir:").strip()).resolve()
+            try:
+                return (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+            except OSError:
+                return gitdir
+    return None
+
+
 def in_checkout_of(cwd: Path, repo: Path) -> bool:
-    if cwd == repo or repo in cwd.parents:
-        return True
-    try:
-        link = (cwd / ".git").read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    return link.startswith("gitdir:") and repo / ".git" in Path(link.removeprefix("gitdir:").strip()).parents
+    common = git_common_dir(repo)
+    return common is not None and git_common_dir(cwd) == common
 
 
 def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
