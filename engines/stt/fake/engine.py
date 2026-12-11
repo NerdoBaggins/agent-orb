@@ -8,7 +8,8 @@ exits after that many transcriptions. `delay_s` makes every request after the lo
 the hang-up; `hang_once`, a marker path, makes the first process to find none never answer its first request;
 `load_delay_s` makes the load take that long; `download_s` makes it first report a download of that many seconds, a line
 every `download_tick_s` (default 1); `log_loads`, a path, gets the pid on one line per load, once it ends; `log_start`, a path,
-gets it on one line per load as the load begins, before any download."""
+gets it on one line per load as the load begins, before any download; `log_requests`, a path, gets each later request's op
+on one line as it is read, before any hang or delay."""
 import base64
 import json
 import time
@@ -64,10 +65,13 @@ def claim(marker: str | None) -> bool:
 
 
 text, number_pieces, die_after, count = "fake transcript", False, None, 0
-delay_s, hold, hang = 0.0, False, False
+delay_s, hold, hang, log_requests = 0.0, False, False, None
 for line in requests():
     req = json.loads(line)
     if req["op"] != "load":
+        if log_requests:
+            with open(log_requests, "a") as log:
+                log.write(f"{req['op']}\n")
         if hang:
             threading.Event().wait()
         time.sleep(delay_s)
@@ -88,6 +92,7 @@ for line in requests():
             if hold:
                 EXIT_BACKSTOP_S = 3600.0
             hang = claim(settings.get("hang_once"))
+            log_requests = settings.get("log_requests")
             download(float(settings.get("download_s", 0)), float(settings.get("download_tick_s", 1.0)))
             time.sleep(float(settings.get("load_delay_s", 0)))
             if settings.get("log_loads"):

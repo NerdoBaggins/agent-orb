@@ -601,14 +601,20 @@ def lines_of(path):
     return path.read_text(encoding="utf-8").split()
 
 
-def test_a_call_queued_behind_a_stuck_one_fails_one_limit_after_the_orb_sent_it_not_after_the_engine_took_it(home):
-    load = {"engine": "fake", "delay_s": 3.0}
+def engine_read(path, *ops):
+    """The fake engine logging requests to `path` has read exactly these, in order."""
+    return eventually(lambda: path.exists() and lines_of(path) == list(ops))
+
+
+def test_a_call_queued_behind_a_stuck_one_fails_one_limit_after_the_orb_sent_it_not_after_the_engine_took_it(home, tmp_path):
+    requests = tmp_path / "requests.txt"
+    load = {"engine": "fake", "delay_s": 3.0, "log_requests": str(requests)}
     busy, queued = launcher({**OWNER, "pid": 1}, spawner(SLOW_FLAGS))("tts", load, home), launcher({**OWNER, "pid": 2})("tts", load, home)
     request = {"op": "render", "text": "hi"}
     answers = []
     working = threading.Thread(target=lambda: answers.append(busy.call(request, 30)))
     working.start()
-    time.sleep(0.5)
+    assert engine_read(requests, "render")
     engine_pid = busy.loaded["pid"]
     sent = time.monotonic()
     with pytest.raises(EngineError, match=r"^tts engine 'fake' did not answer within 2 s$"):
@@ -626,14 +632,15 @@ def test_a_timed_out_call_gets_its_caller_an_error_counts_one_failure_in_that_or
     copy_fake(home, "tts", "stuck")
     monkeypatch.setitem(engines.DEFAULT, "tts", "fake")
     loads = tmp_path / "loads.txt"
-    load = {"hang_once": str(tmp_path / "marker"), "log_loads": str(loads)}
+    requests = tmp_path / "requests.txt"
+    load = {"hang_once": str(tmp_path / "marker"), "log_loads": str(loads), "log_requests": str(requests)}
     caller = twin_tts(home, launcher({**OWNER, "pid": 1}, spawner(SLOW_FLAGS)), "stuck", **load)
     queued = twin_tts(home, launcher({**OWNER, "pid": 2}, spawner(SLOW_FLAGS)), "stuck", **load)
     stuck_pid = int(lines_of(loads)[0])
     replies = {}
     threads = [threading.Thread(target=lambda: replies.update(caller=say(caller, 2)))]
     threads[0].start()
-    time.sleep(0.5)
+    assert engine_read(requests, "render")
     threads.append(threading.Thread(target=lambda: replies.update(queued=say(queued, 4))))
     threads[1].start()
     for thread in threads:
@@ -718,19 +725,20 @@ from orb import engine_client
 from orb.engines import Stt
 
 launch = engine_client.launcher({"pid": 98, "repo": "/killed", "agent": "claude"})
-server = Stt(lambda name: {"engine": name or "fake", "delay_s": 20}, Path(sys.argv[1]), launch=launch)
+server = Stt(lambda name: {"engine": name or "fake", "delay_s": 20, "log_requests": sys.argv[2]}, Path(sys.argv[1]), launch=launch)
 print("attached", flush=True)
 server.transcribe(np.zeros(1600, dtype=np.float32))
 """
 
 
-def test_an_orb_killed_during_its_own_call_is_removed_within_2_s(home):
+def test_an_orb_killed_during_its_own_call_is_removed_within_2_s(home, tmp_path):
     engine_client.open_link(home, PLUGIN_ROOT, spawner(SLOW_FLAGS)).close()
-    doomed = subprocess.Popen([sys.executable, "-c", MID_CALL_SERVER, str(home)], cwd=PLUGIN_ROOT, stdout=subprocess.PIPE, text=True)
+    requests = tmp_path / "requests.txt"
+    doomed = subprocess.Popen([sys.executable, "-c", MID_CALL_SERVER, str(home), str(requests)], cwd=PLUGIN_ROOT, stdout=subprocess.PIPE, text=True)
     try:
         assert doomed.stdout.readline().strip() == "attached"
         assert eventually(lambda: owners_of(running(home)[0]) == [98])
-        time.sleep(0.5)
+        assert engine_read(requests, "transcribe")
         hard_kill(doomed.pid)
         doomed.wait()
         assert eventually(lambda: running(home)[0]["owners"] == [], seconds=2.0)
@@ -977,7 +985,8 @@ def test_a_streamed_render_given_up_on_that_falls_silent_after_a_piece_lets_go_o
 
 
 def test_a_streamed_render_abandoned_before_its_first_piece_ends_at_once_without_attaching_again(home, tmp_path, monkeypatch):
-    engine = remote(home, pieces=2, hang_once=str(tmp_path / "hung"))
+    requests = tmp_path / "requests.txt"
+    engine = remote(home, pieces=2, hang_once=str(tmp_path / "hung"), log_requests=str(requests))
     attaches = counting_attaches(monkeypatch)
     ended = []
 
@@ -989,7 +998,7 @@ def test_a_streamed_render_abandoned_before_its_first_piece_ends_at_once_without
 
     rendering = threading.Thread(target=render)
     rendering.start()
-    time.sleep(0.5)
+    assert engine_read(requests, "render")
     engine.abandon()
     rendering.join(3)
     assert not rendering.is_alive() and len(ended) == 1 and attaches == [] and not engine.alive
@@ -997,14 +1006,14 @@ def test_a_streamed_render_abandoned_before_its_first_piece_ends_at_once_without
 
 
 def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachment_renders_without_waiting(home, tmp_path):
-    marker = str(tmp_path / "hung")
-    stuck = remote(home, pieces=2, hang_once=marker)
+    marker, requests = str(tmp_path / "hung"), tmp_path / "requests.txt"
+    stuck = remote(home, pieces=2, hang_once=marker, log_requests=str(requests))
     def render():
         with contextlib.suppress(EngineError):
             list(stuck.stream(STREAMED))
 
     threading.Thread(target=render, daemon=True).start()
-    time.sleep(0.5)
+    assert engine_read(requests, "render")
     stuck.abandon()
     other = remote(home, pieces=2, hang_once=marker)
     asked = time.monotonic()
@@ -1029,7 +1038,7 @@ def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orb
 
     rendering = threading.Thread(target=render, daemon=True)
     rendering.start()
-    time.sleep(0.3)
+    assert eventually(lambda: got)
 
     def wait_behind():
         with contextlib.suppress(EngineError):
