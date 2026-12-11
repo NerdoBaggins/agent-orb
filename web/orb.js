@@ -245,8 +245,6 @@
     },
     (m) => setAttached(m.attached, m.attach_text),
     (m) => setState(m.state, m.said),
-    (m) => skinPicker.render(m.skins || [], m.skin.name, m.skin_key),
-    (m) => themePicker.render(m.themes || [], m.theme),
     (m) => skin.load(m.skin),
     (m) => showSize(m.skin.size),
     (m) => { for (const p of m.panels || []) panelsUi.show(p, { restoring: true }); },
@@ -261,10 +259,6 @@
     widget_data: (m) => widgetsUi.data(m.name, m.data, m.at),
     widget_place: (m) => widgetsUi.placed(m),
     widgets_installed: (m) => widgetsUi.lists(m),
-    pickers: (m) => {
-      skinPicker.render(m.skins, skinPicker.current, skinPicker.key);
-      themePicker.render(m.themes, { name: themePicker.current });
-    },
     session: (m) => sessionUi.apply({ busy: m.busy, doing: m.doing, since: m.since, feed: mergeFeed(orb.session.feed, m.feed, m.order), unread: m.unread }),
     waiting: (m) => {
       orb.waiting = m.text || null;
@@ -282,7 +276,6 @@
     },
     voices: (m) => showVoices(m.voices),
     skin: (m) => { if (!skin.info || m.name !== skin.info.name) location.reload(); },
-    theme: (m) => { if (m.name !== themePicker.current) location.reload(); },
     skin_option: (m) => skinOptions.apply(m.option, m.value),
     speed: (m) => showSpeed(m.value),
     skin_size: (m) => { if (!sizeDragging) showSize(m.value); },
@@ -333,7 +326,8 @@
     page_status: (m) => { if (m.kind === "widget") widgetsUi.failed(m.name, m.error); },
   };
 
-  for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() })]) {
+  const pickers = pickersPart({ $, send, notice, skinInfo: () => skin.info });
+  for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() }), pickers]) {
     Object.assign(handlers, part.handlers);
     snapshotParticipants.push(part.snapshot);
   }
@@ -2151,66 +2145,15 @@
   }
   $("stream-toggle").addEventListener("change", (ev) => send({ type: "tts_stream", on: ev.target.checked }));
 
-  function withActive(names, active) {
-    return names.includes(active) ? names : [...names, active];
-  }
-
-  const skinPicker = {
-    names: [],
-    current: null,
-    key: null,
-    render(names, current, key) {
-      this.names = withActive(names, current);
-      this.current = current;
-      this.key = key;
-      const select = $("skin-select");
-      select.textContent = "";
-      for (const name of this.names) {
-        const o = document.createElement("option");
-        o.value = o.textContent = name;
-        o.selected = name === current;
-        select.append(o);
-      }
-      $("skin-pick").title = key ? `Skin (${key.replace(/^Key/, "")} cycles)` : "Skin";
-      $("skin-pick").hidden = this.names.length < 2;
-    },
-    cycle() {
-      if (this.names.length < 2 || !skin.info) return;
-      const i = this.names.indexOf(skin.info.name);
-      send({ type: "skin", name: this.names[(i + 1) % this.names.length] });
-    },
-  };
-  $("skin-select").addEventListener("change", (ev) => send({ type: "skin", name: ev.target.value }));
-
-  const themePicker = {
-    current: null,
-    render(names, theme) {
-      if (!theme) return;
-      this.current = theme.name;
-      const select = $("theme-select");
-      select.textContent = "";
-      const shown = withActive(names, theme.name);
-      for (const name of shown) {
-        const o = document.createElement("option");
-        o.value = o.textContent = name;
-        o.selected = name === theme.name;
-        select.append(o);
-      }
-      $("theme-pick").hidden = shown.length < 2;
-      if (theme.fallback_reason) notice(`theme: ${theme.fallback_reason}; using default`, "error");
-      if (theme.note) notice(theme.note, "error");
-    },
-  };
-  $("theme-select").addEventListener("change", (ev) => send({ type: "theme", name: ev.target.value }));
   addEventListener("keydown", (ev) => {
     if (!isShortcut(ev) || !skin.info) return;
     const hit = Object.entries(skin.info.options || {}).find(([, option]) => option.key === ev.code);
     if (hit) {
       ev.preventDefault();
       skinOptions.cycle(hit[0]);
-    } else if (ev.code === skinPicker.key) {
+    } else if (ev.code === pickers.skinKey()) {
       ev.preventDefault();
-      skinPicker.cycle();
+      pickers.cycleSkin();
     }
   });
 
