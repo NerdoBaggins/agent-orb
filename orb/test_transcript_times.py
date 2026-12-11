@@ -30,7 +30,7 @@ def test_each_entry_shows_its_local_time_with_a_date_line_where_the_day_changes_
     async def before_and_after_a_reload(page, server):
         before = await shown(page)
         await page.reload()
-        await page.wait_for_timeout(2500)
+        await page.wait_for_selector("#builtin-transcript .tr-time", state="attached", timeout=10000)
         return before, await shown(page)
 
     _, (before, after) = asyncio.run(transcript_page(tmp_path, with_feed, before_and_after_a_reload, zone="America/Los_Angeles"))
@@ -49,10 +49,10 @@ def test_a_time_zone_change_redraws_every_entry_time_in_the_new_zone(tmp_path):
         cdp = await page.context.new_cdp_session(page)
         await cdp.send("Emulation.setTimezoneOverride", {"timezoneId": "America/Los_Angeles"})
         await page.reload()
-        await page.wait_for_timeout(2500)
+        await page.wait_for_selector("#builtin-transcript .tr-time", state="attached", timeout=10000)
         before = await shown(page)
         await cdp.send("Emulation.setTimezoneOverride", {"timezoneId": "Asia/Tokyo"})
-        await page.wait_for_timeout(2500)
+        await page.wait_for_function("document.querySelector('#builtin-transcript .tr-row.you .tr-time').textContent !== '16:30:00'", timeout=10000)
         return before, await shown(page)
 
     _, (before, seen) = asyncio.run(transcript_page(tmp_path, with_feed, in_tokyo))
@@ -68,10 +68,10 @@ def test_while_the_zone_holds_a_voice_transcript_row_is_the_same_element_three_t
 
     async def a_row_three_seconds_on(page, server):
         await server.broadcast({"type": "heard", "text": "what is the status"})
-        await page.wait_for_timeout(500)
+        await page.wait_for_selector("#builtin-transcript .tr-row", state="attached", timeout=10000)
         await page.evaluate("() => { document.querySelector('#builtin-transcript').firstElementChild.drawn = true; }")
-        await page.wait_for_timeout(3000)
+        await page.clock.run_for(3000)
         return await page.evaluate("() => document.querySelector('#builtin-transcript').firstElementChild?.drawn ?? false")
 
-    _, kept = asyncio.run(transcript_page(tmp_path, no_feed, a_row_three_seconds_on, zone="America/Los_Angeles", ready="#builtin-transcript"))
+    _, kept = asyncio.run(transcript_page(tmp_path, no_feed, a_row_three_seconds_on, zone="America/Los_Angeles", ready="#builtin-transcript", clock=True))
     assert kept is True
