@@ -10,7 +10,7 @@ from aiohttp import WSMsgType
 from orb import agents
 from orb.audio import SAMPLE_RATE
 from orb.server import Request
-from orb.test_server import SPEECH, TOKEN, FakeLink, client_for, make, pcm, run, wait_for, waker_for
+from orb.test_server import SPEECH, TOKEN, FakeLink, client_for, handled_so_far, make, pcm, run, wait_for, waker_for
 from orb.test_server_interrupt import BlockingLink
 
 CLIP = np.zeros(SAMPLE_RATE, dtype=np.float32)
@@ -189,7 +189,7 @@ def test_stop_drops_the_speech_held_while_the_agent_worked(tmp_path):
             await ws.send_json({"type": "stop"})
             assert (await next_json(ws, of_type("notice")))["text"] == "dropped what was waiting to be sent: Stop ended the turn it was waiting on"
             await wait_for(lambda: server.state == "idle")
-            await asyncio.sleep(0.1)
+            await settled(server)
             assert server.queue == [] and len(server.link.sent) == 2
     run(go())
 
@@ -237,6 +237,11 @@ def test_speech_the_wake_word_took_while_the_agent_worked_keeps_its_follow_up_on
             await server.send_queued()
             assert server.transcript[-1]["request"] == "rename the file" and server.transcript[-1]["woken"] is True
     run(go())
+
+
+async def settled(server):
+    """Nothing the server spawned is still running, so nothing is left that could send or change state."""
+    await wait_for(lambda: not server.tasks)
 
 
 async def held_behind_a_terminal_turn(server, c, *texts):
@@ -437,7 +442,7 @@ def test_stop_that_leaves_the_agent_working_keeps_what_waits(tmp_path):
                 server.session = server.session | {"busy": True}
                 await ws.send_json({"type": "stop"})
                 await wait_for(lambda: server.link.interrupted or outcome is agents.Stopped.STILL_WAITING)
-                await asyncio.sleep(0.05)
+                await handled_so_far(server, ws)
                 assert [r.text for r in server.queue] == ["rename the file"], outcome
                 server.link.release.set()
     run(go())
@@ -591,7 +596,7 @@ def test_a_request_stopped_before_it_was_sent_ends_even_where_the_agent_cannot_b
             await server.send_queued()
             server.broadcast = real
             release.set()
-            await asyncio.sleep(0.3)
+            await settled(server)
             assert (server.link.sent, server.pending, server.state) == ([], {}, "idle")
     run(go())
 
@@ -741,7 +746,7 @@ def test_speech_heard_before_stop_is_dropped_with_what_was_waiting(tmp_path):
             server.session = server.session | {"busy": False}
             gate.set()
             await spoken
-            await asyncio.sleep(0.2)
+            await settled(server)
             assert server.link.sent == [] and server.queue == []
     run(go())
 
@@ -828,7 +833,7 @@ def test_a_stop_answered_still_waiting_while_speech_is_queued_leaves_the_window_
             await speech[0]
             server.link.go.set()
             await stop
-            await asyncio.sleep(0.1)
+            await settled(server)
             assert (shown[-1], server.state, server.link.sent) == ("thinking", "thinking", [])
     run(go())
 
