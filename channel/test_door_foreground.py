@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -45,8 +46,8 @@ openDoor({
 
 class Extension:
     def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0):
-        env = {"PATH": shutil.os.environ["PATH"], "DOOR_URL": DOOR.as_uri(), "RECORD": str(record),
-               "SESSION": session, "SHOWN": shown}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "COPILOT"))}
+        env.update({"DOOR_URL": DOOR.as_uri(), "RECORD": str(record), "SESSION": session, "SHOWN": shown})
         if fails:
             env["FOREGROUND_FAILS"] = "1"
         if first_answer_ms:
