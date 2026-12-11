@@ -624,7 +624,7 @@ class OrbServer:
 
     async def tend_feed(self, kind: str, name: str, page: dict) -> None:
         """Runs the page's feed when its output is older than `every` and it has not been tried for as long, and
-        hands the page the output whenever it changes, whoever wrote it."""
+        hands the page the output whenever it changes, whoever wrote it, except while this orb's own run is changing it."""
         open_pages = self.open_pages()[kind]
         if open_pages.get(name) is not page:
             return
