@@ -19,7 +19,7 @@ const session = {{
     onNotification: (method, handler) => {{ if (method === "session.lifecycle") notify = handler; }},
     sendRequest: async (method) => {{
       if (method !== "session.getForeground") throw new Error("unexpected " + method);
-      if (failing) throw new Error("the foreground request failed");
+      if (failing) throw new Error("Unhandled method session.getForeground");
       return {{ sessionId: shown }};
     }},
   }},
