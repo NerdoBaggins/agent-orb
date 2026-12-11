@@ -80,3 +80,11 @@ def test_the_skill_names_every_origin_a_page_may_load_from_and_how_to_allow_anot
     assert set(named) == set(pages.PAGE_SOURCES)
     assert "form posts reach only their own files, cdnjs, jsDelivr, unpkg and Google Fonts" in flat(SKILL)
     assert '"allow": ["https://api.example.com"]' in flat(SKILL)
+    assert "posts forms only to its own files, cdnjs, jsDelivr, unpkg and Google Fonts" in flat(README)
+    assert '"allow": ["https://api.example.com"]' in flat(README)
+
+
+def test_the_skin_guide_reaches_a_skins_own_files_only_through_env_url():
+    guide = (PLUGIN_ROOT / "skins" / "README.md").read_text(encoding="utf-8")
+    assert 'await import(env.url("vendor/three.module.js"))' in guide
+    assert not re.search(r'["\']/skin/', guide)

@@ -45,9 +45,9 @@ frame = {
 ```
 
 `init(canvas, ctx, env)`, optional, runs once before the first frame and may be async. `env.options` is the current
-choices and `env.url(path)` the URL of a file in the skin's own folder, for a fetch or an image. A module import
-needs no token: `await import("/skin/vendor/three.module.js")` works, and so do the relative imports inside that
-module. Files in the folder are served to the skin and nothing outside it is.
+choices and `env.url(path)` the URL of a file in the skin's own folder, for a fetch, an image or a module:
+`await import(env.url("vendor/three.module.js"))` works, and so do the relative imports inside that module. Files in
+the folder are served to the skin and nothing outside it is.
 
 Rules: no network, no DOM outside the canvas. A skin that fails to load, throws in `init` or `draw`, or asks for
 WebGL where there is none is replaced by the built-in `pulse` for the rest of the session and the orb says why.

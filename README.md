@@ -400,8 +400,13 @@ rejected without a click and for a file that is not the page's own or is not the
 follows the page's content as that changes, up to four fifths of the orb window; what does not fit scrolls. Drag its
 bottom-right corner to resize it yourself: it then keeps that size until it is closed, and nothing is remembered.
 
-**Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`), in any of the panel
-folders in [Where your things live](#where-your-things-live). A saved panel reloads itself when its files change.
+**Saved panels** are folders with an `index.html` and a `panel.json` (`title`, `description`, and optionally
+`allow`), in any of the panel folders in [Where your things live](#where-your-things-live). A saved panel reloads itself
+when its files change.
+
+A panel or widget loads, fetches and posts forms only to its own files, cdnjs, jsDelivr, unpkg and Google Fonts. One
+that needs another origin lists it in its `panel.json` or `widget.json` as `"allow": ["https://api.example.com"]`
+(https origins only, no paths); a one-off panel has no manifest, so it keeps the default.
 
 **The menu's `Panels…` list** shows every panel you can open, sorted by title: the built-in `transcript`, `releases` and
 `settings`, and every saved panel. Each row shows where it comes from (built in, yours for this repo, a custom folder

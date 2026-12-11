@@ -5,6 +5,25 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+### Upgrading
+
+- A panel or widget now loads, fetches and posts forms only to its own files, cdnjs, jsDelivr, unpkg and Google
+  Fonts. One that reaches anywhere else needs that origin in an `"allow"` list in its `panel.json` or `widget.json`;
+  a one-off panel keeps the default.
+- A skin's files are served under a path of their own: a skin that imported `/skin/<file>` directly must use
+  `env.url("<file>")` instead.
+
+### Changed
+
+- The built-in engines run from pinned lock files (`uv run --locked`), and Kokoro's model files are kept only when they
+  match their published SHA-256.
+- The channel declares no npm packages; it uses Node's own modules only.
+
+### Fixed
+
+- The resemblyzer voiceprint engine loads again on a fresh install
+  ([#505](https://github.com/NerdoBaggins/agent-orb/issues/505)).
+
 ## 0.7.0 — 2026-12-09
 
 ### Upgrading
