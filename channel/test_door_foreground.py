@@ -17,14 +17,17 @@ const { openDoor } = await import(process.env.DOOR_URL);
 const session = process.env.SESSION;
 let shown = process.env.SHOWN;
 const listeners = [];
+const answers = JSON.parse(process.env.ANSWERS ?? "[]");
 const foreground = process.env.FOREGROUND_FAILS
   ? { ours: async () => { throw new Error("this Copilot has no foreground session API"); }, onChange() {} }
   : {
       ours: async () => {
-        const answer = shown === session;
-        const delay = Number(process.env.FIRST_ANSWER_MS ?? 0);
+        const step = answers.shift() ?? {};
+        const answer = step.shown ?? shown === session;
+        const delay = step.ms ?? Number(process.env.FIRST_ANSWER_MS ?? 0);
         process.env.FIRST_ANSWER_MS = "0";
         if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        if (step.fails) throw new Error("the foreground request failed");
         return answer;
       },
       onChange: (listener) => listeners.push(listener),
@@ -45,13 +48,15 @@ openDoor({
 
 
 class Extension:
-    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0):
+    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0, answers=()):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "COPILOT"))}
         env.update({"DOOR_URL": DOOR.as_uri(), "RECORD": str(record), "SESSION": session, "SHOWN": shown})
         if fails:
             env["FOREGROUND_FAILS"] = "1"
         if first_answer_ms:
             env["FIRST_ANSWER_MS"] = str(first_answer_ms)
+        if answers:
+            env["ANSWERS"] = json.dumps(list(answers))
         self.session = session
         self.proc = subprocess.Popen(["node", "--input-type=module", "-e", DRIVER], env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
@@ -212,3 +217,38 @@ def test_a_copilot_without_the_foreground_api_still_gets_a_door(tmp_path):
         assert door_answers_as(record, "alone")
     finally:
         alone.close()
+
+
+def never_answers(record: Path, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if door_answers(record, 0.2) is not None:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def test_a_failed_check_in_a_background_session_does_not_take_the_door(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    background = Extension(record, "background", shown="other", answers=[{"shown": False}, {"fails": True}])
+    try:
+        time.sleep(0.5)
+        background.show("still-other")
+        assert never_answers(record, 2.0)
+    finally:
+        background.close()
+
+
+def test_a_failed_check_after_an_overtaken_answer_keeps_the_newest_answer(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    background = Extension(record, "background", shown="other",
+                           answers=[{"shown": True, "ms": 800}, {"shown": False}, {"fails": True}])
+    try:
+        time.sleep(0.3)
+        background.show("still-other")
+        time.sleep(1.0)
+        background.show("still-other")
+        assert never_answers(record, 2.0)
+    finally:
+        background.close()
+
