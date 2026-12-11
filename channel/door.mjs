@@ -101,7 +101,9 @@ function secretsMatch(given, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function openDoor({ recordFile, record, routes, log }) {
+export const EVERY_SESSION_IS_SHOWN = { ours: async () => true, onChange() {} };
+
+export function openDoor({ recordFile, record, routes, log, foreground = EVERY_SESSION_IS_SHOWN }) {
   const secret = crypto.randomBytes(24).toString("base64url");
   const server = http.createServer(async (req, res) => {
     try {
@@ -119,30 +121,57 @@ export function openDoor({ recordFile, record, routes, log }) {
     }
   });
 
-  (async () => {
-    const previous = previousDoor(recordFile);
-    const port = previous.port ?? (await freePort());
-    let announced = false;
-    server.on("error", async (err) => {
-      if (err?.code !== "EADDRINUSE") {
-        log(`http error: ${err.message}`);
-        return;
-      }
-      if (!(await answersAsDoor(previousDoor(recordFile)))) {
-        server.listen(await freePort(), HOST);
-        return;
-      }
-      if (!announced) {
-        log(`port ${port} is held by another live session of this repo; retrying every ${BIND_RETRY_MS} ms`);
-        announced = true;
-      }
-      setTimeout(() => server.listen(port, HOST), BIND_RETRY_MS);
-    });
-    server.on("listening", () => {
-      writeRecord(recordFile, { port: server.address().port, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
-      log(`listening on http://${HOST}:${server.address().port}`);
-    });
+  let shown = false;
+  let binding = false;
+  let announced = false;
+  let port = null;
+
+  const bind = async () => {
+    binding = true;
+    port = previousDoor(recordFile).port ?? (await freePort());
     server.listen(port, HOST);
-  })();
+  };
+  server.on("error", async (err) => {
+    if (err?.code !== "EADDRINUSE") {
+      binding = false;
+      log(`http error: ${err.message}`);
+      return;
+    }
+    if (!(await answersAsDoor(previousDoor(recordFile)))) {
+      server.listen(await freePort(), HOST);
+      return;
+    }
+    if (!announced) {
+      log(`port ${port} is held by another live session of this repo; retrying every ${BIND_RETRY_MS} ms`);
+      announced = true;
+    }
+    setTimeout(() => server.listen(port, HOST), BIND_RETRY_MS);
+  });
+  server.on("listening", () => {
+    binding = false;
+    if (!shown) {
+      server.close();
+      return;
+    }
+    writeRecord(recordFile, { port: server.address().port, secret, pid: process.pid, ...record, startedAt: new Date().toISOString() });
+    log(`listening on http://${HOST}:${server.address().port}`);
+  });
+
+  const follow = async () => {
+    try {
+      shown = await foreground.ours();
+    } catch (err) {
+      log(`no foreground session to follow (${err?.message ?? err}); holding the door`);
+      shown = true;
+    }
+    if (shown && !server.listening && !binding) await bind();
+    if (!shown && server.listening) {
+      server.close();
+      server.closeIdleConnections();
+      log("this session is no longer the one on screen; let go of the door");
+    }
+  };
+  foreground.onChange(follow);
+  follow();
   return server;
 }
