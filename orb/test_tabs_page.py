@@ -113,3 +113,19 @@ def test_a_saved_tab_order_places_the_tabs_when_the_page_opens(tmp_path):
     three = [(n, PAGE.format(name=n)) for n in ("alpha", "beta", "gamma")]
     asyncio.run(run_page(tmp_path, three, act))
     assert seen["shown"] == ["gamma", "alpha", "beta"]
+
+
+@pytest.mark.timeout(60)
+def test_a_tab_dropped_on_the_right_half_of_the_tab_before_it_stays_where_it_was(tmp_path):
+    seen = {}
+
+    async def act(page):
+        box = await page.locator("#tab-strip .tab[data-name='alpha']").bounding_box()
+        await page.drag_and_drop("#tab-strip .tab[data-name='beta']", "#tab-strip .tab[data-name='alpha']",
+                                 target_position={"x": box["width"] - 5, "y": 10})
+        await page.wait_for_timeout(500)
+        seen["shown"] = await page.evaluate(SHOWN)
+
+    four = [(n, PAGE.format(name=n)) for n in ("alpha", "beta", "gamma", "delta")]
+    asyncio.run(run_page(tmp_path, four, act))
+    assert seen["shown"] == ["alpha", "beta", "gamma", "delta"]
