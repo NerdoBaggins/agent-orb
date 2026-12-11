@@ -360,7 +360,8 @@
   const pickers = pickersPart({ $, send, notice, skinInfo: () => skin.info });
   const skinOptions = skinOptionsPart({ $, send, skin: () => skin });
   Object.assign(handlers, skinOptions.handlers);
-  for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() }), pickers]) {
+  const tabStrip = tabsPart({ $, send, activate: (name) => panelsUi.activate(name) });
+  for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() }), pickers, tabStrip]) {
     Object.assign(handlers, part.handlers);
     snapshotParticipants.push(part.snapshot);
   }
@@ -1384,7 +1385,7 @@
         if (ev.target.classList.contains("tab-close")) { send({ type: "panel_close", name: p.name }); this.close(p.name); }
         else this.activate(p.name);
       });
-      $("tabs").appendChild(tab);
+      tabStrip.add(p.name, tab);
       let iframe = null, box;
       if (p.builtin) {
         box = document.createElement("div");
@@ -1427,6 +1428,7 @@
         p.tab.classList.toggle("active", n === name);
         p.box.hidden = n !== name;
       }
+      if (orb.panels.has(name)) tabStrip.reveal(orb.panels.get(name).tab);
       this.layout();
     },
     close(name) {
@@ -1434,6 +1436,7 @@
       if (!p) return;
       popouts.close("panel", name);
       p.tab.remove();
+      tabStrip.removed();
       p.box.remove();
       orb.panels.delete(name);
       if (name === "settings") $("prefs-home").appendChild(prefs);
