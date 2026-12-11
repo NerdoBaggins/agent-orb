@@ -10,7 +10,7 @@ without it the engine knows no `voices` op, like an engine that offers no choice
 the load take that long; `hold` ignores the hang-up; `hold_piece_until`, a marker path, makes a streamed render wait for it before piece `hold_piece`; `hang_once`, a marker path, makes the first process to find
 none never answer its first request; `load_delay_s` makes the load take that long; `download_s` makes it first report a
 download of that many seconds, a line every `download_tick_s` (default 1); `log_loads`, a path, gets the pid on one line per
-load."""
+load; `log_requests`, a path, gets each later request's op on one line as it is read, before any hang or delay."""
 import base64
 import json
 import math
@@ -101,13 +101,16 @@ def stream_pieces(n: int) -> int:
 
 RATE = 8_000
 seconds_per_word, die_after, count, voices, fail_renders = 0.05, None, 0, None, ()
-delay_s, hold, hang = 0.0, False, False
+delay_s, hold, hang, log_requests = 0.0, False, False, None
 pieces, piece_delay_s, fail_piece, quiet_after, change_rate_at, hold_final_until = 0, 0.0, None, None, None, None
 empty_final = False
 hold_piece, hold_piece_until = None, None
 for line in requests():
     req = json.loads(line)
     if req["op"] != "load":
+        if log_requests:
+            with open(log_requests, "a") as log:
+                log.write(f"{req['op']}\n")
         if hang:
             threading.Event().wait()
         time.sleep(delay_s)
@@ -126,6 +129,7 @@ for line in requests():
             if hold:
                 EXIT_BACKSTOP_S = 3600.0
             hang = claim(settings.get("hang_once"))
+            log_requests = settings.get("log_requests")
             pieces = int(settings.get("pieces", 0))
             piece_delay_s = float(settings.get("piece_delay_s", 0))
             fail_piece, quiet_after = settings.get("fail_piece"), settings.get("quiet_after")
