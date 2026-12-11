@@ -276,26 +276,74 @@ def test_a_record_held_open_for_a_moment_is_written_once_it_is_free(tmp_path, co
         door.close()
 
 
-@pytest.mark.parametrize("fails", ["EPERM:1000", "EINVAL:1"], ids=["held past the retries", "not a held file"])
-def test_a_record_that_cannot_be_written_is_named_and_the_door_stays_up(tmp_path, fails):
-    record = tmp_path / "copilot-channel.json"
-    door = Extension(record, "stuck", shown="stuck", rename_fails=fails)
-    named = f"could not write the door record {record}: {fails.split(':')[0]}"
-    lines, said = [], threading.Event()
+class LogLines:
+    """The door's stderr, read as it comes, so a test can wait for a line without closing the door."""
 
-    def read_log():
-        for line in door.proc.stderr:
-            lines.append(line)
-            if named in line:
-                said.set()
-    reader = threading.Thread(target=read_log, daemon=True)
-    reader.start()
+    def __init__(self, door: Extension):
+        self.lines, self.seen = [], threading.Condition()
+        self.reader = threading.Thread(target=self.read, args=(door.proc.stderr,), daemon=True)
+        self.reader.start()
+
+    def read(self, stream):
+        for line in stream:
+            with self.seen:
+                self.lines.append(line)
+                self.seen.notify_all()
+
+    def wait_for(self, text: str, count=1, seconds=15.0) -> bool:
+        with self.seen:
+            return self.seen.wait_for(lambda: sum(text in line for line in self.lines) >= count, seconds)
+
+
+def test_a_record_that_cannot_be_written_is_named_and_its_temporary_file_removed(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "stuck", shown="stuck", rename_fails="EPERM:1000")
+    log = LogLines(door)
     try:
-        assert said.wait(10), "".join(lines)
-        assert door.proc.poll() is None and not record.exists()
+        assert log.wait_for(f"could not write the door record {record}: EPERM"), "".join(log.lines)
+        assert (door.proc.poll(), record.exists(), (tmp_path / "copilot-channel.json.tmp").exists()) == (None, False, False)
     finally:
         door.close()
-        reader.join(5)
+
+
+def test_a_record_held_past_the_retries_is_written_on_the_next_try(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "late", shown="late", rename_fails="EPERM:41")
+    log = LogLines(door)
+    try:
+        assert log.wait_for(f"could not write the door record {record}: EPERM"), "".join(log.lines)
+        assert door_answers_as(record, "late")
+    finally:
+        door.close()
+
+
+def test_an_error_that_is_not_a_hold_is_named_without_retrying_at_once(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "odd", shown="odd", rename_fails="EINVAL:1")
+    log = LogLines(door)
+    try:
+        assert log.wait_for(f"could not write the door record {record}: EINVAL"), "".join(log.lines)
+        assert not record.exists()
+        assert door_answers_as(record, "odd")
+    finally:
+        door.close()
+
+
+def test_a_write_still_retrying_when_the_session_is_hidden_and_shown_again_leaves_the_new_door_answering(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    door = Extension(record, "back", shown="back", rename_fails="EPERM:20")
+    log = LogLines(door)
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (tmp_path / "copilot-channel.json.tmp").exists():
+            time.sleep(0.01)
+        door.show("elsewhere")
+        assert log.wait_for("let go of the door"), "".join(log.lines)
+        door.show("back")
+        assert log.wait_for("listening on", count=1), "".join(log.lines)
+        assert door_answers_as(record, "back") and "could not write" not in "".join(log.lines)
+    finally:
+        door.close()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a file another process has open")
