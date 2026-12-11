@@ -643,6 +643,8 @@ class OrbServer:
         if idle and feeds.output_age(output, now) >= feed.every and now - runs["tried"] >= feed.every:
             runs["tried"] = now
             runs["run"] = self.spawn(self.run_feed(name, feed))
+        if runs["run"] and not runs["run"].done():
+            return
         stamp = feeds.output_stamp(output)
         if not stamp or stamp == page["data_stamp"]:
             return
