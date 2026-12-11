@@ -174,11 +174,18 @@ def test_pid_alive_is_false_for_a_process_that_exited_while_its_handle_is_still_
 
 
 
+def wait_until_zombie(pid, within=10.0):
+    deadline = time.monotonic() + within
+    while not subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip().startswith("Z"):
+        assert time.monotonic() < deadline, f"pid {pid} never became a zombie"
+        time.sleep(0.01)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX only: a zombie is an exited child its parent has not reaped")
 def test_pid_alive_is_false_for_an_exited_child_not_yet_reaped():
     child = subprocess.Popen([sys.executable, "-c", "pass"], stdout=subprocess.PIPE)
     child.stdout.read()
-    time.sleep(0.2)
+    wait_until_zombie(child.pid)
     try:
         assert not pid_alive(child.pid)
     finally:
@@ -191,7 +198,7 @@ def test_pid_alive_reads_a_zombie_whose_name_is_not_utf8():
     rename = "import ctypes; ctypes.CDLL(None).prctl(15, b'engine-\\xff', 0, 0, 0)"
     child = subprocess.Popen([sys.executable, "-c", rename], stdout=subprocess.PIPE)
     child.stdout.read()
-    time.sleep(0.2)
+    wait_until_zombie(child.pid)
     try:
         assert not pid_alive(child.pid)
     finally:
