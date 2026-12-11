@@ -358,7 +358,6 @@ def test_two_threads_reading_the_transcript_at_once_take_its_new_entries_once(tm
     assert [entry["n"] for entry in link.transcript] == [0, 1]
 
 
-
 def test_a_line_written_while_the_transcript_is_being_read_is_taken_on_the_next_look(tmp_path, monkeypatch):
     transcript = tmp_path / "t.jsonl"
     transcript.write_text(json.dumps({"type": "user", "n": 0}) + "\n", encoding="utf-8")
