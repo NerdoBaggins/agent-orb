@@ -36,7 +36,7 @@ from orb.clips import LOSSY_SHARE, gap_notice, lost_share
 from orb.capture import Capture, Ended, Frame, Reopening
 from orb.side import side_intent, status_sentence
 from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, ConfigError, WidgetEntry, clamp_size, clamp_speed, engine_settings, expand_dirs, load_for,
-                        overlay, save_for_repo, save_label_place, save_skin_size, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_widget_entry, wants_stream,
+                        overlay, save_for_repo, save_label_place, save_skin_size, save_tab_order, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_widget_entry, wants_stream,
                         widgets_on)
 from orb import waking
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
@@ -1284,6 +1284,13 @@ class OrbServer:
         await asyncio.to_thread(save_label_place, self.home, self.repo_root, place)
         await self.broadcast({"type": "label_place", "place": place})
 
+    async def set_tab_order(self, order) -> None:
+        if not isinstance(order, list) or not all(isinstance(n, str) for n in order):
+            return
+        self.config.values["tab_order"] = order
+        await asyncio.to_thread(save_tab_order, self.home, self.repo_root, order)
+        await self.broadcast({"type": "tab_order", "order": order})
+
     async def set_skin_size(self, value: float) -> None:
         """Kept per skin in the user's config for this repo, so each skin comes back at the size it was left at."""
         size = clamp_size(value)
@@ -1306,7 +1313,7 @@ class OrbServer:
 
     def snapshot(self) -> dict:
         return {"type": "snapshot", "state": self.state, "attached": self.attached, "agent": self.link.name,
-                "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "label_place": self.config["label_place"], "repo": str(self.repo_root),
+                "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "label_place": self.config["label_place"], "tab_order": self.config["tab_order"], "repo": str(self.repo_root),
                 "engines": self.engines_snapshot(), "capture": self.capture_snapshot(), **self.engine_names(),
                 "voices": self.voice_menu, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
                 "render": self.config["render"], "rendering": self.rendering,
@@ -2209,6 +2216,8 @@ class OrbServer:
                 pass
         elif kind == "label_place":
             await self.set_label_place(str(message.get("place", "")))
+        elif kind == "tab_order":
+            await self.set_tab_order(message.get("order"))
         elif kind == "skin_size":
             try:
                 await self.set_skin_size(float(message.get("value")))

@@ -34,11 +34,12 @@ DEFAULTS = {
     "commands": ["compact", "context"],
     "render": {"max_dpr": 1.5, "fps": 30, "idle_fps": 10},
     "label_place": "top",
+    "tab_order": [],
 }
 LABEL_PLACES = ("top", "under-orb", "top-left", "bottom-left", "bottom-right")
 TYPES = {"ptt_key": str, "skin": str, "skin_options": dict, "skin_sizes": dict, "speak": bool, "mute_key": str, "skin_key": str, "panels_key": str, "theme": str, "stt": dict, "tts": dict,
          "wake": dict, "capture": dict, "panel_dirs": list,
-         "theme_dirs": list, "skin_dirs": list, "widget_dirs": list, "widgets": dict, "commands": list, "render": dict, "label_place": str}
+         "theme_dirs": list, "skin_dirs": list, "widget_dirs": list, "widgets": dict, "commands": list, "render": dict, "label_place": str, "tab_order": list}
 FOLDER_KEYS = ("panel_dirs", "theme_dirs", "skin_dirs", "widget_dirs")
 REPO_KEYS = ("ptt_key", "mute_key", "skin_key", "panels_key", "speak")
 # How far a layer's value overlays the one beneath: a section merges per key, its blocks (one per engine, skin
@@ -151,6 +152,8 @@ def validate_types(data: dict, label: str) -> None:
             raise ConfigError(f"{label} config: render.{name} must be a positive number")
     if data.get("label_place", "top") not in LABEL_PLACES:
         raise ConfigError(f"{label} config: label_place is one of {', '.join(LABEL_PLACES)}, got {data['label_place']!r}")
+    if not all(isinstance(name, str) for name in data.get("tab_order", [])):
+        raise ConfigError(f"{label} config: tab_order holds panel names, in the order their tabs are shown")
     for name in data.get("commands", []):
         if not is_name(name):
             raise ConfigError(f"{label} config: commands holds command names without the slash, got {name!r}")
@@ -307,6 +310,10 @@ def size_for(sizes: dict, skin: str) -> float:
 
 def save_label_place(home: Path, repo_root: Path, place: str) -> None:
     save_for_repo(home, repo_root, lambda data: data.update(label_place=place))
+
+
+def save_tab_order(home: Path, repo_root: Path, order: list[str]) -> None:
+    save_for_repo(home, repo_root, lambda data: data.update(tab_order=order))
 
 
 def save_skin_size(home: Path, repo_root: Path, skin: str, size: float) -> None:
