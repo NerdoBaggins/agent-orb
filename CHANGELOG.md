@@ -5,24 +5,43 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-11
+
 ### Upgrading
 
 - A panel or widget now loads, fetches and posts forms only to its own files, cdnjs, jsDelivr, unpkg and Google
-  Fonts. One that reaches anywhere else needs that origin in an `"allow"` list in its `panel.json` or `widget.json`;
-  a one-off panel keeps the default.
-- A skin's files are served under a path of their own: a skin that imported `/skin/<file>` directly must use
-  `env.url("<file>")` instead.
+  Fonts. A saved panel or widget that reaches another origin lists it in an `"allow"` list in its `panel.json` or
+  `widget.json`, as `https://host` or `https://host:port`: plain `http://` (a local service included), paths and `*`
+  are refused, so a page that needs one of those can no longer reach it. A one-off panel has no manifest and cannot
+  add origins. An edited `allow` takes effect when the panel is shown again
+  ([#506](https://github.com/NerdoBaggins/agent-orb/issues/506)).
+- A file in a panel or widget folder that is a link to somewhere outside that folder is no longer served; copy it in
+  instead. A link to a file inside the folder still works, and so does a page whose own `index.html` links to a build
+  output elsewhere.
+- Skin and theme files are served under a path of their own. A skin reaches its own files through relative imports
+  or `env.url("<file>")`, and a theme's CSS through relative `url()`s. Any absolute `/skin/…` or `/theme/…` URL, in an
+  import, a fetch, an image or a `url()`, no longer loads, and a skin that fails to load falls back to `pulse`.
 
 ### Changed
 
-- The built-in engines run from pinned lock files (`uv run --locked`), and Kokoro's model files are kept only when they
-  match their published SHA-256.
+- The built-in engines run from pinned lock files (`uv run --locked`). Kokoro checks each model file against its
+  published SHA-256 as it downloads and keeps only a match; files already in its cache are not checked again
+  ([#507](https://github.com/NerdoBaggins/agent-orb/issues/507)).
+- An unknown action's error tells the panel or widget only that the action is missing; where its `actions.json` would
+  live goes to the orb's log.
 - The channel declares no npm packages; it uses Node's own modules only.
+- Every pull request runs the full test suite on Linux, macOS and Windows in CI
+  ([#341](https://github.com/NerdoBaggins/agent-orb/issues/341)).
+- The test suite runs at most four browser tests at once, whatever `-n` it is given
+  ([#485](https://github.com/NerdoBaggins/agent-orb/issues/485)).
 
 ### Fixed
 
 - The resemblyzer voiceprint engine loads again on a fresh install
   ([#505](https://github.com/NerdoBaggins/agent-orb/issues/505)).
+- On Linux and macOS, a process that has exited but not yet been reaped no longer counts as running: stopping the
+  engine host stops waiting for such an engine, and a server, channel or engine host left that way is treated as gone
+  ([#496](https://github.com/NerdoBaggins/agent-orb/issues/496)).
 
 ## 0.7.0 — 2026-12-09
 
