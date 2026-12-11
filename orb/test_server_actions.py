@@ -1,6 +1,6 @@
 import sys
 
-from orb.state import private_root
+from orb.state import private_root, repo_id
 from orb.test_actions import ECHO, write_actions
 from orb.test_server import TOKEN, client_for, make, run
 from orb.test_server_panels import show
@@ -60,7 +60,7 @@ def test_an_action_needing_a_click_is_refused_without_one_and_one_that_does_not_
     run(read())
 
 
-def test_an_action_for_a_closed_panel_or_one_not_set_up_is_refused_with_where_it_would_live(tmp_path):
+def test_an_action_for_a_closed_panel_or_one_not_set_up_is_refused_without_naming_a_folder(tmp_path):
     setup(tmp_path)
 
     async def go():
@@ -72,5 +72,6 @@ def test_an_action_for_a_closed_panel_or_one_not_set_up_is_refused_with_where_it
             assert m["ok"] is False and "no panel named 'chart' is open" in m["error"]
             await show(c, "chart")
             m = await ask(ws, name="delete", active=True)
-            assert m["ok"] is False and "has no action 'delete'" in m["error"] and "actions.json" in m["error"]
+            assert m["ok"] is False and "has no action 'delete'" in m["error"]
+            assert str(tmp_path) not in m["error"] and repo_id(server.repo_root) not in m["error"]
     run(go())

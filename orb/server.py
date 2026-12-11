@@ -684,8 +684,8 @@ class OrbServer:
             return await answer(False, str(e))
         action = found.get(name)
         if action is None:
-            return await answer(False, f"the {page} {kind} has no action {name!r}; actions live in "
-                                       f"{actions.actions_dirs(self.home, self.repo_root)[0] / page}/actions.json")
+            log.warning("action %s/%s: not in %s", page, name, actions.actions_dirs(self.home, self.repo_root)[0] / page / "actions.json")
+            return await answer(False, f"the {page} {kind} has no action {name!r}")
         if action.click and not message.get("active"):
             return await answer(False, f"{name} works only during a click or key press")
         if self.action_runs.get(page, 0) >= ACTIONS_AT_ONCE:
