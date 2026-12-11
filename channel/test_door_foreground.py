@@ -18,7 +18,16 @@ let shown = process.env.SHOWN;
 const listeners = [];
 const foreground = process.env.FOREGROUND_FAILS
   ? { ours: async () => { throw new Error("this Copilot has no foreground session API"); }, onChange() {} }
-  : { ours: async () => shown === session, onChange: (listener) => listeners.push(listener) };
+  : {
+      ours: async () => {
+        const answer = shown === session;
+        const delay = Number(process.env.FIRST_ANSWER_MS ?? 0);
+        process.env.FIRST_ANSWER_MS = "0";
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        return answer;
+      },
+      onChange: (listener) => listeners.push(listener),
+    };
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   shown = line.trim();
   listeners.forEach((listener) => listener());
@@ -35,11 +44,13 @@ openDoor({
 
 
 class Extension:
-    def __init__(self, record: Path, session: str, shown: str, fails=False):
+    def __init__(self, record: Path, session: str, shown: str, fails=False, first_answer_ms=0):
         env = {"PATH": shutil.os.environ["PATH"], "DOOR_URL": DOOR.as_uri(), "RECORD": str(record),
                "SESSION": session, "SHOWN": shown}
         if fails:
             env["FOREGROUND_FAILS"] = "1"
+        if first_answer_ms:
+            env["FIRST_ANSWER_MS"] = str(first_answer_ms)
         self.session = session
         self.proc = subprocess.Popen(["node", "--input-type=module", "-e", DRIVER], env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8")
@@ -154,6 +165,40 @@ def test_a_session_switched_away_from_while_waiting_does_not_take_the_freed_port
         while time.monotonic() < deadline:
             assert door_answers(record, 0.2) is None
             time.sleep(0.2)
+    finally:
+        holder.close()
+        if waiting:
+            waiting.close()
+
+
+def test_a_late_answer_from_before_a_switch_does_not_take_the_door(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    stale = Extension(record, "stale", shown="stale", first_answer_ms=800)
+    try:
+        stale.show("other")
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            assert door_answers(record, 0.2) is None
+            time.sleep(0.2)
+    finally:
+        stale.close()
+
+
+def test_a_session_waiting_on_a_held_port_takes_it_after_repeated_switches_to_it(tmp_path):
+    record = tmp_path / "copilot-channel.json"
+    holder = Extension(record, "holder", shown="holder")
+    waiting = None
+    try:
+        assert door_answers_as(record, "holder")
+        waiting = Extension(record, "waiting", shown="waiting")
+        time.sleep(0.5)
+        for _ in range(3):
+            waiting.show("waiting")
+            time.sleep(0.2)
+        holder.close()
+        assert door_answers_as(record, "waiting")
+        time.sleep(3.5)
+        assert waiting.proc.poll() is None and door_answers(record, 1) == "waiting"
     finally:
         holder.close()
         if waiting:
