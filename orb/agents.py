@@ -146,6 +146,9 @@ def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(record.get("pid"), int) and pid_alive(record["pid"]) and in_checkout_of(Path(str(record.get("cwd"))), repo):
+        cwd = record.get("cwd")
+        if not (isinstance(cwd, str) and Path(cwd).is_absolute()):
+            continue
+        if isinstance(record.get("pid"), int) and pid_alive(record["pid"]) and in_checkout_of(Path(cwd), repo):
             live.append(record)
     return live
