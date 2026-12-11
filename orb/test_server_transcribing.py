@@ -6,7 +6,7 @@ import pytest
 from orb import server as server_module
 from orb.engines import EngineError
 from orb.test_server import FakeStt, InterruptibleLink, client_for, make, run, wait_for
-from orb.test_server_side import CLIP, ask_and_wait_for_send, connect
+from orb.test_server_side import CLIP, ask_and_wait_for_send, connect, settled
 from orb.test_server_interrupt import BlockingLink
 
 
@@ -77,6 +77,7 @@ def test_words_heard_before_stop_never_reach_the_agent(tmp_path):
             heard = await stopped_mid_transcription(server)
             server.stt.release.set()
             await heard
+            await settled(server)
             assert server.link.sent == [] and server.queue == [] and server.state == "idle"
     run(go())
 
@@ -211,6 +212,7 @@ def test_stop_drops_every_clip_transcribing_at_once(tmp_path):
             server.stt.release.set()
             await first
             await second
+            await settled(server)
             assert server.link.sent == [] and server.queue == []
     run(go())
 
@@ -226,6 +228,7 @@ def test_stop_while_a_reply_plays_drops_the_words_being_transcribed_and_returns_
             await server.stop()
             server.stt.release.set()
             await heard
+            await settled(server)
             assert server.link.sent == [] and server.queue == [] and server.state == "idle"
     run(go())
 
