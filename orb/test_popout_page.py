@@ -443,16 +443,83 @@ def test_the_modal_stays_inside_a_small_orb_window_and_its_page_scrolls(tmp_path
     asyncio.run(run(check)(tmp_path))
 
 
-def test_a_page_sized_by_its_own_viewport_does_not_keep_growing(tmp_path):
+def test_a_page_sized_by_its_own_viewport_stops_growing_at_four_fifths_of_the_orb_window(tmp_path):
     async def check(server, page):
-        frame = await pop_out(page)
-        await spacer(frame, 0)
-        await fitted(page, frame)
+        frame = await short_modal(page)
         await frame.evaluate("document.body.style.height = 'calc(100vh + 5px)'")
         await page.wait_for_timeout(1000)
         settled = (await page_box(page))[1]
         await page.wait_for_timeout(1000)
-        assert (await page_box(page))[1] == settled < 400
+        assert (await page_box(page))[1] == settled
+        assert abs((await page.locator(MODAL).bounding_box())["height"] - 0.8 * 900) <= 3
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_modal_follows_its_content_through_a_height_transition_to_the_end(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        before = (await page_box(page))[1]
+        await frame.evaluate("""() => new Promise(done => {
+          const grown = document.getElementById('spacer');
+          grown.style.transition = 'height 200ms linear';
+          grown.addEventListener('transitionend', done, { once: true });
+          requestAnimationFrame(() => { grown.style.height = '330px'; });
+        })""")
+        assert await fitted(page, frame) == before + 330
+
+    asyncio.run(run(check)(tmp_path))
+
+
+FLIPS_AT_A_VIEWPORT_THRESHOLD = """() => {
+  const style = document.createElement('style');
+  style.id = 'flips';
+  style.textContent = '#spacer { height: 600px !important } @media (min-height: 400px) { #spacer { height: 100px !important } }';
+  document.head.appendChild(style);
+}"""
+
+
+async def settled_after_flipping(page, frame):
+    await frame.evaluate(FLIPS_AT_A_VIEWPORT_THRESHOLD)
+    await page.wait_for_timeout(1000)
+    settled = (await page_box(page))[1]
+    await page.wait_for_timeout(1000)
+    return settled, (await page_box(page))[1]
+
+
+def test_a_page_whose_height_flips_at_a_viewport_threshold_settles_on_the_taller_height(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        settled, later = await settled_after_flipping(page, frame)
+        assert later == settled >= 400
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_a_page_that_stops_flipping_is_followed_through_its_own_changes_again(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        before = (await page_box(page))[1]
+        await settled_after_flipping(page, frame)
+        await frame.evaluate("document.getElementById('flips').remove()")
+        heights = []
+        for extra in (0, 100):
+            await spacer(frame, extra)
+            heights.append(await fitted(page, frame) - before)
+        assert heights == [0, 100]
+
+    asyncio.run(run(check)(tmp_path))
+
+
+def test_the_modal_follows_content_toggled_back_to_an_earlier_height_twice_in_a_row(tmp_path):
+    async def check(server, page):
+        frame = await short_modal(page)
+        before = (await page_box(page))[1]
+        heights = []
+        for extra in (150, 0, 150, 0):
+            await spacer(frame, extra)
+            heights.append(await fitted(page, frame) - before)
+        assert heights == [150, 0, 150, 0]
 
     asyncio.run(run(check)(tmp_path))
 

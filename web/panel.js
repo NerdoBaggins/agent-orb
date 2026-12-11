@@ -22,16 +22,18 @@ if (typeof window !== "undefined") {
 }
 function reportHeight(root) {
   const page = root.document.documentElement;
-  let measured, width, height, echoes = 0;
+  const contentAtViewportHeight = new Map();
+  let measured, width, height;
   const report = () => {
     const content = Math.ceil(page.getBoundingClientRect().height);
-    const echo = measured !== undefined && root.innerWidth === width && root.innerHeight !== height;
+    const resizedByTheModal = measured !== undefined && root.innerWidth === width && root.innerHeight !== height;
     width = root.innerWidth;
     height = root.innerHeight;
     if (content === measured) return;
     measured = content;
-    echoes = echo ? echoes + 1 : 0;
-    if (echoes > 2) return;
+    if (!resizedByTheModal) contentAtViewportHeight.clear();
+    else contentAtViewportHeight.set(height, content);
+    if (contentAtViewportHeight.get(content) > content) return;
     root.parent.postMessage({ orb: "height", height: content }, "*");
   };
   root.addEventListener("resize", report);
