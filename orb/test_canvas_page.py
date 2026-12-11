@@ -137,7 +137,7 @@ def paints_counted(tmp_path, state="idle", before="() => {}", message=None, serv
         seen.update(await page.evaluate(PAINTS_AND_FRAMES))
 
     asyncio.run(run_page(tmp_path, [], act, server=server))
-    assert seen["state"] == state and seen["frames"] > 60
+    assert seen["state"] == state and seen["frames"] > IDLE_PAINTS_AT_MOST
     return seen["paints"]
 
 
