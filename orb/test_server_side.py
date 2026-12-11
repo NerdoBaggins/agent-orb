@@ -240,8 +240,8 @@ def test_speech_the_wake_word_took_while_the_agent_worked_keeps_its_follow_up_on
 
 
 async def settled(server):
-    """Nothing the server spawned is still running, so nothing is left that could send or change state."""
-    await wait_for(lambda: not server.tasks)
+    """Every task the server started through `spawn` has finished."""
+    await wait_for(lambda: not server.tasks, timeout=10)
 
 
 async def held_behind_a_terminal_turn(server, c, *texts):
