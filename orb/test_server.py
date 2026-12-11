@@ -171,6 +171,16 @@ def test_http_without_token_is_403_and_with_token_is_served(tmp_path):
     run(go())
 
 
+def test_a_window_on_its_way_restarts_the_grace_of_a_server_with_none(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        server.empty_since = time.monotonic() - server_module.WINDOW_GRACE_S + 1
+        async with await client_for(server) as c:
+            assert (await c.post("/window-coming", headers={"X-Orb-Token": TOKEN})).status == 200
+        return time.monotonic() - server.empty_since
+    assert run(go()) < 5
+
+
 def test_page_and_script_are_served_with_no_store_so_a_reload_never_mixes_versions(tmp_path):
     async def go():
         server = make(tmp_path)

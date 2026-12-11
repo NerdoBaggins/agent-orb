@@ -88,6 +88,16 @@ def wait_healthy(port: int, token: str, proc: subprocess.Popen, log_path: Path, 
     raise SystemExit(f"orb server did not answer within {HEALTH_WAIT_S}s; see {log_path} and {crash_path}")
 
 
+def expect_window(server: dict) -> bool:
+    request = urllib.request.Request(f"{loopback.origin(server['port'])}/window-coming", b"{}", method="POST",
+                                     headers={"X-Orb-Token": server["token"], "Content-Type": "application/json"})
+    try:
+        with loopback.urlopen(request, timeout=2):
+            return True
+    except (urllib.error.URLError, OSError):
+        return False
+
+
 def open_windows(server: dict) -> int:
     """How many pages are connected to a running server; 1 when it will not say, so an unanswering server is
     left alone rather than given a second window."""
@@ -134,6 +144,9 @@ def cmd_open(args) -> int:
 
     previous = read_json(server_file(state, agent))
     running = running_server(previous)
+    if running and open_windows(running) == 0 and not expect_window(running):
+        print("the orb server with no window stopped before a new one could reach it; starting another")
+        running = None
     if running:
         if open_windows(running) == 0:
             try:

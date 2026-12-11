@@ -366,6 +366,7 @@ class OrbServer:
         self.app.router.add_post("/panel/close", self.panel_close)
         self.app.router.add_post("/widget", self.widget_endpoint)
         self.app.router.add_post("/stop", self.stop_server)
+        self.app.router.add_post("/window-coming", self.window_coming)
         self.app.router.add_post("/command", self.command_endpoint)
         self.app.router.add_post("/voice", self.voice_endpoint)
         self.app.router.add_post("/enroll", self.enroll_endpoint)
@@ -2303,6 +2304,10 @@ class OrbServer:
         """`orb stop`: tells every window the orb is closing, then lets run() shut the server down."""
         await self.broadcast({"type": "closing"})
         self.stopping = True
+        return web.json_response({"ok": True})
+
+    async def window_coming(self, request: web.Request) -> web.Response:
+        self.empty_since = time.monotonic()
         return web.json_response({"ok": True})
 
     async def watch_window(self, grace: float = WINDOW_GRACE_S, poll: float = 1) -> None:

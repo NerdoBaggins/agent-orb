@@ -196,6 +196,29 @@ def test_orb_open_gives_up_on_a_server_that_never_answers_after_60_s(tmp_path, m
         cli.wait_healthy(4321, "token", server, tmp_path / "orb.log", tmp_path / "orb.out")
 
 
+def test_orb_open_tells_a_server_with_no_window_that_one_is_coming_before_it_opens_it(tmp_path, monkeypatch, capsys):
+    order, running = [], {"port": 4321, "token": "s3cret-token", "pid": 1}
+    monkeypatch.setattr(cli, "running_server", lambda previous: running)
+    monkeypatch.setattr(cli, "open_windows", lambda server: 0)
+    monkeypatch.setattr(cli, "expect_window", lambda server: order.append("told") or True)
+    monkeypatch.setattr(cli.browser, "open_app_window", lambda url, profile: order.append("opened") or "Chrome")
+    assert cli.main(["open", "--agent", "claude", "--repo", str(tmp_path / "repo"), "--home", str(tmp_path / "home")]) == 0
+    assert order == ["told", "opened"] and "reopened it" in capsys.readouterr().out
+
+
+def test_orb_open_starts_a_new_server_when_the_one_with_no_window_is_gone_before_it_hears_of_one(tmp_path, monkeypatch, capsys):
+    started, running = [], {"port": 4321, "token": "s3cret-token", "pid": 1}
+    monkeypatch.setattr(cli, "running_server", lambda previous: running)
+    monkeypatch.setattr(cli, "open_windows", lambda server: 0)
+    monkeypatch.setattr(cli, "expect_window", lambda server: False)
+    monkeypatch.setattr(cli, "stable_port", lambda previous: 4321)
+    monkeypatch.setattr(cli, "spawn_detached", lambda *a: started.append("server"))
+    monkeypatch.setattr(cli, "wait_healthy", lambda *a: {"attach_text": "attached", "loading": {}})
+    monkeypatch.setattr(cli.browser, "open_app_window", lambda url, profile: "Chrome")
+    assert cli.main(["open", "--agent", "claude", "--repo", str(tmp_path / "repo"), "--home", str(tmp_path / "home")]) == 0
+    assert started == ["server"] and "reopened it" not in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("running", [{"port": 4321, "token": "s3cret-token", "pid": 1}, None])
 def test_with_no_browser_orb_open_prints_the_launch_file_to_open_and_no_token(tmp_path, monkeypatch, capsys, running):
     monkeypatch.setattr(cli, "running_server", lambda previous: running)
