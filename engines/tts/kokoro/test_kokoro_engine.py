@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import sys
 import types
@@ -202,9 +203,11 @@ class Download:
         return b"x" * size
 
 
-def fetching(monkeypatch, tmp_path, download, every_s=5.0):
+def fetching(monkeypatch, tmp_path, chunks, seconds_each, length=None, every_s=5.0):
     clock = {"now": 0.0}
     reported = []
+    download = lambda clock: Download(clock, chunks, seconds_each, length)
+    monkeypatch.setitem(engine.SHA256, "kokoro-v1.0.onnx", hashlib.sha256(b"x" * (chunks << 20)).hexdigest())
     monkeypatch.setattr(engine, "PROGRESS_EVERY_S", every_s)
     monkeypatch.setattr(engine, "CHUNK_BYTES", 1 << 20)
     monkeypatch.setattr(engine, "time", types.SimpleNamespace(monotonic=lambda: clock["now"]))
@@ -215,7 +218,7 @@ def fetching(monkeypatch, tmp_path, download, every_s=5.0):
 
 
 def test_a_slow_download_reports_at_least_every_interval_with_the_megabytes_so_far_of_the_total(monkeypatch, tmp_path):
-    reported = fetching(monkeypatch, tmp_path, lambda clock: Download(clock, chunks=12, seconds_each=2.0, length=12 << 20))
+    reported = fetching(monkeypatch, tmp_path, chunks=12, seconds_each=2.0, length=12 << 20)
     times = [at for at, _ in reported]
     gaps = [later - earlier for earlier, later in zip(times, times[1:])]
     assert (reported[0], reported[-1][1], len(reported)) == ((0.0, "downloading kokoro-v1.0.onnx, 0 of 12 MB"), "downloading kokoro-v1.0.onnx, 12 of 12 MB", 5)
@@ -223,16 +226,45 @@ def test_a_slow_download_reports_at_least_every_interval_with_the_megabytes_so_f
 
 
 def test_a_download_that_does_not_say_its_size_reports_the_megabytes_so_far(monkeypatch, tmp_path):
-    reported = fetching(monkeypatch, tmp_path, lambda clock: Download(clock, chunks=4, seconds_each=3.0))
+    reported = fetching(monkeypatch, tmp_path, chunks=4, seconds_each=3.0)
     assert [text for _, text in reported] == ["downloading kokoro-v1.0.onnx, 0 MB", "downloading kokoro-v1.0.onnx, 2 MB", "downloading kokoro-v1.0.onnx, 4 MB"]
 
 
 def test_a_fast_download_is_not_reported_on_every_chunk(monkeypatch, tmp_path):
-    reported = fetching(monkeypatch, tmp_path, lambda clock: Download(clock, chunks=40, seconds_each=0.01, length=40 << 20))
+    reported = fetching(monkeypatch, tmp_path, chunks=40, seconds_each=0.01, length=40 << 20)
     assert len(reported) == 1
 
 
 def test_the_downloaded_bytes_are_saved_whole_under_the_files_name(monkeypatch, tmp_path):
-    fetching(monkeypatch, tmp_path, lambda clock: Download(clock, chunks=3, seconds_each=0.0, length=3 << 20))
+    fetching(monkeypatch, tmp_path, chunks=3, seconds_each=0.0, length=3 << 20)
     assert (tmp_path / "cache" / "kokoro-v1.0.onnx").stat().st_size == 3 << 20
     assert not list((tmp_path / "cache").glob("*.part"))
+
+
+class Served:
+    def __init__(self, body: bytes):
+        self.body, self.headers = body, {"Content-Length": str(len(body))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, n):
+        chunk, self.body = self.body[:n], self.body[n:]
+        return chunk
+
+
+def test_a_downloaded_model_file_is_kept_only_when_it_matches_its_published_checksum(tmp_path, monkeypatch):
+    import pytest
+    good = b"the real model"
+    monkeypatch.setitem(engine.SHA256, "kokoro-v1.0.onnx", hashlib.sha256(good).hexdigest())
+    dest = tmp_path / "kokoro-v1.0.onnx"
+    monkeypatch.setattr(engine.urllib.request, "urlopen", lambda url, timeout: Served(b"something else"))
+    with pytest.raises(RuntimeError, match="does not match its published SHA-256"):
+        engine.fetch("https://example.invalid/kokoro-v1.0.onnx", dest)
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.setattr(engine.urllib.request, "urlopen", lambda url, timeout: Served(good))
+    engine.fetch("https://example.invalid/kokoro-v1.0.onnx", dest)
+    assert dest.read_bytes() == good

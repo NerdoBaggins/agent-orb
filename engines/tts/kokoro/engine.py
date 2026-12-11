@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
-#   "kokoro-onnx>=0.6",
+#   "kokoro-onnx==0.6.1",
 #   "numpy",
 #   "onnxruntime-gpu[cuda,cudnn]>=1.20.1; sys_platform != 'darwin' and platform_machine in 'x86_64 AMD64'",
 # ]
@@ -14,6 +14,7 @@ names in ORB_ENGINE_CACHE. The engine holds no voice: each render carries its `v
 import base64
 import contextlib
 import glob
+import hashlib
 import importlib.util
 import json
 import shutil
@@ -60,7 +61,9 @@ def progress(text: str) -> None:
 
 
 RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+SHA256 = {"kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+          "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
+FILES = tuple(SHA256)
 DEFAULT_VOICE = {"af_heart": 0.55, "bf_emma": 0.45}
 DEFAULT_ID, DEFAULT_LANG = "default", "en-gb"
 # A voice name's first letter is its language, the second its gender (af_heart: American English, female).
@@ -132,16 +135,21 @@ def fetch(url: str, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     print(f"downloading {url}", file=sys.stderr, flush=True)
+    digest = hashlib.sha256()
     with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done, reported = 0, time.monotonic()
         progress(download_words(dest.name, done, total))
         while chunk := r.read(CHUNK_BYTES):
             f.write(chunk)
+            digest.update(chunk)
             done += len(chunk)
             if time.monotonic() - reported >= PROGRESS_EVERY_S:
                 progress(download_words(dest.name, done, total))
                 reported = time.monotonic()
+    if digest.hexdigest() != SHA256[dest.name]:
+        tmp.unlink()
+        raise RuntimeError(f"{dest.name} from {url} does not match its published SHA-256; nothing was kept")
     os.replace(tmp, dest)
 
 
