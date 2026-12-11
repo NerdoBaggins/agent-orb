@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from orb.state import kill_pid, pid_alive, zombie
+
 HERE = Path(__file__).parent
 spec = importlib.util.spec_from_file_location("verify", HERE / "verify.py")
 verify = importlib.util.module_from_spec(spec)
@@ -244,16 +246,32 @@ def test_a_hook_exiting_non_zero_is_recorded(tmp_path):
     assert "exited 3" in session.hook_failures[0]
 
 
+def within(seconds, condition):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
 def test_a_hook_running_past_its_timeout_is_recorded_and_stopped_with_what_it_started(tmp_path):
-    script = tmp_path / "spawns_a_child.py"
-    script.write_text("import subprocess, sys, time\n"
-                      "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+    script, child_pid = tmp_path / "spawns_a_child.py", tmp_path / "child.pid"
+    script.write_text("import pathlib, subprocess, sys, time\n"
+                      "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+                      "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                      f"pathlib.Path({str(child_pid)!r}).write_text(str(child.pid))\n"
                       "time.sleep(30)\n", encoding="utf-8")
-    hook = {"command": f'"{sys.executable}" "{script}"', "timeout": 0.3}
+    hook = {"command": f'"{sys.executable}" "{script}"', "timeout": 1}
     session = session_with(tmp_path, hooks={"Stop": [{"hooks": [hook]}]})
     started = time.monotonic()
     asyncio.run(session.run_hooks("Stop", {}))
-    assert "past its 0.3s timeout" in session.hook_failures[0] and time.monotonic() - started < 5
+    elapsed = time.monotonic() - started
+    assert within(5, lambda: child_pid.exists() and child_pid.read_text()), "the hook never started its child"
+    pid = int(child_pid.read_text())
+    try:
+        assert ("past its 1s timeout" in session.hook_failures[0], elapsed < 5, within(10, lambda: not pid_alive(pid))) \
+            == (True, True, True)
+    finally:
+        kill_pid(pid)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="signals a POSIX process group")
@@ -263,7 +281,7 @@ def test_ending_a_hook_whose_group_has_already_exited_does_not_raise(reaped):
     if reaped:
         gone.wait()
     else:
-        time.sleep(1)
+        assert within(10, lambda: zombie(gone.pid)), "the child never exited"
     verify.end_tree(gone.pid)
     gone.wait()
 
