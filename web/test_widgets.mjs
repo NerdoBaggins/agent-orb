@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, MENU_CORNER, stopAtCorner } = createRequire(import.meta.url)("./widgets.js");
+const { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, MENU_CORNER, stopAtCorner, LABEL_GAP, labelPlace } = createRequire(import.meta.url)("./widgets.js");
 
 const pane = { width: 400, height: 200 };
 
@@ -216,4 +216,24 @@ for (const height of [605, 714]) {
 test("a resize that stays clear of the menu button is left as asked", () => {
   const from = { left: 100, top: 10, width: 100, height: 50 };
   assert.deepEqual(stopAtCorner(from, { ...from, width: 250 }, pane), { ...from, width: 250 });
+});
+
+
+test("a session label in an empty corner sits at the corner's inset", () => {
+  const label = { width: 160, height: 18 }, area = { width: 400, height: 300 };
+  assert.deepEqual(labelPlace("bottom-left", label, [], area), { left: CORNER_INSET, top: 300 - 18 - CORNER_INSET });
+  assert.deepEqual(labelPlace("bottom-right", label, [], area), { left: 400 - 160 - CORNER_INSET, top: 300 - 18 - CORNER_INSET });
+  assert.deepEqual(labelPlace("top-left", label, [], area), { left: CORNER_INSET, top: CORNER_INSET });
+});
+
+test("a session label in a bottom corner sits above the widgets stacked there", () => {
+  const label = { width: 160, height: 18 }, area = { width: 400, height: 300 };
+  const limits = { left: 12, top: 248, width: 150, height: 40 }, clock = { left: 12, top: 200, width: 150, height: 40 };
+  assert.deepEqual(labelPlace("bottom-left", label, [limits, clock], area), { left: CORNER_INSET, top: 200 - 18 - LABEL_GAP });
+});
+
+test("a session label in a top corner sits below a widget there, and ignores one in another corner", () => {
+  const label = { width: 160, height: 18 }, area = { width: 400, height: 300 };
+  const agents = { left: 12, top: 12, width: 150, height: 40 }, far = { left: 238, top: 248, width: 150, height: 40 };
+  assert.deepEqual(labelPlace("top-left", label, [far, agents], area), { left: CORNER_INSET, top: 52 + LABEL_GAP });
 });

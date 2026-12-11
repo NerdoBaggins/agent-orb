@@ -51,7 +51,6 @@
 <div id="panels-list" hidden></div>
 <div id="status-lines">
   <div id="link-trouble" role="status">connecting…</div>
-  <div id="link-note" role="status"></div>
   <div id="notice" role="status"></div>
 </div>
 <div id="prefs-home" hidden>
@@ -68,6 +67,9 @@
     <label class="bar-options" id="tts-pick" title="The voice the orb speaks in" hidden>speech <select id="tts-select" aria-label="Speech engine"></select></label>
     <label class="bar-options" id="stream-pick" title="Play each sentence while it is still being spoken, so speech starts sooner" hidden><input type="checkbox" id="stream-toggle" aria-label="Stream speech"> stream speech (start sooner)</label>
     <label class="bar-options" id="theme-pick" title="Styles the controls and every panel" hidden>theme <select id="theme-select" aria-label="Theme"></select></label>
+    <label class="bar-options" id="label-pick" title="Where the attached session's name sits while more than one session of this repo is live">session name <select id="label-select" aria-label="Where the session name sits">
+      <option value="top">top centre</option><option value="under-orb">under the orb</option><option value="top-left">top left</option><option value="bottom-left">bottom left</option><option value="bottom-right">bottom right</option>
+    </select></label>
     <label class="bar-options" id="voice-pick" title="The current engine's voice" hidden>voice <select id="voice-select" aria-label="Voice"></select></label>
     <p class="bar-engines" title="The engines in use: hearing, then speech">engines in use: <span id="engines"></span></p>
   </section>
@@ -76,6 +78,7 @@
   <section id="orb-pane">
     <canvas id="orb"></canvas>
     <div id="widgets"></div>
+    <div id="link-note" role="status" data-place="top"></div>
     <div id="controls">
       <div id="caption"></div>
       <textarea id="typed" rows="1" aria-label="Type to the agent" placeholder="Type to the agent" hidden></textarea>

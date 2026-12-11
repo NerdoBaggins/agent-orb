@@ -110,9 +110,37 @@
     sizeTimer = setTimeout(() => send({ type: "skin_size", value: orb.size }), 150);
   });
 
+  const sessionLabel = {
+    place: "top",
+    set(place) {
+      this.place = place;
+      $("label-select").value = place;
+      this.layout();
+    },
+    layout() {
+      const el = $("link-note");
+      el.dataset.place = this.place;
+      if (this.place === "under-orb") $("controls").prepend(el);
+      else if (el.parentElement !== $("orb-pane")) $("orb-pane").append(el);
+      el.style.left = el.style.top = "";
+      if (this.place === "top" || this.place === "under-orb" || !el.textContent) return;
+      const pane = $("orb-pane").getBoundingClientRect();
+      const inPane = (node) => {
+        const r = node.getBoundingClientRect();
+        return { left: r.left - pane.left, top: r.top - pane.top, width: r.width, height: r.height };
+      };
+      const taken = [...document.querySelectorAll("#widgets .widget, #controls .row")].map(inPane);
+      const spot = labelPlace(this.place, inPane(el), taken, pane);
+      el.style.left = `${spot.left}px`;
+      el.style.top = `${spot.top}px`;
+    },
+  };
+  addEventListener("resize", () => sessionLabel.layout());
+
   function setAttached(attached, text, note) {
     orb.attached = attached;
     $("link-note").textContent = note || "";
+    sessionLabel.layout();
     const el = $("attach");
     el.textContent = text;
     el.className = "bar-link " + (attached ? "ok" : "bad");
@@ -244,6 +272,7 @@
       orb.transcript = m.transcript || [];
       orb.session = m.session || orb.session;
     },
+    (m) => sessionLabel.set(m.label_place || "top"),
     (m) => setAttached(m.attached, m.attach_text, m.attach_note),
     (m) => setState(m.state, m.said),
     (m) => skin.load(m.skin),
@@ -288,6 +317,7 @@
     level: (m) => { ptt.micLevel = m.level; },
     enroll: (m) => enrollUi.apply(m.done ? null : m),
     attached: (m) => setAttached(m.attached, m.text, m.note),
+    label_place: (m) => sessionLabel.set(m.place),
     state: (m) => setState(m.state, m.said),
     heard: (m) => {
       orb.transcript.push({ request: m.text, reply: null, status: "pending" });
@@ -905,6 +935,7 @@
       if (place === null) return;
       const px = toPixels(place, pane);
       Object.assign(p.frame.style, { left: `${px.left}px`, top: `${px.top}px`, width: `${px.width}px`, height: `${px.height}px` });
+      sessionLabel.layout();
     },
     layout() {
       for (const name of orb.widgets.keys()) this.apply(name);
@@ -932,6 +963,7 @@
       if (!p) return;
       popouts.close("widget", name);
       p.frame.remove();
+      sessionLabel.layout();
       orb.widgets.delete(name);
       if (this.arranging && !orb.widgets.size) this.arrange(false);
       this.renderList();

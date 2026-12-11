@@ -23,7 +23,7 @@ from orb import capture as capture_module
 from orb import server as server_module
 from orb.audio import SAMPLE_RATE
 from orb.capture import Ended, Frame, Notice
-from orb.config import DEFAULTS, private_config_path
+from orb.config import DEFAULTS, load_for, private_config_path
 from orb.engines import EngineError, Tts, start, unreported
 from orb.server import SERVER_STATES, OrbServer, audio_frame, page_sender, render_factor_text, start_capture, voice_menu
 from orb.test_engines import eventually, requests_sent
@@ -1774,6 +1774,32 @@ def test_a_skins_choice_and_size_are_back_when_the_skin_is_switched_away_and_bac
             assert (skin["values"], skin["size"]) == ({"background": "hud"}, 1.6)
     run(go())
 
+
+
+def test_a_chosen_session_label_place_is_saved_for_the_repo_and_sent_to_every_window(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "label_place", "place": "bottom-left"})
+            assert (await ws.receive_json()) == {"type": "label_place", "place": "bottom-left"}
+            assert server.snapshot()["label_place"] == "bottom-left"
+    run(go())
+    assert load_for(tmp_path / "repo", tmp_path / "home")["label_place"] == "bottom-left"
+
+
+def test_a_session_label_place_the_orb_does_not_offer_changes_nothing(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "label_place", "place": "behind-the-orb"})
+            await server.set_state("idle")
+            assert (await ws.receive_json()) == {"type": "state", "state": "idle"}
+            assert server.snapshot()["label_place"] == "top"
+    run(go())
 
 def test_the_snapshot_lists_the_installed_skins_and_the_key_that_cycles_them(tmp_path):
     skinned(tmp_path, {})

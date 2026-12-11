@@ -51,6 +51,7 @@ function pickersPart({ $, send, notice, skinInfo }) {
     },
   };
   $("theme-select").addEventListener("change", (ev) => send({ type: "theme", name: ev.target.value }));
+  $("label-select").addEventListener("change", (ev) => send({ type: "label_place", place: ev.target.value }));
 
   return {
     handlers: {

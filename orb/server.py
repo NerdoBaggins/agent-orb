@@ -35,8 +35,8 @@ from orb.audio import SAMPLE_RATE, TAP_S, speakable, split_sentences
 from orb.clips import LOSSY_SHARE, gap_notice, lost_share
 from orb.capture import Capture, Ended, Frame, Reopening
 from orb.side import side_intent, status_sentence
-from orb.config import (WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, ConfigError, WidgetEntry, clamp_size, clamp_speed, engine_settings, expand_dirs, load_for,
-                        overlay, save_for_repo, save_skin_size, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_widget_entry, wants_stream,
+from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, ConfigError, WidgetEntry, clamp_size, clamp_speed, engine_settings, expand_dirs, load_for,
+                        overlay, save_for_repo, save_label_place, save_skin_size, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_widget_entry, wants_stream,
                         widgets_on)
 from orb import waking
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
@@ -1273,6 +1273,13 @@ class OrbServer:
         await asyncio.to_thread(save_for_repo, self.home, self.repo_root, update)
         await self.broadcast({"type": "skin_option", "option": name, "value": value})
 
+    async def set_label_place(self, place: str) -> None:
+        if place not in LABEL_PLACES:
+            return
+        self.config.values["label_place"] = place
+        await asyncio.to_thread(save_label_place, self.home, self.repo_root, place)
+        await self.broadcast({"type": "label_place", "place": place})
+
     async def set_skin_size(self, value: float) -> None:
         """Kept per skin in the user's config for this repo, so each skin comes back at the size it was left at."""
         size = clamp_size(value)
@@ -1295,7 +1302,7 @@ class OrbServer:
 
     def snapshot(self) -> dict:
         return {"type": "snapshot", "state": self.state, "attached": self.attached, "agent": self.link.name,
-                "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "repo": str(self.repo_root),
+                "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "label_place": self.config["label_place"], "repo": str(self.repo_root),
                 "engines": self.engines_snapshot(), "capture": self.capture_snapshot(), **self.engine_names(),
                 "voices": self.voice_menu, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
                 "render": self.config["render"], "rendering": self.rendering,
@@ -2196,6 +2203,8 @@ class OrbServer:
                 await self.set_speed(float(message.get("value")))
             except (TypeError, ValueError, OverflowError):
                 pass
+        elif kind == "label_place":
+            await self.set_label_place(str(message.get("place", "")))
         elif kind == "skin_size":
             try:
                 await self.set_skin_size(float(message.get("value")))
