@@ -91,7 +91,14 @@
   </section>
   <div id="divider" title="Drag to resize; drag to an edge to give one side the window" hidden></div>
   <section id="panels" hidden>
-    <nav id="tabs"></nav>
+    <nav id="tabs">
+      <div id="tab-strip"></div>
+      <button id="tab-more" type="button" title="Every open tab" hidden>⌄ <span id="tab-more-count"></span> more</button>
+      <div id="tab-list" hidden>
+        <input id="tab-filter" type="search" placeholder="Filter tabs" aria-label="Filter tabs">
+        <div id="tab-rows"></div>
+      </div>
+    </nav>
     <div id="panel-bodies"></div>
   </section>
 </main>
@@ -116,6 +123,7 @@
 <script src="/static/running.js?token={{TOKEN}}"></script>
 <script src="/static/pickers.js?token={{TOKEN}}"></script>
 <script src="/static/skinoptions.js?token={{TOKEN}}"></script>
+<script src="/static/tabs.js?token={{TOKEN}}"></script>
 <script src="/static/orb.js?token={{TOKEN}}"></script>
 </body>
 </html>
