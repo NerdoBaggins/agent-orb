@@ -16,8 +16,20 @@ def final(text, uid, orb=False):
 def started(server, monkeypatch, **state):
     monkeypatch.setattr("orb.server.SESSION_POLL_S", 0.01)
     server.link.activity_state = {"busy": False, "doing": None, "feed": []} | state
+    server.link.looks, read = 0, server.link.activity
+
+    def counted():
+        server.link.looks += 1
+        return read()
+    monkeypatch.setattr(server.link, "activity", counted)
     server.attached = True
     return asyncio.create_task(server.watch_session())
+
+
+async def polled(server):
+    """The watcher has read the session afresh since now and acted on what it read."""
+    now = server.link.looks
+    await wait_for(lambda: server.link.looks >= now + 2)
 
 
 def test_a_turn_typed_in_the_terminal_shows_as_busy_with_its_step(tmp_path, monkeypatch):
@@ -57,7 +69,7 @@ def test_speech_while_a_terminal_turn_runs_is_sent_once_that_turn_ends(tmp_path,
             await wait_for(lambda: server.session["busy"])
             await say(ws)
             await next_json(ws, of_type("notice"))
-            await asyncio.sleep(0.05)
+            await polled(server)
             assert server.link.sent == []
             server.link.activity_state = server.link.activity_state | {"busy": False}
             await wait_for(lambda: server.link.sent)
@@ -92,7 +104,7 @@ def test_what_you_missed_leaves_out_replies_to_what_the_orb_sent(tmp_path, monke
             watching = started(server, monkeypatch, feed=[])
             await wait_for(lambda: server.seen_set)
             server.link.activity_state = {"busy": False, "doing": None, "feed": [you("hi", "1", orb=True), final("spoken already", "2", orb=True)]}
-            await asyncio.sleep(0.1)
+            await polled(server)
             await say(ws)
             side = await next_json(ws, of_type("side"))
             watching.cancel()
@@ -121,7 +133,7 @@ def test_a_reply_no_request_delivered_is_spoken_once_and_still_counts_as_missed_
             server.link.activity_state = feed_of(you("a", "1"), final("old", "2"), final("The rewording is done.", "3"))
             await next_json(ws, of_type("speak_start"))
             await speak_through(ws, server)
-            await asyncio.sleep(0.1)
+            await polled(server)
             watching.cancel()
             assert server.heard == {"2", "3"} and server.session["unread"] == 1 and server.state == "idle"
             await ws.send_json({"type": "seen"})
@@ -137,7 +149,7 @@ def test_nothing_is_spoken_for_replies_already_there_at_the_first_look_or_in_a_n
             watching = await looked_at(server, monkeypatch, final("before the orb", "1"))
             server.link.activity_state = feed_of(final("another session's history", "9"), session="s2")
             await wait_for(lambda: server.session_key == "s2")
-            await asyncio.sleep(0.1)
+            await polled(server)
             watching.cancel()
             assert server.speaking is None
     run(go())
@@ -150,7 +162,7 @@ def test_the_orbs_own_replies_are_left_to_the_request_that_delivers_them(tmp_pat
             await connect(c)
             watching = await looked_at(server, monkeypatch)
             server.link.activity_state = feed_of(you("hi", "1", orb=True), final("answered", "2", orb=True))
-            await asyncio.sleep(0.1)
+            await polled(server)
             watching.cancel()
             assert server.speaking is None
     run(go())
@@ -165,7 +177,7 @@ def test_a_reply_waits_while_the_orb_is_busy_and_is_spoken_once_it_is_idle(tmp_p
             for busy in ("listening", "thinking", "speaking"):
                 server.state = busy
                 server.link.activity_state = feed_of(final("Build finished.", "1"))
-                await asyncio.sleep(0.1)
+                await polled(server)
                 assert server.speaking is None, busy
             server.state = "idle"
             await next_json(ws, of_type("speak_start"))
@@ -178,7 +190,7 @@ def test_nothing_is_spoken_without_a_window_to_hear_it(tmp_path, monkeypatch):
         server = make(tmp_path, voice=True)
         watching = await looked_at(server, monkeypatch)
         server.link.activity_state = feed_of(final("Build finished.", "1"))
-        await asyncio.sleep(0.1)
+        await polled(server)
         watching.cancel()
         assert server.speaking is None and server.session["unread"] == 1
     run(go())
@@ -198,7 +210,7 @@ def test_a_reply_read_out_as_missed_is_not_spoken_again_once_the_orb_is_idle(tmp
             await speak_through(ws, server)
             server.pending.clear()
             server.state = "idle"
-            await asyncio.sleep(0.1)
+            await polled(server)
             watching.cancel()
             assert server.state == "idle" and server.session["unread"] == 0
     run(go())
