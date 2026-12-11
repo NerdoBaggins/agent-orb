@@ -276,7 +276,6 @@
     },
     voices: (m) => showVoices(m.voices),
     skin: (m) => { if (!skin.info || m.name !== skin.info.name) location.reload(); },
-    skin_option: (m) => skinOptions.apply(m.option, m.value),
     speed: (m) => showSpeed(m.value),
     skin_size: (m) => { if (!sizeDragging) showSize(m.value); },
     voice: (m) => showVoice(m.on),
@@ -327,6 +326,8 @@
   };
 
   const pickers = pickersPart({ $, send, notice, skinInfo: () => skin.info });
+  const skinOptions = skinOptionsPart({ $, send, skin: () => skin });
+  Object.assign(handlers, skinOptions.handlers);
   for (const part of [runningPart({ $, menuOpen: () => menuUi.isOpen() }), pickers]) {
     Object.assign(handlers, part.handlers);
     snapshotParticipants.push(part.snapshot);
@@ -2019,38 +2020,6 @@
     },
   };
 
-  const skinOptions = {
-    render(info) {
-      const host = $("skin-options");
-      host.textContent = "";
-      for (const [name, option] of Object.entries(info.options || {})) {
-        const label = document.createElement("label");
-        label.title = option.key ? `${option.label} (${option.key.replace(/^Key/, "")})` : option.label;
-        label.append(`${option.label} `);
-        const select = document.createElement("select");
-        select.dataset.option = name;
-        for (const choice of option.choices) {
-          const o = document.createElement("option");
-          o.value = o.textContent = choice;
-          o.selected = choice === skin.values[name];
-          select.append(o);
-        }
-        select.addEventListener("change", () => send({ type: "skin_option", option: name, value: select.value }));
-        label.append(select);
-        host.append(label);
-      }
-    },
-    apply(name, value) {
-      skin.values[name] = value;
-      const select = $("skin-options").querySelector(`select[data-option="${name}"]`);
-      if (select) select.value = value;
-    },
-    cycle(name) {
-      const option = skin.info.options[name];
-      const i = option.choices.indexOf(skin.values[name]);
-      send({ type: "skin_option", option: name, value: option.choices[(i + 1) % option.choices.length] });
-    },
-  };
   const engineNames = { stt: [], tts: [] };
   function fillEngineSelect(kind, engines) {
     const select = $(`${kind}-select`);
@@ -2100,10 +2069,8 @@
 
   addEventListener("keydown", (ev) => {
     if (!isShortcut(ev) || !skin.info) return;
-    const hit = Object.entries(skin.info.options || {}).find(([, option]) => option.key === ev.code);
-    if (hit) {
+    if (skinOptions.press(ev.code)) {
       ev.preventDefault();
-      skinOptions.cycle(hit[0]);
     } else if (ev.code === pickers.skinKey()) {
       ev.preventDefault();
       pickers.cycleSkin();
