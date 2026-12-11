@@ -76,3 +76,17 @@ def test_the_skin_key_moves_off_a_skin_whose_folder_was_removed_to_the_one_left(
 
     asyncio.run(run_page(tmp_path, [], removed, server))
     assert server.skin.name == "pulse"
+
+
+@pytest.mark.timeout(60)
+def test_a_configured_theme_that_cannot_be_used_is_named_in_the_notice_when_the_page_opens(tmp_path):
+    (tmp_path / "home" / ".config" / "orb").mkdir(parents=True)
+    (tmp_path / "home" / ".config" / "orb" / "config.json").write_text(json.dumps({"theme": "nope"}), encoding="utf-8")
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        seen["notice"] = await page.text_content("#notice")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["notice"].startswith("theme: ") and seen["notice"].endswith("; using default")
