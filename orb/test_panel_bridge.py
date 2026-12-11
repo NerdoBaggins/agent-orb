@@ -30,6 +30,37 @@ async def browser(p):
         pytest.fail(f"{e}, or deselect the browser tests with -m \"not {pytestmark.name}\"", pytrace=False)
 
 
+SNAPSHOT_APPLIED = ("() => window.orbPage?.orb.ws?.readyState === WebSocket.OPEN"
+                    " && document.getElementById('attach').textContent !== 'connecting…'")
+PANELS_MOUNTED = "(n) => document.querySelectorAll('iframe.panel-body').length >= n"
+TRIED = "() => document.title === 'tried'"
+
+
+def frame_named(page, part):
+    return next(f for f in page.frames if part in f.url)
+
+
+async def frame_at(page, part, seconds=10):
+    deadline = asyncio.get_running_loop().time() + seconds
+    while not any(part in f.url for f in page.frames):
+        assert asyncio.get_running_loop().time() < deadline, f"no frame reached {part}"
+        await asyncio.sleep(0.05)
+    return frame_named(page, part)
+
+
+async def arrived_frame(page, part, seconds=10):
+    frame = await frame_at(page, part, seconds)
+    await frame.wait_for_load_state()
+    return frame
+
+
+async def widget_frame(page):
+    await page.wait_for_selector(".widget iframe", timeout=10000)
+    frame = next(f for f in page.frames if f.url.endswith("/context/index.html"))
+    await frame.wait_for_load_state()
+    return frame
+
+
 async def run_page(tmp_path, panels, act, server=None, device_scale=1):
     server = server or make(tmp_path, voice=True)
     runner = web.AppRunner(server.app)
@@ -43,12 +74,14 @@ async def run_page(tmp_path, panels, act, server=None, device_scale=1):
             b = await browser(p)
             page = await b.new_page(viewport={"width": 1400, "height": 900}, device_scale_factor=device_scale)
             await page.goto(f"{base}/?token={TOKEN}")
-            await page.wait_for_timeout(1000)
+            await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
             async with ClientSession() as s:
                 for name, html in panels:
                     await s.post(f"{base}/panel", params={"token": TOKEN},
                                  json={"name": name, "title": name, "files": {"index.html": base64.b64encode(html.encode()).decode()}})
-            await page.wait_for_timeout(1000)
+            await page.wait_for_function(PANELS_MOUNTED, arg=len(panels), timeout=10000)
+            for name, _ in panels:
+                await frame_at(page, f"/{name}/")
             await act(page)
             await page.wait_for_timeout(1500)
             await b.close()
@@ -111,7 +144,7 @@ def test_a_click_in_a_panel_while_the_orb_is_busy_reaches_the_server_and_waits_i
 
     async def click_while_speaking(page):
         await server.set_state("speaking")
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("() => window.orbPage.orb.state === 'speaking'", timeout=5000)
         frame = next(f for f in page.frames if "/clicked/" in f.url)
         await frame.click("#go")
 
@@ -120,7 +153,7 @@ def test_a_click_in_a_panel_while_the_orb_is_busy_reaches_the_server_and_waits_i
     assert [r.text for r in server.queue] == ["from the clicked panel"] and server.queue[0].ref.startswith("panel:")
 
 
-KEY_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 800), { once: true });
+KEY_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => { window.focus(); document.title = "tried"; }, 800), { once: true });
 addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the key taker", speak: false },
   { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
 RAW_CLICKED = """<!doctype html><body><button id="go" style="width:200px;height:80px"
@@ -132,7 +165,7 @@ def test_keys_pressed_after_a_panel_took_focus_itself_reach_the_orb_not_the_pane
     async def press_keys_over_the_orb(page):
         await page.locator(".panel-body").click()
         await page.mouse.click(100, 400)
-        await page.wait_for_timeout(1200)
+        await frame_named(page, "/taker/").wait_for_function(TRIED, timeout=5000)
         await page.keyboard.press("KeyM")
         await page.keyboard.press("KeyX")
 
@@ -146,7 +179,7 @@ def test_keys_pressed_after_a_panel_took_focus_itself_reach_the_orb_not_the_pane
     assert server.link.sent == [] and seen["focus"] != "IFRAME"
 
 
-LATE_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 1500), { once: true });
+LATE_TAKER = """<!doctype html><body style="height:100vh"><script>addEventListener("pointerdown", () => setTimeout(() => { window.focus(); document.title = "tried"; }, 1500), { once: true });
 addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the late taker", speak: false },
   { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
 STILL = """<!doctype html><body><input id="field" style="width:200px;height:40px"></body>"""
@@ -160,18 +193,18 @@ def test_keys_pressed_after_a_widget_took_focus_from_a_panel_reach_no_agent(tmp_
     async def type_in_the_panel(page):
         await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
                                                          body: JSON.stringify({{name: "context", on: true}})}})""")
-        await page.wait_for_timeout(500)
+        widget = await widget_frame(page)
         await page.locator(".widget iframe").click()
         frame = next(f for f in page.frames if "/still/" in f.url)
         await frame.click("#field")
-        await page.wait_for_timeout(2000)
+        await widget.wait_for_function(TRIED, timeout=5000)
         await page.keyboard.press("KeyX")
 
     asyncio.run(run_page(tmp_path, [("still", STILL)], type_in_the_panel, server))
     assert server.link.sent == []
 
 
-SLOW_TAKER = """<!doctype html><body style="height:100vh"><button id="go">go</button><script>addEventListener("pointerdown", () => setTimeout(() => window.focus(), 1500), { once: true });
+SLOW_TAKER = """<!doctype html><body style="height:100vh"><button id="go">go</button><script>addEventListener("pointerdown", () => setTimeout(() => { window.focus(); document.title = "tried"; }, 1500), { once: true });
 addEventListener("keydown", () => parent.postMessage({ orb: "send", id: Math.random(), text: "from the slow taker", speak: false },
   { targetOrigin: "*", includeUserActivation: true }));</script></body>"""
 
@@ -181,7 +214,7 @@ def test_a_panel_the_pointer_has_left_cannot_take_focus(tmp_path):
     async def pass_over_the_panel_then_type_over_the_orb(page):
         await page.locator(".panel-body").click()
         await page.mouse.click(100, 400)
-        await page.wait_for_timeout(2000)
+        await frame_named(page, "/slow/").wait_for_function(TRIED, timeout=5000)
         await page.keyboard.press("KeyX")
 
     server = asyncio.run(run_page(tmp_path, [("slow", SLOW_TAKER)], pass_over_the_panel_then_type_over_the_orb))
@@ -196,14 +229,13 @@ def test_a_page_clicked_before_the_orb_took_focus_back_cannot_take_it_from_anoth
     async def click_the_widget_then_the_orb_then_the_panel(page):
         await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
                                                          body: JSON.stringify({{name: "context", on: true}})}})""")
-        await page.wait_for_timeout(500)
-        widget = next(f for f in page.frames if f.url.endswith("/context/index.html"))
+        widget = await widget_frame(page)
         await widget.click("#go")
         await page.mouse.click(100, 400)
         panel = next(f for f in page.frames if "/still/" in f.url)
         await panel.click("#field")
         await page.mouse.move(100, 400)
-        await page.wait_for_timeout(1500)
+        await widget.wait_for_function(TRIED, timeout=5000)
         await page.keyboard.press("KeyX")
 
     asyncio.run(run_page(tmp_path, [("still", STILL)], click_the_widget_then_the_orb_then_the_panel, server))
@@ -250,7 +282,7 @@ def test_a_panel_reached_by_tab_sends_while_the_pointer_rests_on_a_widget(tmp_pa
     async def rest_on_the_widget_then_tab_in(page):
         await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
                                                          body: JSON.stringify({{name: "context", on: true}})}})""")
-        await page.wait_for_timeout(500)
+        await widget_frame(page)
         box = await page.locator(".widget iframe").bounding_box()
         await page.mouse.move(box["x"] + 20, box["y"] + 20)
         for _ in range(60):
@@ -285,7 +317,7 @@ def test_a_panel_send_with_blank_text_rejects_in_the_page_with_the_servers_reaso
     async def click_and_read(page):
         frame = next(f for f in page.frames if "/blank/" in f.url)
         await frame.click("#go")
-        await page.wait_for_timeout(1000)
+        await frame.wait_for_function("() => document.getElementById('out').textContent !== ''", timeout=5000)
         outcome.append(await frame.text_content("#out"))
 
     server = asyncio.run(run_page(tmp_path, [("blank", BLANK_SENDER)], click_and_read))
@@ -310,19 +342,22 @@ def test_escape_pressed_in_a_panel_long_after_its_last_click_still_stops_a_turn(
                 b = await browser(p)
                 page = await b.new_page(viewport={"width": 1400, "height": 900})
                 page.on("websocket", lambda ws: ws.on("framesent", lambda f: stops.append(f) if '"stop"' in str(f) else None))
+                await page.clock.install()
                 await page.goto(f"{base}/?token={TOKEN}")
-                await page.wait_for_timeout(1000)
+                await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
                 async with ClientSession() as s:
                     await s.post(f"{base}/panel", params={"token": TOKEN},
                                  json={"name": "p", "title": "p", "files": {"index.html": base64.b64encode(ESCAPABLE.encode()).decode()}})
-                await page.wait_for_timeout(1000)
-                frame = next(f for f in page.frames if "/p/" in f.url)
+                await page.wait_for_function(PANELS_MOUNTED, arg=1, timeout=10000)
+                frame = await arrived_frame(page, "/p/")
                 await frame.click("#go")
-                await page.wait_for_timeout(6000)
+                await page.clock.run_for(6000)
                 await server.set_state("thinking")
-                await page.wait_for_timeout(500)
+                await page.wait_for_function("() => window.orbPage.orb.state === 'thinking'", timeout=5000)
                 await page.keyboard.press("Escape")
-                await page.wait_for_timeout(1000)
+                deadline = asyncio.get_running_loop().time() + 5
+                while not stops and asyncio.get_running_loop().time() < deadline:
+                    await asyncio.sleep(0.05)
                 await b.close()
         finally:
             await runner.cleanup()
@@ -347,7 +382,9 @@ def test_the_launch_file_brings_the_window_to_the_orb_and_connects_it(tmp_path):
                 b = await browser(p)
                 page = await b.new_page()
                 await page.goto(url)
-                await page.wait_for_timeout(1500)
+                deadline = asyncio.get_running_loop().time() + 10
+                while not server.sockets and asyncio.get_running_loop().time() < deadline:
+                    await asyncio.sleep(0.05)
                 connected = len(server.sockets)
                 await b.close()
         finally:
@@ -368,8 +405,7 @@ def test_a_click_in_a_widget_sends_a_request_with_the_widgets_mark_and_asks_for_
     async def click_the_widget(page):
         await page.evaluate(f"""() => fetch("/widget", {{method: "POST", headers: {{"X-Orb-Token": "{TOKEN}", "Content-Type": "application/json"}},
                                                          body: JSON.stringify({{name: "context", on: true}})}})""")
-        await page.wait_for_timeout(1500)
-        frame = next(f for f in page.frames if f.url.endswith("/context/index.html"))
+        frame = await widget_frame(page)
         await frame.click("#go")
 
     asyncio.run(run_page(tmp_path, [], click_the_widget, server))
