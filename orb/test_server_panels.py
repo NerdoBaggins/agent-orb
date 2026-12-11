@@ -2,6 +2,7 @@ import asyncio
 import base64
 import itertools
 import os
+import time
 
 import pytest
 
@@ -292,7 +293,7 @@ def test_a_failed_feed_marks_the_tab_and_says_why_once_then_clears_when_it_works
     run(go())
 
 
-def test_a_feed_output_still_being_written_is_not_read_until_it_holds_still(tmp_path, monkeypatch):
+def test_a_feed_output_its_run_is_still_writing_is_not_read_until_the_run_ends(tmp_path, monkeypatch):
     writes_in_two_parts = ("import time; f = open('data.json', 'w'); f.write('{\"items\": '); f.flush(); "
                            "time.sleep(0.6); f.write('[1]}'); f.close()")
 
@@ -310,6 +311,24 @@ def test_a_feed_output_still_being_written_is_not_read_until_it_holds_still(tmp_
                     errors.append(message["error"])
             task.cancel()
             assert (message["data"], [e for e in errors if e]) == ({"items": [1]}, [])
+    run(go())
+
+
+def test_an_output_from_before_a_refresh_is_shown_while_the_refresh_runs(tmp_path, monkeypatch):
+    async def go():
+        fast(monkeypatch)
+        server = make(tmp_path)
+        feed = user_feed(server, (sys.executable, "-c", "import time; time.sleep(8)"), every=1)
+        (feed / "data.json").write_text('{"old": 1}', encoding="utf-8")
+        hour_ago = time.time() - 3600
+        os.utime(feed / "data.json", (hour_ago, hour_ago))
+        async with await client_for(server) as c:
+            ws = await connect(c)
+            task = watching(server)
+            await show(c, "prs")
+            message = await asyncio.wait_for(next_json(ws, of_type("panel_data")), 3)
+            task.cancel()
+            assert message["data"] == {"old": 1}
     run(go())
 
 
