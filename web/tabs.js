@@ -5,6 +5,7 @@ function arrangedTabs(open, order) {
 }
 
 function movedTab(names, name, before) {
+  if (before === name) return names;
   const rest = names.filter((n) => n !== name);
   const at = before === null ? rest.length : rest.indexOf(before);
   return [...rest.slice(0, at), name, ...rest.slice(at)];
