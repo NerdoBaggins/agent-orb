@@ -113,6 +113,7 @@ def require_index(folder: Path) -> None:
 
 
 def files(folder: Path):
+    inside = folder.resolve()
     found = []
     for entry in _entries(folder):
         if entry.is_file():
@@ -120,7 +121,8 @@ def files(folder: Path):
         elif entry.is_dir() and not entry.is_symlink():
             found += [inner for inner in _entries(entry) if inner.is_file()]
     for path in sorted(found):
-        yield path.relative_to(folder), path
+        if not path.is_symlink() or path.resolve().is_relative_to(inside):
+            yield path.relative_to(folder), path
 
 
 def _entries(folder: Path) -> list[Path]:
@@ -165,6 +167,6 @@ def collect_files(html_path: Path) -> dict[str, bytes]:
         if total > MAX_TOTAL_BYTES:
             raise PageError(f"files beside {html_path.name} exceed {MAX_TOTAL_BYTES // (1024 * 1024)} MB")
         collected[rel.as_posix()] = data
-    if html_path.name != "index.html":
-        collected["index.html"] = collected.pop(html_path.name)
+    page = collected.pop(html_path.name, None)
+    collected["index.html"] = html_path.read_bytes() if page is None else page
     return collected

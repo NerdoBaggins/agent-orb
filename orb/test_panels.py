@@ -193,6 +193,24 @@ def test_a_symlinked_subfolder_is_not_followed(tmp_path, symlinks):
     assert "linked/id_rsa" not in [rel.as_posix() for rel, _ in files(folder)]
 
 
+def test_a_file_beside_the_page_that_links_out_of_its_folder_is_not_served(tmp_path, symlinks):
+    folder = one_off_folder(tmp_path / "chart")
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private" / "id_rsa").write_text("key", encoding="utf-8")
+    (folder / "key.txt").symlink_to(tmp_path / "private" / "id_rsa")
+    (folder / "sub").mkdir()
+    (folder / "sub" / "key.txt").symlink_to(tmp_path / "private" / "id_rsa")
+    served = set(collect_files(folder / "index.html"))
+    assert "index.html" in served and not {"key.txt", "sub/key.txt"} & served
+
+
+def test_a_file_beside_the_page_that_links_inside_its_folder_is_served(tmp_path, symlinks):
+    folder = one_off_folder(tmp_path / "chart")
+    (folder / "data.json").write_text("{}", encoding="utf-8")
+    (folder / "latest.json").symlink_to(folder / "data.json")
+    assert collect_files(folder / "index.html")["latest.json"] == b"{}"
+
+
 def test_a_one_off_index_html_named_by_a_relative_path_is_named_after_its_folder(tmp_path, monkeypatch):
     folder = one_off_folder(tmp_path / "chart")
     (folder / "sub").mkdir()
