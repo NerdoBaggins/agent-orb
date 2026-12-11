@@ -628,15 +628,15 @@ class OrbServer:
             return
         now = time.time()
         output = self.feed_output(feed)
-        runs = self.feed_runs.setdefault(name, {"run": None, "tried": 0.0})
+        runs = self.feed_runs.setdefault(name, {"run": None, "tried": 0.0, "found": None})
         idle = not runs["run"] or runs["run"].done()
         if idle and feeds.output_age(output, now) >= feed.every and now - runs["tried"] >= feed.every:
-            runs["tried"] = now
+            runs["tried"], runs["found"] = now, feeds.output_stamp(output)
             runs["run"] = self.spawn(self.run_feed(name, feed))
-        if runs["run"] and not runs["run"].done():
-            return
         stamp = feeds.output_stamp(output)
         if not stamp or stamp == page["data_stamp"]:
+            return
+        if runs["run"] and not runs["run"].done() and stamp != runs["found"]:
             return
         page["data_stamp"] = stamp
         try:
