@@ -14,8 +14,8 @@ from orb.state import channel_file, pid_alive, read_json
 
 PROBE_TIMEOUT_S = 2
 COPILOT_START = "copilot --experimental"
-COPILOT_LOADING = ("Not attached: waiting for the Copilot session on screen to load the orb; "
-                   "answer Copilot if it asks to allow the agent-orb extension")
+COPILOT_LOADING = ("Not attached: Copilot is running here but the session on screen has not loaded the orb; answer Copilot "
+                   "if it asks to allow the agent-orb extension, or restart it as " + COPILOT_START + " with the plugin")
 
 
 class LinkError(RuntimeError):

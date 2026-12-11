@@ -268,7 +268,7 @@ def test_a_live_copilot_with_no_door_is_waiting_not_missing(tmp_path, monkeypatc
     link = CopilotLink(DOOR, home=tmp_path, repo=REPO)
     monkeypatch.setattr("orb.copilot.read_door", lambda record: None)
     assert not link.probe()
-    assert link.describe(False) == agents.COPILOT_LOADING
+    assert link.describe(False) == agents.COPILOT_LOADING and agents.COPILOT_START in agents.COPILOT_LOADING
 
 
 def test_no_live_copilot_still_says_how_to_start_it(tmp_path, monkeypatch):
