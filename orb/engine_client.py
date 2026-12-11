@@ -267,11 +267,25 @@ def wait_for_record_to_go(home: Path, host_identity: str) -> None:
         time.sleep(0.05)
 
 
+def wire_failure(attachment: Attachment, error: WireError) -> EngineError:
+    return EngineError(f"{attachment.kind} engine {attachment.name!r}: {error}")
+
+
 def ask(link: Link, attachment: Attachment, message: dict, timeout: float) -> dict:
     try:
         return link.request(message, timeout)
     except WireError as e:
-        raise EngineError(f"{attachment.kind} engine {attachment.name!r}: {e}")
+        raise wire_failure(attachment, e)
+
+
+def attach_reply_unless_leaving(link: Link, attachment: Attachment, message: dict) -> dict | None:
+    try:
+        reply = link.request(message, ATTACH_TIMEOUT_S)
+    except WireBroken:
+        return None
+    except WireError as e:
+        raise wire_failure(attachment, e)
+    return None if reply.get("closing") else reply
 
 
 def load_outcome(link: Link, attachment: Attachment, report) -> dict:
@@ -294,8 +308,8 @@ def attach(attachment: Attachment, report=unreported) -> tuple[Link, dict]:
                "env": attachment.env, "owner": attachment.owner}
     for _ in range(HOST_START_TRIES):
         link = open_link(attachment.home, attachment.plugin_root, spawn_from_present_folder)
-        reply = ask(link, attachment, message, ATTACH_TIMEOUT_S)
-        if reply.get("closing"):
+        reply = attach_reply_unless_leaving(link, attachment, message)
+        if reply is None:
             link.close()
             wait_for_record_to_go(attachment.home, engine_wire.identity(attachment.plugin_root))
             continue
