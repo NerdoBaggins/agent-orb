@@ -1129,11 +1129,22 @@ def test_killing_an_engine_whose_process_group_is_already_gone_does_not_raise(tm
     process.kill()
 
 
-def test_a_call_whose_time_ran_out_before_the_host_passed_it_on_is_a_timeout(tmp_path):
+def test_a_call_whose_time_ran_out_before_the_host_passed_it_on_is_never_sent_and_leaves_the_engine_answering(tmp_path):
     process = start("tts", {"engine": "fake"}, tmp_path)
     try:
-        with pytest.raises(EngineTimeout):
-            process.call({"op": "render", "text": "one"}, 1.0, sent_at=time.monotonic() - 5.0)
+        with pytest.raises(EngineQueueTimeout):
+            process.call({"op": "render", "text": "late"}, 1.0, sent_at=time.monotonic() - 5.0)
+        assert process.call({"op": "render", "text": "next"}, 5.0)["text"] == "next"
+    finally:
+        process.close()
+
+
+def test_a_streamed_render_whose_time_ran_out_before_the_host_passed_it_on_is_never_sent_and_leaves_the_engine_answering(tmp_path):
+    process = start("tts", {"engine": "fake"}, tmp_path)
+    try:
+        with pytest.raises(EngineQueueTimeout):
+            next(process.stream({"op": "render", "text": "late", "stream": True}, 1.0, sent_at=time.monotonic() - 5.0))
+        assert process.call({"op": "render", "text": "next"}, 5.0)["text"] == "next"
     finally:
         process.close()
 
