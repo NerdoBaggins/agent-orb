@@ -339,6 +339,7 @@ a choice made in one repo stays there.
 | `skin_key` | `KeyB` — cycles through the installed skins; the `skin` menu in settings picks one |
 | `theme` | `default` — styles the controls and every panel; the `theme` menu in settings picks one |
 | `label_place` | `top` — where the attached session's name sits while more than one session of the repo is live: `top`, `under-orb`, `top-left`, `bottom-left` or `bottom-right`; the `session name` menu in settings picks one |
+| `tab_order` | `[]` — the order of the panel tabs, as panel names; dragging a tab saves it for this repo, and a panel not in it joins at the end |
 | `speak` | `true` |
 | `mute_key` | `KeyM` |
 | `panels_key` | `KeyP` — hides the open panels, and brings them back as they were |
@@ -364,6 +365,11 @@ The old flat shape (`tts.voice`, `tts.lang`) is still read, as the `kokoro` bloc
 
 A panel is any HTML page the agent writes. Ask the agent to show something ("show me a chart of…") and it writes one
 and shows it; several panels become tabs. The skill (`skills/orb/SKILL.md`) tells the agent all of this.
+
+Tabs narrow as more panels open, down to a minimum width. Past that, a "⌄ N more" button at the end of the tab bar
+lists every open tab, with a box to filter them by title. The mouse wheel scrolls the tab bar, and the panel shown is
+always scrolled into view. Drag a tab to move it; the order is kept for this repo in your own config (`tab_order`),
+and a panel never shown before joins at the end.
 
 <p align="center">
   <img src="docs/images/window.webp" width="960" alt="The orb window: the pulse orb on the left with a clock widget in its corner, and a panel on the right charting a week of build times, with an explain button">
@@ -542,7 +548,7 @@ speaks in the built-in `kokoro`, with whichever voice was last picked for it.
 **What an `orb.css` can name:** `#typed` (the box to type in); `#menu-button` and `#bar-state` (its state dot);
 `.bar` (the menu) with `.bar-title` (its heading) and `.bar-btn` (its rows); `.bar-options` (the pickers in settings);
 `#panels-list`; `#link-trouble`; `#mic`, `#stop`, `#caption`, `#hint` and `#notice` under the orb; `#panels`, `#tabs`,
-`.tab` and `.tab.active`, and `#divider` beside it; `#tasks-list`; and `body[data-state="listening"]` and the other
+`#tab-strip`, `.tab` and `.tab.active`, `#tab-more` and `#tab-list` with its `.tab-row`s, and `#divider` beside it; `#tasks-list`; and `body[data-state="listening"]` and the other
 states.
 
 ## Speech engines
