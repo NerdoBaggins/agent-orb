@@ -1023,8 +1023,9 @@ def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachmen
     stuck.close()
 
 
-def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orbs_render_running(home):
-    settings = {"pieces": 3, "piece_delay_s": 0.1, "delay_s": 2.0}
+def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orbs_render_running(home, tmp_path):
+    requests = tmp_path / "requests.txt"
+    settings = {"pieces": 3, "piece_delay_s": 0.1, "delay_s": 2.0, "log_requests": str(requests)}
     healthy = launcher({**OWNER, "pid": 1})("tts", {"engine": "fake", **settings}, home)
     queued = launcher({**OWNER, "pid": 2})("tts", {"engine": "fake", **settings}, home)
     [engine] = running(home)
@@ -1038,7 +1039,7 @@ def test_a_render_queued_behind_another_orbs_that_is_given_up_on_leaves_that_orb
 
     rendering = threading.Thread(target=render, daemon=True)
     rendering.start()
-    assert eventually(lambda: got)
+    assert engine_read(requests, "render")
 
     def wait_behind():
         with contextlib.suppress(EngineError):
