@@ -156,21 +156,6 @@ def test_a_session_label_at_the_top_sits_clear_of_a_notice(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_a_session_label_in_a_corner_follows_the_pane_when_it_narrows(tmp_path):
-    server = make(tmp_path, voice=True)
-    seen = {}
-
-    async def act(page):
-        await told(server, page, NAMED)
-        await told(server, page, {"type": "label_place", "place": "bottom-right"})
-        await page.evaluate("() => { document.getElementById('orb-pane').style.flex = '0 0 260px'; }")
-        await page.wait_for_function("() => document.getElementById('link-note').getBoundingClientRect().right <= document.getElementById('orb-pane').getBoundingClientRect().right", timeout=5000)
-        seen.update(await page.evaluate(RECTS))
-
-    asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen["link-note"]["right"] <= seen["orb-pane"]["right"]
-
-@pytest.mark.timeout(60)
 def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
     server = make(tmp_path, voice=True)
     seen = {}

@@ -196,7 +196,7 @@ def delivered(entries: list[dict] | None, server: str = CHANNEL_SERVER) -> set[s
 
 def first_prompt(entries: list[dict] | None) -> str | None:
     return next((text for e in entries or () if e.get("type") == "user" and not e.get("isSidechain") and not e.get("isMeta")
-                 and (text := _text_of(e).strip()) and not text.startswith("<")), None)
+                 and (text := _text_of(e).strip())), None)
 
 
 def custom_title(entries: list[dict] | None) -> str | None:
