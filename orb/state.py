@@ -317,49 +317,6 @@ def zombie(pid: int) -> bool:
         return False
 
 
-def launched_by(launcher: int) -> list[int]:
-    if sys.platform == "win32":
-        return windows_descendants(launcher)
-    return [pid for pid in process_group(launcher) if pid != launcher]
-
-
-def windows_descendants(root: int) -> list[int]:
-    import ctypes
-    from ctypes import wintypes
-    TH32CS_SNAPPROCESS, MAX_PATH = 0x2, 260
-
-    class PROCESSENTRY32W(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * MAX_PATH)]
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    k32.Process32FirstW.argtypes = k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    snapshot = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-    if snapshot in (None, wintypes.HANDLE(-1).value):
-        raise OSError(ctypes.get_last_error(), "could not list Windows processes")
-    children: dict[int, list[int]] = {}
-    try:
-        entry = PROCESSENTRY32W(dwSize=ctypes.sizeof(PROCESSENTRY32W))
-        more = k32.Process32FirstW(snapshot, ctypes.byref(entry))
-        while more:
-            children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
-            more = k32.Process32NextW(snapshot, ctypes.byref(entry))
-    finally:
-        k32.CloseHandle(snapshot)
-    found, pending = [], list(children.get(root, ()))
-    while pending:
-        pid = pending.pop()
-        if pid not in found and pid != root:
-            found.append(pid)
-            pending.extend(children.get(pid, ()))
-    return found
-
-
 def process_group(pgid: int) -> list[int]:
     if sys.platform == "darwin":
         import ctypes

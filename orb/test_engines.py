@@ -1084,6 +1084,7 @@ def test_killing_an_engine_whose_pid_is_not_known_ends_the_python_its_launcher_s
         kill_pid(engine_pid)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a process group is POSIX; Windows ends the tree with taskkill")
 def test_an_engine_whose_pid_is_not_known_still_lists_the_python_its_launcher_started(tmp_path):
     process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
     engine_pid = process.loaded["pid"]
