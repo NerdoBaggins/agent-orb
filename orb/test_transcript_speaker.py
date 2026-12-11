@@ -16,7 +16,7 @@ FEED = [
 ]
 
 
-async def transcript_page(tmp_path, prepare, act, voice=True, zone=None, ready="#builtin-transcript .tr-row"):
+async def transcript_page(tmp_path, prepare, act, voice=True, zone=None, ready="#builtin-transcript .tr-row", clock=False):
     server = make(tmp_path, voice=voice)
     await prepare(server)
     runner = web.AppRunner(server.app)
@@ -30,6 +30,8 @@ async def transcript_page(tmp_path, prepare, act, voice=True, zone=None, ready="
         async with playwright.async_playwright() as p:
             b = await browser(p)
             page = await b.new_page(viewport={"width": 1400, "height": 900}, timezone_id=zone)
+            if clock:
+                await page.clock.install()
             await page.goto(f"{base}/?token={TOKEN}")
             await wait_for(lambda: server.sockets, timeout=10)
             async with ClientSession() as s:
