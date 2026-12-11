@@ -449,13 +449,15 @@ def test_a_call_that_runs_out_of_time_queued_counts_the_wait_fails_and_leaves_th
             except EngineQueueTimeout as e:
                 failed.append(str(e))
         waiting = threading.Thread(target=queued, daemon=True)
+        started = time.monotonic()
         waiting.start()
         waiting.join(5)
-        returned_while_busy = not waiting.is_alive()
+        returned_while_busy, waited = not waiting.is_alive(), time.monotonic() - started
         gate.write_text("")
         busy.join(10)
         assert (returned_while_busy, failed, process.alive, answers[0]["ok"]) == (
             True, ["tts engine 'slow' did not answer within 1 s"], True, True)
+        assert waited < 2.0
     finally:
         process.close()
 
