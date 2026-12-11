@@ -523,7 +523,7 @@ orb.css      optional: the orb's controls (the menu and its button, mic, stop bu
 panels.css   optional: every panel
 ```
 
-Fonts and images beside them are served too.
+Fonts and images beside them are served too; name them with relative `url()`s, such as `url("fonts/hud.woff2")`.
 
 **Tokens.** Every color and font on both pages is an `--orb-*` token: `stage` (behind the orb), `bg` (panels),
 `surface`, `fg`, `dim`, `accent`, `line`, `edge`, `ok`, `warn`, `err`, `font`, `display` (headings; the body font
