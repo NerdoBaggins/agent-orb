@@ -158,14 +158,15 @@ export function openDoor({ recordFile, record, routes, log, foreground = EVERY_S
   });
 
   let asked = 0;
+  let lastKnown = true;
   const follow = async () => {
     const question = ++asked;
     let answer;
     try {
-      answer = await foreground.ours();
+      answer = lastKnown = await foreground.ours();
     } catch (err) {
-      log(`no foreground session to follow (${err?.message ?? err}); holding the door`);
-      answer = true;
+      log(`could not ask which session is shown (${err?.message ?? err}); keeping the last answer`);
+      answer = lastKnown;
     }
     if (question !== asked) return;
     shown = answer;
