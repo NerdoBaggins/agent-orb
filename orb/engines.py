@@ -280,8 +280,7 @@ class EngineProcess:
         call is part of it: a call that runs out of time queued leaves the engine running, one that runs out waiting
         for the reply is marked unusable at once and closed in the background, after the lock is released and the caller told."""
         deadline = (time.monotonic() if sent_at is None else sent_at) + timeout
-        if not self.lock.acquire(timeout=max(deadline - time.monotonic(), 0.0)):
-            raise EngineQueueTimeout(self._silence(timeout))
+        self._take_turn(deadline, timeout)
         try:
             self._send(request)
             line = self._next_line(deadline, self._silence(timeout))
@@ -291,8 +290,7 @@ class EngineProcess:
 
     def stream(self, request: dict, timeout: float = CALL_TIMEOUT_S, sent_at: float | None = None) -> Iterator[dict]:
         deadline = (time.monotonic() if sent_at is None else sent_at) + timeout
-        if not self.lock.acquire(timeout=max(deadline - time.monotonic(), 0.0)):
-            raise EngineQueueTimeout(self._silence(timeout))
+        self._take_turn(deadline, timeout)
         ended, rate, received = False, None, 0
         self.silent_for = threading.current_thread()
         try:
@@ -319,6 +317,13 @@ class EngineProcess:
             self.lock.release()
             if not ended and self.alive:
                 self._condemn()
+
+    def _take_turn(self, deadline: float, timeout: float) -> None:
+        if self.lock.acquire(timeout=max(deadline - time.monotonic(), 0.0)):
+            if time.monotonic() < deadline:
+                return
+            self.lock.release()
+        raise EngineQueueTimeout(self._silence(timeout))
 
     def _next_piece(self, deadline: float, timeout: float, received: int) -> str | None:
         quiet = time.monotonic() + STREAM_SILENCE_S
