@@ -4,7 +4,7 @@ import struct
 import pytest
 
 from orb.test_menu_page import show_widget, with_widget
-from orb.test_panel_bridge import run_page
+from orb.test_panel_bridge import frame_at, run_page
 from orb.test_server import BACKGROUND, make, skinned
 from orb.test_server_widgets import installed_widget
 
@@ -27,6 +27,12 @@ ACTIONS = """<!doctype html><body>
 
 def frame_of(page, name):
     return next(f for f in page.frames if f"/{name}/" in f.url)
+
+
+async def bridged_frame(page, name):
+    frame = await frame_at(page, f"/{name}/")
+    await frame.wait_for_function("() => window.orb", timeout=10000)
+    return frame
 
 
 async def told(server, page, message):
@@ -379,7 +385,7 @@ def test_an_action_result_settles_the_panels_orb_action(tmp_path):
     seen = {}
 
     async def act(page):
-        frame = frame_of(page, "acts")
+        frame = await bridged_frame(page, "acts")
         await frame.click("#action")
         await page.wait_for_timeout(1000)
         seen["out"] = await frame.text_content("#out")
@@ -394,7 +400,7 @@ def test_a_command_result_settles_the_panels_orb_command(tmp_path):
     seen = {}
 
     async def act(page):
-        frame = frame_of(page, "acts")
+        frame = await bridged_frame(page, "acts")
         await frame.click("#command")
         await page.wait_for_timeout(1000)
         seen["out"] = await frame.text_content("#out")
