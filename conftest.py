@@ -1,5 +1,16 @@
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
 from playwright._impl.browser_type import BrowserType
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 pytest_plugins = ["pytester"]
 
@@ -24,6 +35,36 @@ for name in STARTS_A_BROWSER:
     setattr(BrowserType, name, refused_unless_marked(name))
 
 
+BROWSER_SLOTS = 4
+SLOTS_DIR = Path(tempfile.gettempdir()) / "agent-orb-browser-slots"
+
+
+def try_lock(slot):
+    try:
+        if sys.platform == "win32":
+            msvcrt.locking(slot.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+@contextmanager
+def browser_slot(folder=SLOTS_DIR, slots=BROWSER_SLOTS):
+    folder.mkdir(exist_ok=True)
+    while True:
+        for i in range(slots):
+            slot = open(folder / f"slot{i}", "a+b")
+            slot.seek(0)
+            if try_lock(slot):
+                with slot:
+                    yield
+                return
+            slot.close()
+        time.sleep(0.05)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def uv_cache_in_basetemp(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
@@ -31,11 +72,14 @@ def uv_cache_in_basetemp(tmp_path_factory):
         yield
 
 
-@pytest.hookimpl(wrapper=True)
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_protocol(item):
     running.update(item=item, started=False)
     try:
-        return (yield)
+        if item.get_closest_marker("browser") is None:
+            return (yield)
+        with browser_slot():
+            return (yield)
     finally:
         running.clear()
 
