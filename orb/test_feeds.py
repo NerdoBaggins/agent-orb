@@ -135,7 +135,7 @@ def test_a_feed_runs_without_the_orbs_venv(tmp_path, monkeypatch):
 
 
 SPAWNS_A_GRANDCHILD = ("import pathlib, subprocess, sys, time; "
-                       "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], stdin=subprocess.DEVNULL, "
+                       "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL, "
                        "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
                        "pathlib.Path('grandchild.pid').write_text(str(child.pid)); "
                        "time.sleep(30)")
@@ -160,10 +160,12 @@ def gone(pid, within=10.0):
 def test_a_feed_over_its_timeout_is_stopped_with_everything_it_started(tmp_path, monkeypatch):
     monkeypatch.setattr("orb.feeds.TIMEOUT_S", 2.0)
     feed = feed_in(tmp_path, *python(SPAWNS_A_GRANDCHILD))
+    started = time.monotonic()
     failed = asyncio.run(run(feed, {}, tmp_path / 'own.json'))
+    elapsed = time.monotonic() - started
     pid = grandchild_of(feed.folder)
     try:
-        assert (failed, gone(pid)) == ("still running after 2 s, so it was stopped", True)
+        assert (failed, elapsed < 5, gone(pid)) == ("still running after 2 s, so it was stopped", True, True)
     finally:
         kill_pid(pid)
 
