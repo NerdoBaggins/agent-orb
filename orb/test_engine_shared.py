@@ -1015,7 +1015,7 @@ def test_an_engine_stuck_on_an_abandoned_render_is_replaced_so_another_attachmen
     threading.Thread(target=render, daemon=True).start()
     assert engine_read(requests, "render")
     stuck.abandon()
-    other = remote(home, pieces=2, hang_once=marker)
+    other = remote(home, pieces=2, hang_once=marker, log_requests=str(requests))
     asked = time.monotonic()
     lines = list(other.stream(STREAMED, timeout=10))
     assert not lines[-1].get("more") and time.monotonic() - asked < 8
