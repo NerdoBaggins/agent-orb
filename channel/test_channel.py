@@ -46,10 +46,15 @@ class Channel:
         self.proc.kill()
         raise AssertionError(f"no channel.json at {self.record_path}; stderr: {self.proc.stderr.read()}")
 
-    def initialize(self):
+    def initialize(self, timeout=10):
         self.rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}}})
         result = self.read()
         self.rpc({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        deadline = time.time() + timeout
+        while not self.http("GET", "/health", headers=good_headers(self))[1]["ok"]:
+            if time.time() > deadline:
+                raise AssertionError("the channel never reported itself bound after notifications/initialized")
+            time.sleep(0.05)
         return result
 
     def http(self, method, path, body=None, headers=None):
@@ -116,7 +121,6 @@ def test_handshake_binds_and_a_prompt_becomes_a_channel_notification(channel):
     result = channel.initialize()
     assert "claude/channel" in result["result"]["capabilities"]["experimental"]
     assert "spoken" in result["result"]["instructions"]
-    assert channel.http("GET", "/health", headers=good_headers(channel))[1]["ok"] is True
     status, body = channel.http("POST", "/prompt", {"text": "What time is it?", "req": "r1"}, good_headers(channel))
     assert status == 202 and body["req"] == "r1"
     pushed = channel.read()
