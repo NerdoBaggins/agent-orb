@@ -3264,3 +3264,30 @@ def test_a_render_that_is_not_streamed_may_take_longer_than_the_silence_limit_an
             assert not any(isinstance(m, dict) and m.get("type") == "notice" for m in seen)
         server.tts.close()
     run(go())
+
+
+def test_a_tab_order_from_the_page_is_saved_for_this_repo_and_reaches_every_window(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            assert (await ws.receive_json())["tab_order"] == []
+            await ws.send_json({"type": "tab_order", "order": ["gamma", "alpha"]})
+            assert (await ws.receive_json()) == {"type": "tab_order", "order": ["gamma", "alpha"]}
+            saved = json.loads(private_config_path(tmp_path / "home", server.repo_root).read_text(encoding="utf-8"))
+            assert saved["tab_order"] == ["gamma", "alpha"] and server.snapshot()["tab_order"] == ["gamma", "alpha"]
+    run(go())
+
+
+@pytest.mark.parametrize("order", ["gamma", ["gamma", 7], None])
+def test_a_tab_order_that_is_not_a_list_of_names_is_ignored(tmp_path, order):
+    async def go():
+        server = make(tmp_path)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            await ws.send_json({"type": "tab_order", "order": order})
+            await ws.send_json({"type": "label_place", "place": "under-orb"})
+            assert (await ws.receive_json())["type"] == "label_place"
+            assert server.snapshot()["tab_order"] == []
+    run(go())
