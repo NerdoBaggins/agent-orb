@@ -178,7 +178,7 @@ def counting_tends(server, monkeypatch):
 async def tended(tends, name):
     """The watcher has tended `name` afresh since now and finished with it."""
     now = tends.count(name)
-    await wait_for(lambda: tends.count(name) >= now + 2)
+    await wait_for(lambda: tends.count(name) >= now + 2, timeout=10)
 
 
 def test_a_saved_panel_shown_by_name_is_read_from_its_own_folder_and_an_unknown_name_is_refused(tmp_path):
