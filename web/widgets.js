@@ -66,6 +66,19 @@ function stopAtCorner(start, resized, pane) {
   return { ...resized, width: left - resized.left };
 }
 
+const LABEL_GAP = 6;
+
+function labelPlace(corner, label, widgets, area) {
+  const [vertical, horizontal] = corner.split("-");
+  const left = horizontal === "right" ? area.width - label.width - CORNER_INSET : CORNER_INSET;
+  let top = vertical === "bottom" ? area.height - label.height - CORNER_INSET : CORNER_INSET;
+  const covering = (w) => w.left < left + label.width && left < w.left + w.width && w.top < top + label.height && top < w.top + w.height;
+  for (let hit = widgets.find(covering); hit; hit = widgets.find(covering)) {
+    top = vertical === "bottom" ? hit.top - label.height - LABEL_GAP : hit.top + hit.height + LABEL_GAP;
+  }
+  return { left, top };
+}
+
 function cornerPlace(corner, size, pane) {
   if (!(pane.width > 0) || !(pane.height > 0)) return null;
   const [vertical, horizontal] = corner.split("-");
@@ -102,4 +115,4 @@ function resizedFromEdge(side, start, dx, dy, pane) {
   return { ...start, height: Math.min(Math.max(start.height + dy, MIN_HEIGHT), pane.height - start.top) };
 }
 
-if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, WIDGET_SIDES, MENU_CORNER, stopAtCorner };
+if (typeof module !== "undefined") module.exports = { MIN_WIDTH, MIN_HEIGHT, CORNER_INSET, SCALE_FLOOR, referenceOf, paneScale, scaledSize, scaledPlace, clampPlace, cornerPlace, toPixels, fromPixels, resizedFromEdge, edgeAction, WIDGET_SIDES, MENU_CORNER, stopAtCorner, LABEL_GAP, labelPlace };

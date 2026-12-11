@@ -480,3 +480,14 @@ def test_a_render_setting_that_is_not_one_is_rejected(tmp_path):
 def test_a_render_setting_that_is_not_a_positive_finite_number_is_rejected(tmp_path, value):
     with pytest.raises(ConfigError, match="render.idle_fps must be a positive number"):
         load_layers(tmp_path, user={"render": {"idle_fps": value}})
+
+
+def test_the_session_label_sits_at_the_top_unless_placed_elsewhere(tmp_path):
+    assert load_for(tmp_path / "repo", tmp_path / "home")["label_place"] == "top"
+
+
+def test_a_session_label_place_the_orb_does_not_offer_is_refused(tmp_path):
+    user_config_path(tmp_path).parent.mkdir(parents=True)
+    user_config_path(tmp_path).write_text(json.dumps({"label_place": "top-right"}), encoding="utf-8")
+    with pytest.raises(ConfigError, match="label_place"):
+        load_for(tmp_path / "repo", tmp_path)

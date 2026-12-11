@@ -95,6 +95,44 @@ def test_an_attached_message_naming_its_session_shows_the_name_over_the_orb(tmp_
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen == {"named": "Copilot · Catch Up Session", "unnamed": False}
 
+
+PLACED = """() => {
+  const label = document.getElementById("link-note").getBoundingClientRect();
+  const pane = document.getElementById("orb-pane").getBoundingClientRect();
+  return { left: Math.round(label.left - pane.left), bottom: Math.round(pane.bottom - label.bottom),
+           parent: document.getElementById("link-note").parentElement.id, chosen: document.getElementById("label-select").value };
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_a_session_label_placed_bottom_left_sits_in_that_corner_of_the_orb_pane(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "attached", "attached": True, "text": "Attached: Copilot · Catch Up Session",
+                                  "note": "Copilot · Catch Up Session"})
+        await told(server, page, {"type": "label_place", "place": "bottom-left"})
+        seen.update(await page.evaluate(PLACED))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"left": 12, "bottom": 12, "parent": "orb-pane", "chosen": "bottom-left"}
+
+
+@pytest.mark.timeout(60)
+def test_a_session_label_placed_under_the_orb_sits_with_the_controls(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "attached", "attached": True, "text": "Attached: Copilot · Catch Up Session",
+                                  "note": "Copilot · Catch Up Session"})
+        await told(server, page, {"type": "label_place", "place": "under-orb"})
+        seen.update(await page.evaluate(PLACED))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert (seen["parent"], seen["chosen"]) == ("controls", "under-orb")
+
 @pytest.mark.timeout(60)
 def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
     server = make(tmp_path, voice=True)
