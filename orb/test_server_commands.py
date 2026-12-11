@@ -1,9 +1,10 @@
 import asyncio
+import itertools
 import json
 import threading
 import time
 import types
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -18,9 +19,10 @@ class CommandLink(FakeLink):
     def __init__(self, open_turns=0, runs=True, fails=None, failure=terminal.NoAdapter):
         super().__init__()
         self.open_turns, self.runs, self.fails, self.failure = open_turns, runs, fails, failure
-        self.typed = []
+        self.typed, self.turn_checks = [], 0
 
     def turn_open(self):
+        self.turn_checks += 1
         if self.open_turns:
             self.open_turns -= 1
             return True
@@ -269,14 +271,24 @@ def test_the_session_link_types_the_commands_parts_into_the_sessions_terminal(tm
     assert sent == [(4242, ("/compact ", "keep the plan"))]
 
 
+class TickingClock:
+    """A datetime whose every now() is one second after the last."""
+
+    def __init__(self):
+        self.ticks = itertools.count()
+
+    def now(self, tz):
+        return datetime(2026, 1, 1, tzinfo=tz) + timedelta(seconds=next(self.ticks))
+
+
 def test_the_session_links_mark_for_a_command_is_taken_before_the_command_is_typed(tmp_path, monkeypatch):
-    typed_at = []
+    clock, typed_at = TickingClock(), []
+    monkeypatch.setattr(server_module, "datetime", clock)
     monkeypatch.setattr(terminal, "target_for", lambda pid: terminal.Target(pid, "claude"))
-    monkeypatch.setattr(terminal, "send_line", lambda target, parts: time.sleep(0.05) or typed_at.append(datetime.now(timezone.utc)))
+    monkeypatch.setattr(terminal, "send_line", lambda target, parts: typed_at.append(clock.now(timezone.utc)))
     link = server_module.ClaudeLink(tmp_path)
     link.info = types.SimpleNamespace(session_pid=4242)
-    before = datetime.now(timezone.utc)
-    assert before <= link.send_command(commands.Command("context", "")) <= typed_at[0]
+    assert link.send_command(commands.Command("context", "")) < typed_at[0]
 
 
 def test_the_session_link_counts_only_a_run_echoed_after_its_mark(tmp_path, monkeypatch):
@@ -295,6 +307,13 @@ def test_the_session_link_without_a_session_process_types_nothing(tmp_path, monk
         server_module.ClaudeLink(tmp_path).send_command(commands.Command("context", ""))
 
 
+def wait_until(condition, within=5.0):
+    deadline = time.monotonic() + within
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
 def test_two_threads_reading_the_transcript_at_once_take_its_new_entries_once(tmp_path, monkeypatch):
     transcript = tmp_path / "t.jsonl"
     transcript.write_text(json.dumps({"type": "user", "n": 0}) + "\n", encoding="utf-8")
@@ -303,21 +322,37 @@ def test_two_threads_reading_the_transcript_at_once_take_its_new_entries_once(tm
     link.refresh()
     with transcript.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"type": "user", "n": 1}) + "\n")
-    both_read = threading.Barrier(2)
-    read = server_module.read_transcript_from
+    read, inside, second_arrived, go = server_module.read_transcript_from, [], threading.Event(), threading.Event()
 
-    def read_together(path, offset=0):
+    class CountingLock:
+        def __init__(self):
+            self.lock, self.tries = threading.Lock(), 0
+
+        def __enter__(self):
+            self.tries += 1
+            if self.tries == 2:
+                second_arrived.set()
+            self.lock.acquire()
+
+        def __exit__(self, *exc):
+            self.lock.release()
+
+    def held_read(path, offset=0):
         found = read(path, offset)
-        try:
-            both_read.wait(0.5)
-        except threading.BrokenBarrierError:
-            pass
+        inside.append(path)
+        if len(inside) == 2:
+            second_arrived.set()
+        go.wait(5)
         return found
 
-    monkeypatch.setattr(server_module, "read_transcript_from", read_together)
+    monkeypatch.setattr(server_module, "read_transcript_from", held_read)
+    link.reading = CountingLock()
     readers = [threading.Thread(target=link.refresh) for _ in range(2)]
-    for reader in readers:
-        reader.start()
+    readers[0].start()
+    assert wait_until(lambda: inside), "the first reader never read"
+    readers[1].start()
+    assert second_arrived.wait(5), "the second reader never reached the transcript"
+    go.set()
     for reader in readers:
         reader.join()
     assert [entry["n"] for entry in link.transcript] == [0, 1]
@@ -364,7 +399,7 @@ def test_a_request_made_while_a_command_is_typed_waits_until_the_command_ran(tmp
             await ws.send_json(page_command())
             await wait_for(lambda: server.link.typed)
             await ws.send_json({"type": "ask", "active": True, "text": "What time is it?"})
-            await asyncio.sleep(0.2)
+            await wait_for(lambda: server.queue or server.link.sent)
             assert server.link.sent == []
             server.link.done = True
             assert (await command_result(ws))["ok"]
@@ -382,7 +417,7 @@ def test_a_command_waits_while_the_orb_is_busy(tmp_path, monkeypatch):
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             server.state = "thinking"
             await ws.send_json(page_command())
-            await asyncio.sleep(0.1)
+            await wait_for(lambda: server.link.turn_checks >= 2 or server.link.typed)
             assert server.link.typed == []
             server.state = "idle"
             assert (await command_result(ws))["ok"]

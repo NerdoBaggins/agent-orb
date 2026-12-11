@@ -7,7 +7,7 @@ import time
 import pytest
 from pathlib import Path
 
-from orb.state import private_root
+from orb.state import kill_pid, pid_alive, private_root
 from orb.feeds import STDERR_TAIL, FeedError, Feed, command_env, failure_reason, orb_env, output_age, read_feed, read_output, resolve_program, run
 
 
@@ -134,32 +134,58 @@ def test_a_feed_runs_without_the_orbs_venv(tmp_path, monkeypatch):
     assert (tmp_path / "env.txt").read_text() == "-"
 
 
-SPAWNS_A_LATE_WRITER = ("import subprocess, sys, time; "
-                        "subprocess.Popen([sys.executable, '-c', \"import time; time.sleep(2); open('late.txt', 'w')\"]); "
-                        "time.sleep(30)")
+SPAWNS_A_GRANDCHILD = ("import pathlib, subprocess, sys, time; "
+                       "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdin=subprocess.DEVNULL, "
+                       "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                       "pathlib.Path('grandchild.pid').write_text(str(child.pid)); "
+                       "time.sleep(30)")
+
+
+def grandchild_of(folder, within=5.0):
+    marker, deadline = folder / "grandchild.pid", time.monotonic() + within
+    while not marker.exists() or not marker.read_text():
+        assert time.monotonic() < deadline, "the feed never started its grandchild"
+        time.sleep(0.01)
+    return int(marker.read_text())
+
+
+def gone(pid, within=10.0):
+    deadline = time.monotonic() + within
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return not pid_alive(pid)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the process-group kill is the macOS/Linux path")
 def test_a_feed_over_its_timeout_is_stopped_with_everything_it_started(tmp_path, monkeypatch):
-    monkeypatch.setattr("orb.feeds.TIMEOUT_S", 0.5)
+    monkeypatch.setattr("orb.feeds.TIMEOUT_S", 2.0)
+    feed = feed_in(tmp_path, *python(SPAWNS_A_GRANDCHILD))
     started = time.monotonic()
-    failed = asyncio.run(run(feed_in(tmp_path, *python(SPAWNS_A_LATE_WRITER)), {}, tmp_path / 'own.json'))
-    assert "stopped" in failed and time.monotonic() - started < 5
-    time.sleep(2.5)
-    assert not (tmp_path / "late.txt").exists()
+    failed = asyncio.run(run(feed, {}, tmp_path / 'own.json'))
+    elapsed = time.monotonic() - started
+    pid = grandchild_of(feed.folder)
+    try:
+        assert (failed, elapsed < 5, gone(pid)) == ("still running after 2 s, so it was stopped", True, True)
+    finally:
+        kill_pid(pid)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the process-group kill is the macOS/Linux path")
 def test_a_cancelled_feed_is_stopped_with_everything_it_started(tmp_path):
+    feed = feed_in(tmp_path, *python(SPAWNS_A_GRANDCHILD))
+    pids = []
+
     async def go():
-        task = asyncio.create_task(run(feed_in(tmp_path, *python(SPAWNS_A_LATE_WRITER)), {}, tmp_path / 'own.json'))
-        await asyncio.sleep(0.5)
+        task = asyncio.create_task(run(feed, {}, tmp_path / 'own.json'))
+        pids.append(await asyncio.to_thread(grandchild_of, feed.folder))
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
     asyncio.run(go())
-    time.sleep(2.5)
-    assert not (tmp_path / "late.txt").exists()
+    try:
+        assert gone(pids[0])
+    finally:
+        kill_pid(pids[0])
 
 
 def test_an_output_name_holding_a_nul_byte_is_refused(tmp_path):
