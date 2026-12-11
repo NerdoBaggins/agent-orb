@@ -416,6 +416,8 @@ import json, os, sys, time
 for line in sys.stdin:
     request = json.loads(line)
     time.sleep(request.get("sleep", 0))
+    while request.get("until") and not os.path.exists(request["until"]):
+        time.sleep(0.01)
     print(json.dumps({"ok": True, "pid": os.getpid()}), flush=True)
 """
 
@@ -436,14 +438,24 @@ def call_in_thread(process, request, timeout):
 def test_a_call_that_runs_out_of_time_queued_counts_the_wait_fails_and_leaves_the_engine_running(tmp_path):
     process = slow_engine(tmp_path)
     try:
-        busy, answers = call_in_thread(process, {"op": "work", "sleep": 3}, 30)
+        gate = tmp_path / "gate"
+        busy, answers = call_in_thread(process, {"op": "work", "until": str(gate)}, 30)
         assert eventually(lambda: process.lock.locked())
-        started = time.monotonic()
-        with pytest.raises(EngineQueueTimeout, match=r"^tts engine 'slow' did not answer within 1 s$"):
-            process.call({"op": "work"}, 1)
-        assert time.monotonic() - started < 2.0 and process.alive
+        failed = []
+
+        def queued():
+            try:
+                process.call({"op": "work"}, 1)
+            except EngineQueueTimeout as e:
+                failed.append(str(e))
+        waiting = threading.Thread(target=queued, daemon=True)
+        waiting.start()
+        waiting.join(5)
+        returned_while_busy = not waiting.is_alive()
+        gate.write_text("")
         busy.join(10)
-        assert answers[0]["ok"] is True
+        assert (returned_while_busy, failed, process.alive, answers[0]["ok"]) == (
+            True, ["tts engine 'slow' did not answer within 1 s"], True, True)
     finally:
         process.close()
 
@@ -725,7 +737,7 @@ def test_a_render_abandoned_while_its_engine_gives_nothing_ends_at_once_without_
     got = []
     rendering = threading.Thread(target=lambda: got.append(list(tts.render_stream("one two"))))
     rendering.start()
-    time.sleep(0.5)
+    assert eventually(lambda: tts.process.lock.locked())
     tts.abandon()
     rendering.join(5)
     try:
