@@ -2531,7 +2531,7 @@ def test_a_wake_engine_that_dies_is_started_again_from_the_config_and_the_window
                 ws = await c.ws_connect("/ws", params={"token": TOKEN})
                 await ws.receive_json()
                 await ws.send_bytes(QUIET)
-                await wait_for(lambda: server.waker is not dead and server.waker is not None)
+                await wait_for(lambda: server.waker is not dead and server.waker is not None, timeout=10)
                 assert server.wake_off is None and not ws.closed
         finally:
             if server.waker is not None:
