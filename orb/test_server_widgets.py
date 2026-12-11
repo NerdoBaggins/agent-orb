@@ -371,7 +371,7 @@ def test_closing_the_panel_keeps_the_feed_running_for_the_widget_of_the_same_nam
             await wait_for(lambda: server.feed_runs.get("context", {}).get("run") is not None)
             feed_run = server.feed_runs["context"]["run"]
             await c.post("/panel/close", params={"token": TOKEN}, json={"name": "context"})
-            assert not feed_run.cancelled() and "context" in server.feed_runs
+            assert not feed_run.cancelling() and "context" in server.feed_runs
             await turn(c, "context", False)
             await wait_for(lambda: feed_run.cancelled())
             task.cancel()
@@ -752,6 +752,7 @@ def test_the_same_breakage_seen_again_is_not_broadcast_again(tmp_path, monkeypat
             (folder / "widget.json").write_text((folder / "widget.json").read_text() + " ", encoding="utf-8")
             page = server.open_pages()["widget"]["context"]
             await wait_for(lambda: page["signature"] == pages.signature(page["source"].path))
+            await cycled(cycles)
             await ws.send_json({"type": "speed", "value": server.speed})
             since = await messages_until(ws, {"type": "speed", "value": server.speed})
             task.cancel()
