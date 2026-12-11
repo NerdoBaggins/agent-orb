@@ -43,7 +43,7 @@ from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
 from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
-from orb.gate import custom_title, read_transcript_from
+from orb.gate import custom_title, first_prompt, read_transcript_from
 from orb.state import compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
 WEB = PLUGIN_ROOT / "web"
@@ -96,8 +96,10 @@ class SilentRender(Exception):
 class ClaudeLink:
     name = "Claude Code"
 
-    def __init__(self, state: Path):
+    def __init__(self, state: Path, repo: Path | None = None, home: Path | None = None):
         self.state = state
+        self.repo = repo
+        self.home = home or agents.claude_home()
         self.info = None
         self.session_name: str | None = None
         self.session_id: str | None = None
@@ -177,6 +179,14 @@ class ClaudeLink:
         if not attached:
             return "Not attached: start Claude Code in this repo with " + agents.restart_command()
         return f"Attached: Claude Code · {self.session_name}" if self.session_name else "Attached: Claude Code"
+
+    def note(self, attached: bool) -> str:
+        live = agents.live_claude_sessions(self.home, self.repo) if attached and self.repo else []
+        if len(live) < 2:
+            return ""
+        named = next((r.get("name") for r in live if r.get("sessionId") == self.session_id and r.get("name")), None)
+        label = self.session_name or named or first_prompt(self.transcript) or (self.session_id or "")[:8]
+        return f"Claude Code · {label[:60]}"
 
     def send_command(self, command: commands.Command) -> datetime:
         target = terminal.target_for(self.info.session_pid if self.info else None)
@@ -300,7 +310,7 @@ class OrbServer:
         self.enroll_engine: Voiceprint | None = None
         self.state, self.said = "idle", None
         self.attached = False
-        self.attach_text: str | None = None
+        self.attach_said: tuple[str, str] | None = None
         self.waiting: str | None = None  # the step the agent is in the middle of while the orb's request waits
         self.background: list[dict] = []  # what the attached agent is running in the background
         self.pending: dict[str, dict] = {}
@@ -1285,7 +1295,7 @@ class OrbServer:
 
     def snapshot(self) -> dict:
         return {"type": "snapshot", "state": self.state, "attached": self.attached, "agent": self.link.name,
-                "attach_text": self.link.describe(self.attached), "repo": str(self.repo_root),
+                "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "repo": str(self.repo_root),
                 "engines": self.engines_snapshot(), "capture": self.capture_snapshot(), **self.engine_names(),
                 "voices": self.voice_menu, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
                 "render": self.config["render"], "rendering": self.rendering,
@@ -1425,10 +1435,10 @@ class OrbServer:
                 await self.broadcast({"type": "widget_data", "name": name, "data": page["data"], "at": page["data_at"]})
 
     async def announce_attachment(self) -> None:
-        text = self.link.describe(self.attached)
-        if text != self.attach_text:
-            self.attach_text = text
-            await self.broadcast({"type": "attached", "attached": self.attached, "text": text})
+        said = (self.link.describe(self.attached), self.link.note(self.attached))
+        if said != self.attach_said:
+            self.attach_said = said
+            await self.broadcast({"type": "attached", "attached": self.attached, "text": said[0], "note": said[1]})
 
     async def deliver_reply(self, request_id: str, text: str) -> None:
         entry = self.entry(request_id)
@@ -2327,11 +2337,11 @@ class OrbServer:
         await runner.cleanup()
 
 
-def make_link(agent: str, state: Path, config):
+def make_link(agent: str, state: Path, config, repo: Path):
     if agent == "claude":
-        return ClaudeLink(state)
+        return ClaudeLink(state, repo=repo)
     from orb.copilot import CopilotLink
-    return CopilotLink(copilot_channel_file(state), turns=state)
+    return CopilotLink(copilot_channel_file(state), turns=state, repo=repo)
 
 
 CHANNEL_TAG = re.compile(r"<(?=\s*/?\s*channel\b)", re.I)
@@ -2423,7 +2433,7 @@ def main(argv=None) -> None:
         log.warning(warning)
     launch = engine_launcher(repo, args.agent)
     capture, capture_off = start_capture(config["capture"], args.home)
-    link = make_link(args.agent, state_dir(args.home, repo), config)
+    link = make_link(args.agent, state_dir(args.home, repo), config, repo)
     server = OrbServer(repo, args.agent, args.port, token, args.home, link, capture=capture, capture_off=capture_off, launch=launch,
                        loaders=speech_loaders(config, args.home, args.agent, launch))
     try:

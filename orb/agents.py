@@ -1,6 +1,7 @@
 """The agent link: how a request reaches Claude Code (the channel) or Copilot (the extension's door), and how the orb
 decides which one it is attached to."""
 import json
+import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -13,6 +14,8 @@ from orb.state import channel_file, pid_alive, read_json
 
 PROBE_TIMEOUT_S = 2
 COPILOT_START = "copilot --experimental"
+COPILOT_LOADING = ("Not attached: waiting for the Copilot session on screen to load the orb; "
+                   "answer Copilot if it asks to allow the agent-orb extension")
 
 
 class LinkError(RuntimeError):
@@ -108,3 +111,31 @@ def select_agent(requested: str | None, claude_ok: bool, copilot_ok: bool) -> st
         return "copilot"
     raise LinkError("no agent answers: start Claude Code with the channel flag (" + restart_command() +
                     ") or Copilot with the agent-orb plugin (" + COPILOT_START + "), then run orb open again")
+
+
+def claude_home() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
+def in_checkout_of(cwd: Path, repo: Path) -> bool:
+    if cwd == repo or repo in cwd.parents:
+        return True
+    try:
+        link = (cwd / ".git").read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return link.startswith("gitdir:") and repo / ".git" in Path(link.removeprefix("gitdir:").strip()).parents
+
+
+def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
+    """The Claude Code sessions running in `repo` or one of its worktrees: Claude Code keeps sessions/<pid>.json
+    for each process."""
+    live = []
+    for path in sorted((home / "sessions").glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record.get("pid"), int) and pid_alive(record["pid"]) and in_checkout_of(Path(str(record.get("cwd"))), repo):
+            live.append(record)
+    return live
