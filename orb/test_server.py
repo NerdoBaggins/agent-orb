@@ -181,6 +181,18 @@ def test_a_window_on_its_way_restarts_the_grace_of_a_server_with_none(tmp_path):
     assert run(go()) < 1
 
 
+def test_the_no_window_grace_counts_from_when_the_server_starts_watching_not_from_when_it_was_made(tmp_path):
+    async def go():
+        server = make(tmp_path)
+        server.empty_since = time.monotonic() - 3600
+        watching = asyncio.create_task(server.watch_window(grace=60, poll=0.01))
+        await wait_for(lambda: time.monotonic() - server.empty_since < 5)
+        still_watching = not watching.done()
+        watching.cancel()
+        return still_watching
+    assert run(go())
+
+
 def test_a_server_whose_grace_has_run_out_refuses_a_window_on_its_way(tmp_path):
     async def go():
         server = make(tmp_path)
