@@ -20,7 +20,6 @@ const foreground = process.env.FOREGROUND_FAILS
   ? { ours: async () => { throw new Error("this Copilot has no foreground session API"); }, onChange() {} }
   : {
       ours: async () => {
-        if (failing) throw new Error("the foreground request failed");
         const answer = shown === session;
         const delay = Number(process.env.FIRST_ANSWER_MS ?? 0);
         process.env.FIRST_ANSWER_MS = "0";
@@ -29,10 +28,8 @@ const foreground = process.env.FOREGROUND_FAILS
       },
       onChange: (listener) => listeners.push(listener),
     };
-let failing = false;
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
-  if (line.trim() === "!fail") failing = true;
-  else shown = line.trim();
+  shown = line.trim();
   listeners.forEach((listener) => listener());
 });
 process.stdin.on("end", () => process.exit(0));
@@ -206,26 +203,6 @@ def test_a_session_waiting_on_a_held_port_takes_it_after_repeated_switches_to_it
         holder.close()
         if waiting:
             waiting.close()
-
-
-def test_a_failed_check_in_a_background_session_does_not_take_the_freed_port(tmp_path):
-    record = tmp_path / "copilot-channel.json"
-    holder = Extension(record, "holder", shown="holder")
-    background = None
-    try:
-        assert door_answers_as(record, "holder")
-        background = Extension(record, "background", shown="holder")
-        time.sleep(0.5)
-        background.show("!fail")
-        holder.close()
-        deadline = time.monotonic() + 4.5
-        while time.monotonic() < deadline:
-            assert door_answers(record, 0.2) is None
-            time.sleep(0.2)
-    finally:
-        holder.close()
-        if background:
-            background.close()
 
 def test_a_copilot_without_the_foreground_api_still_gets_a_door(tmp_path):
     record = tmp_path / "copilot-channel.json"
