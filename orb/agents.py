@@ -117,14 +117,31 @@ def claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
+def git_common_dir(path: Path) -> Path | None:
+    for folder in (path, *path.parents):
+        marker = folder / ".git"
+        if marker.is_dir():
+            return marker.resolve()
+        if marker.is_file():
+            try:
+                link = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                return None
+            if not link.startswith("gitdir:"):
+                return None
+            gitdir = (folder / link.removeprefix("gitdir:").strip()).resolve()
+            try:
+                return (gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()).resolve()
+            except OSError:
+                return gitdir
+    return None
+
+
 def in_checkout_of(cwd: Path, repo: Path) -> bool:
-    if cwd == repo or repo in cwd.parents:
-        return True
-    try:
-        link = (cwd / ".git").read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    return link.startswith("gitdir:") and repo / ".git" in Path(link.removeprefix("gitdir:").strip()).parents
+    common = git_common_dir(repo)
+    if common is None:
+        return cwd == repo or repo in cwd.parents
+    return git_common_dir(cwd) == common
 
 
 def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
@@ -134,6 +151,9 @@ def live_claude_sessions(home: Path, repo: Path) -> list[dict]:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(record.get("pid"), int) and pid_alive(record["pid"]) and in_checkout_of(Path(str(record.get("cwd"))), repo):
+        cwd = record.get("cwd")
+        if not (isinstance(cwd, str) and Path(cwd).is_absolute()):
+            continue
+        if isinstance(record.get("pid"), int) and pid_alive(record["pid"]) and in_checkout_of(Path(cwd), repo):
             live.append(record)
     return live

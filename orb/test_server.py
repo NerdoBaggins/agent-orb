@@ -1100,6 +1100,11 @@ async def messages_until(ws, closing):
     return seen
 
 
+async def handled_so_far(server, ws):
+    await ws.send_json({"type": "speed", "value": server.speed})
+    await messages_until(ws, {"type": "speed", "value": server.speed})
+
+
 def renders_started_at_each_broadcast(server):
     started, seen = [], []
     render, render_stream, broadcast_bytes = server.tts.render, server.tts.render_stream, server.broadcast_bytes
@@ -1322,14 +1327,17 @@ def test_a_stop_while_windows_are_being_told_a_render_started_leaves_no_render_i
         server = streaming_server(tmp_path, pieces=2)
         broadcast = server.broadcast
 
+        telling = asyncio.Event()
+
         async def stalled(message):
             if message == {"type": "rendering", "on": True}:
+                telling.set()
                 await asyncio.sleep(1)
             await broadcast(message)
 
         server.broadcast = stalled
         server.speaking = asyncio.create_task(server.speak("one two three four"))
-        await asyncio.sleep(0.2)
+        await asyncio.wait_for(telling.wait(), 5)
         await server.stop_speaking()
         assert server.rendering is False
         server.tts.close()
@@ -2531,7 +2539,7 @@ def test_a_wake_engine_that_dies_is_started_again_from_the_config_and_the_window
                 ws = await c.ws_connect("/ws", params={"token": TOKEN})
                 await ws.receive_json()
                 await ws.send_bytes(QUIET)
-                await wait_for(lambda: server.waker is not dead and server.waker is not None)
+                await wait_for(lambda: server.waker is not dead and server.waker is not None, timeout=10)
                 assert server.wake_off is None and not ws.closed
         finally:
             if server.waker is not None:
@@ -2819,7 +2827,7 @@ def test_stop_while_the_agent_works_on_a_turn_the_orb_did_not_send_interrupts_it
             assert notice["type"] == "notice" and notice["text"] == "stopped Fake Agent"
             for _ in range(5):
                 await ws.send_json({"type": "stop"})
-            await asyncio.sleep(0.1)
+            await handled_so_far(server, ws)
             assert server.link.interrupts == 1
     run(go())
 
@@ -2912,7 +2920,7 @@ def test_a_panel_send_without_a_click_or_key_press_is_refused_and_never_reaches_
             await ws.send_json(message)
             notice = await ws.receive_json()
             assert notice["type"] == "notice" and notice["ref"] == "panel:3" and "click or key press" in notice["text"]
-            await asyncio.sleep(0.1)
+            await handled_so_far(server, ws)
             assert server.link.sent == [] and server.transcript == [] and server.state == "idle"
     run(go())
 
@@ -2928,7 +2936,7 @@ def test_a_panel_speak_without_a_click_or_key_press_says_nothing(tmp_path, activ
             if active is not None:
                 message["active"] = active
             await ws.send_json(message)
-            await asyncio.sleep(0.2)
+            await handled_so_far(server, ws)
             assert server.tts.rendered == [] and server.state == "idle"
     run(go())
 
@@ -3043,18 +3051,19 @@ def test_a_request_is_not_overtaken_while_its_wait_notice_is_still_going_out(tmp
         async with await client_for(server) as c:
             await c.ws_connect("/ws", params={"token": TOKEN})
             await wait_for(lambda: server.sockets)
-            gate, first, real_notify = asyncio.Event(), [True], server.notify
+            gate, held, first, real_notify = asyncio.Event(), asyncio.Event(), [True], server.notify
 
             async def held_notify(level, text, ref=None):
                 if first[0]:
                     first[0] = False
+                    held.set()
                     await gate.wait()
                 await real_notify(level, text, ref)
 
             server.notify = held_notify
             server.state = "speaking"
             asked_first = asyncio.create_task(server.ask("first"))
-            await asyncio.sleep(0.05)
+            await asyncio.wait_for(held.wait(), 5)
             server.state = "idle"
             await server.ask("second")
             gate.set()
