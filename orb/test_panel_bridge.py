@@ -350,7 +350,6 @@ def test_escape_pressed_in_a_panel_long_after_its_last_click_still_stops_a_turn(
                 b = await browser(p)
                 page = await b.new_page(viewport={"width": 1400, "height": 900})
                 page.on("websocket", lambda ws: ws.on("framesent", lambda f: stops.append(f) if '"stop"' in str(f) else None))
-                await page.clock.install()
                 await page.goto(f"{base}/?token={TOKEN}")
                 await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
                 async with ClientSession() as s:
@@ -359,7 +358,7 @@ def test_escape_pressed_in_a_panel_long_after_its_last_click_still_stops_a_turn(
                 await page.wait_for_function(PANELS_MOUNTED, arg=1, timeout=10000)
                 frame = await arrived_frame(page, "/p/")
                 await frame.click("#go")
-                await page.clock.run_for(6000)
+                await frame.wait_for_function("() => !navigator.userActivation.isActive", timeout=15000)
                 await server.set_state("thinking")
                 await page.wait_for_function("() => window.orbPage.orb.state === 'thinking'", timeout=5000)
                 await page.keyboard.press("Escape")
