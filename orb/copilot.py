@@ -52,7 +52,6 @@ def session_name(home: Path, session_id: str) -> str | None:
 
 
 def live_sessions(home: Path, repo: Path) -> list[str]:
-    """The sessions of `repo` a running Copilot holds: Copilot keeps an `inuse.<pid>.lock` in each session it loads."""
     held = sorted({lock.parent.name for lock in (home / "session-state").glob("*/inuse.*.lock")
                    if lock.name.split(".")[1].isdigit() and pid_alive(int(lock.name.split(".")[1]))})
     return [sid for sid in held if workspace_field(home, sid, "cwd") == str(repo)]
