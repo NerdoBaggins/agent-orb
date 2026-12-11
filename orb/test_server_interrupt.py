@@ -65,7 +65,7 @@ def test_stop_while_thinking_aborts_and_marks_the_request_interrupted(tmp_path):
             assert (await ws.receive_json()) == {"type": "state", "state": "idle"}
             assert server.link.interrupted and server.pending == {}
             assert server.transcript[0]["status"] == "interrupted"
-            await asyncio.sleep(0.05)
+            await wait_for(lambda: not any(t.get_coro().__name__ == "ask" for t in server.tasks), timeout=5)
             assert server.state == "idle" and server.transcript[0]["reply"] is None
     run(go())
 
