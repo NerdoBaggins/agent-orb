@@ -11,7 +11,7 @@ import pytest
 from orb import engine_client, engine_host, engine_wire, engines
 from orb.engine_client import Attachment, RemoteEngine, attach, launcher
 from orb.engine_registry import Registry
-from orb.engine_wire import HostRecord, Link, WireBroken, WireError, WireTimeout
+from orb.engine_wire import HostRecord, Link, WireBroken, WireClosed, WireError, WireTimeout
 from orb.engines import EngineError, EngineTimeout, Manifest, load_settings
 from orb.test_engine_host import eventually
 from orb.test_engine_wire import make_copy
@@ -333,19 +333,27 @@ def test_an_attach_to_a_host_that_is_exiting_goes_to_a_new_one(tmp_path, monkeyp
 
 
 def test_an_attach_whose_host_hangs_up_before_answering_goes_to_a_new_one(tmp_path, monkeypatch):
-    hung_up, fresh = FakeLink(WireBroken("the engine host closed the connection")), FakeLink({"attached": True}, {"loaded": {"ok": True}})
+    hung_up, fresh = FakeLink(WireClosed("the engine host closed the connection")), FakeLink({"attached": True}, {"loaded": {"ok": True}})
     links(monkeypatch, hung_up, fresh)
     link, loaded = attach(attachment(tmp_path))
     assert (link, loaded, hung_up.closed) == (fresh, {"ok": True}, True)
 
 
 def test_a_host_that_keeps_hanging_up_on_the_attach_is_reported_after_three_attempts(tmp_path, monkeypatch):
-    queue = [FakeLink(WireBroken("the engine host closed the connection")) for _ in range(engine_client.HOST_START_TRIES)]
+    queue = [FakeLink(WireClosed("the engine host closed the connection")) for _ in range(engine_client.HOST_START_TRIES)]
     monkeypatch.setattr(engine_client, "open_link", lambda home, plugin_root, spawn: queue.pop(0))
     with pytest.raises(EngineError) as raised:
         attach(attachment(tmp_path))
     log = engine_wire.log_file(tmp_path, engine_wire.identity(engine_client.PLUGIN_ROOT))
     assert (queue, str(raised.value)) == ([], f"the engine host kept shutting down; see {log}")
+
+
+def test_an_attach_answered_with_something_that_is_not_json_is_an_error_and_not_tried_again(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(engine_client, "open_link", lambda home, plugin_root, spawn: opened.append(1) or FakeLink(WireBroken("the engine host answered with something that is not JSON")))
+    with pytest.raises(EngineError):
+        attach(attachment(tmp_path))
+    assert len(opened) == 1
 
 
 def test_an_attach_the_host_does_not_answer_in_time_is_an_error_and_not_tried_again(tmp_path, monkeypatch):

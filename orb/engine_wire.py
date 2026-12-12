@@ -33,6 +33,10 @@ class WireBroken(WireError):
     pass
 
 
+class WireClosed(WireBroken):
+    pass
+
+
 class CopyKind(Enum):
     CLAUDE_CODE = "a Claude Code copy"
     COPILOT = "a Copilot copy"
@@ -144,7 +148,7 @@ class Link:
             raise WireTimeout(f"the engine host did not answer within {timeout:g} s")
         except (OSError, ValueError) as e:
             self.close()
-            raise WireBroken(f"the engine host did not answer: {e}")
+            raise WireClosed(f"the engine host did not answer: {e}")
 
     def _read(self, timeout: float | None) -> dict:
         try:
@@ -155,10 +159,10 @@ class Link:
             raise WireTimeout(f"the engine host did not answer within {timeout:g} s")
         except (OSError, ValueError) as e:
             self.close()
-            raise WireBroken(f"the engine host did not answer: {e}")
+            raise WireClosed(f"the engine host did not answer: {e}")
         if not line:
             self.close()
-            raise WireBroken("the engine host closed the connection")
+            raise WireClosed("the engine host closed the connection")
         try:
             reply = json.loads(line)
         except json.JSONDecodeError:
