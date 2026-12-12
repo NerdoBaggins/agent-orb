@@ -497,6 +497,7 @@ def test_a_page_sized_by_its_own_viewport_stops_growing_at_four_fifths_of_the_or
     async def check(server, page):
         frame = await short_modal(page)
         await frame.evaluate("document.body.style.height = 'calc(100vh + 5px)'")
+        await page.wait_for_function(f"() => Math.abs(document.querySelector('{MODAL}').getBoundingClientRect().height - 0.8 * innerHeight) <= 3", timeout=SETTLE_MS * 2)
         await page.wait_for_timeout(1000)
         settled = (await page_box(page))[1]
         await page.wait_for_timeout(1000)
