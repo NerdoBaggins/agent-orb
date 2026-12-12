@@ -10,7 +10,7 @@ from orb.test_server_widgets import installed_widget
 
 pytestmark = pytest.mark.browser
 
-SETTLE_MS = 400
+SETTLE_MS = 5000
 SAMPLE_RATE = 16000
 LONG_SENTENCE_S = 5
 WAKE_REOPEN_MS = 4500
@@ -25,8 +25,8 @@ ACTIONS = """<!doctype html><body>
 <div id="out">waiting</div></body>"""
 
 
-def frame_of(page, name):
-    return next(f for f in page.frames if f"/{name}/" in f.url)
+async def frame_of(page, name):
+    return await frame_at(page, f"/{name}/")
 
 
 async def bridged_frame(page, name):
@@ -35,9 +35,23 @@ async def bridged_frame(page, name):
     return frame
 
 
+MARKS_SEEN = """() => {
+  if (window.marks) return;
+  window.marks = [];
+  window.orbPage.orb.ws.addEventListener("message", (e) => {
+    if (typeof e.data !== "string") return;
+    const m = JSON.parse(e.data);
+    if (m.type === "test-mark") window.marks.push(m.n);
+  });
+}"""
+
+
 async def told(server, page, message):
+    await page.evaluate(MARKS_SEEN)
+    mark = await page.evaluate("window.marks.length")
     await server.broadcast(message)
-    await page.wait_for_timeout(SETTLE_MS)
+    await server.broadcast({"type": "test-mark", "n": mark})
+    await page.wait_for_function("(n) => window.marks.includes(n)", arg=mark, timeout=SETTLE_MS)
 
 
 def silence(seconds):
@@ -226,7 +240,7 @@ def test_while_the_wake_word_listens_a_microphone_that_ended_is_opened_again(tmp
         await page.wait_for_function("window.orbPage.ptt.live()")
         await page.evaluate("window.orbPage.ptt.stream.getTracks().forEach((t) => t.stop())")
         seen["ended"] = await page.evaluate("window.orbPage.ptt.live()")
-        await page.wait_for_timeout(WAKE_REOPEN_MS)
+        await page.wait_for_function("window.orbPage.ptt.live()", timeout=WAKE_REOPEN_MS * 2)
         seen["reopened"] = await page.evaluate("window.orbPage.ptt.live()")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -253,8 +267,8 @@ def test_a_skin_message_naming_another_skin_reloads_the_page(tmp_path):
 
     async def act(page):
         await page.evaluate("window.beforeReload = true")
-        await told(server, page, {"type": "skin", "name": "another"})
-        await page.wait_for_load_state()
+        async with page.expect_event("load", timeout=SETTLE_MS):
+            await server.broadcast({"type": "skin", "name": "another"})
         seen["kept"] = await page.evaluate("window.beforeReload === true")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -268,8 +282,8 @@ def test_a_theme_message_naming_another_theme_reloads_the_page(tmp_path):
 
     async def act(page):
         await page.evaluate("window.beforeReload = true")
-        await told(server, page, {"type": "theme", "name": "another"})
-        await page.wait_for_load_state()
+        async with page.expect_event("load", timeout=SETTLE_MS):
+            await server.broadcast({"type": "theme", "name": "another"})
         seen["kept"] = await page.evaluate("window.beforeReload === true")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -325,7 +339,7 @@ def test_a_speak_start_message_cuts_off_the_sentence_still_playing(tmp_path):
 
     async def act(page):
         await server.broadcast_bytes(silence(LONG_SENTENCE_S))
-        await page.wait_for_timeout(SETTLE_MS)
+        await page.wait_for_function("window.orbPage.player.sources.size > 0", timeout=SETTLE_MS)
         seen["before"] = await page.evaluate("window.orbPage.player.sources.size")
         await told(server, page, {"type": "speak_start"})
         seen["after"] = await page.evaluate("window.orbPage.player.sources.size")
@@ -341,7 +355,7 @@ def test_a_speak_stop_message_silences_the_sentence_playing(tmp_path):
 
     async def act(page):
         await server.broadcast_bytes(silence(LONG_SENTENCE_S))
-        await page.wait_for_timeout(SETTLE_MS)
+        await page.wait_for_function("window.orbPage.player.sources.size > 0", timeout=SETTLE_MS)
         seen["before"] = await page.evaluate("window.orbPage.player.sources.size")
         await told(server, page, {"type": "speak_stop"})
         seen["after"] = await page.evaluate("window.orbPage.player.sources.size")
@@ -357,7 +371,7 @@ def test_a_panel_data_message_reaches_the_panels_page(tmp_path):
 
     async def act(page):
         await told(server, page, {"type": "panel_data", "name": "shown", "data": {"title": "fresh"}, "at": 1})
-        seen["out"] = await frame_of(page, "shown").text_content("#out")
+        seen["out"] = await (await frame_of(page, "shown")).text_content("#out")
 
     asyncio.run(run_page(tmp_path, [("shown", DATA_SHOWN)], act, server))
     assert seen["out"] == "fresh"
@@ -387,7 +401,7 @@ def test_an_action_result_settles_the_panels_orb_action(tmp_path):
     async def act(page):
         frame = await bridged_frame(page, "acts")
         await frame.click("#action")
-        await page.wait_for_timeout(1000)
+        await frame.wait_for_function("() => document.getElementById('out').textContent !== 'waiting'", timeout=SETTLE_MS)
         seen["out"] = await frame.text_content("#out")
 
     asyncio.run(run_page(tmp_path, [("acts", ACTIONS)], act, server))
@@ -402,7 +416,7 @@ def test_a_command_result_settles_the_panels_orb_command(tmp_path):
     async def act(page):
         frame = await bridged_frame(page, "acts")
         await frame.click("#command")
-        await page.wait_for_timeout(1000)
+        await frame.wait_for_function("() => document.getElementById('out').textContent !== 'waiting'", timeout=SETTLE_MS)
         seen["out"] = await frame.text_content("#out")
 
     asyncio.run(run_page(tmp_path, [("acts", ACTIONS)], act, server))
@@ -418,7 +432,7 @@ def test_a_widget_data_message_reaches_the_widgets_page(tmp_path):
     async def act(page):
         await show_widget(server, page)
         await told(server, page, {"type": "widget_data", "name": "clock", "data": {"title": "fresh"}, "at": 1})
-        seen["out"] = await frame_of(page, "clock").text_content("#out")
+        seen["out"] = await (await frame_of(page, "clock")).text_content("#out")
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["out"] == "fresh"
