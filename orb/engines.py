@@ -24,7 +24,7 @@ from orb import PLUGIN_ROOT
 from orb.audio import SAMPLE_RATE
 from orb.finite import is_finite
 from orb.pages import plain_name
-from orb.state import PID_LIMIT, kill_pid, pid_alive, process_group
+from orb.state import PID_LIMIT, kill_pid, launched_by, pid_alive
 
 log = logging.getLogger("orb")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -423,9 +423,12 @@ class EngineProcess:
 
     def processes(self) -> list[int]:
         reported = [self.loaded["pid"]] if killable(self.loaded.get("pid")) else []
-        if sys.platform == "win32":
-            return reported
-        return reported + [pid for pid in process_group(self.process.pid) if killable(pid) and pid not in (*reported, self.process.pid)]
+        try:
+            launched = launched_by(self.process.pid)
+        except OSError as e:
+            log.warning("%s: could not list what its launcher started, so stopping it will not wait for those: %s", self.label, e)
+            launched = []
+        return reported + [pid for pid in launched if killable(pid) and pid not in reported]
 
     def end(self) -> None:
         """Ends the engine pid its load reply named, if any, and the launcher's whole process group, since a launcher

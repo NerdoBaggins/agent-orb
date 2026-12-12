@@ -1072,7 +1072,7 @@ def test_killing_an_engine_returns_only_once_the_pid_it_reported_has_been_reaped
     process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
     engine_pid = process.loaded["pid"]
     asked = []
-    monkeypatch.setattr(engines, "pid_alive", lambda pid: asked.append(pid) or len(asked) < 4)
+    monkeypatch.setattr(engines, "pid_alive", lambda pid: pid == engine_pid and (asked.append(pid) or len(asked) < 4))
     try:
         with caplog.at_level("WARNING", logger="orb"):
             process.kill()
@@ -1085,7 +1085,7 @@ def test_killing_an_engine_whose_pid_outlives_the_reap_wait_says_so(tmp_path, mo
     process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
     engine_pid = process.loaded["pid"]
     monkeypatch.setattr(engines, "REAP_WAIT_S", 0.05)
-    monkeypatch.setattr(engines, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(engines, "pid_alive", lambda pid: pid == engine_pid)
     try:
         with caplog.at_level("WARNING", logger="orb"):
             process.kill()
@@ -1127,7 +1127,6 @@ def test_killing_an_engine_whose_pid_is_not_known_ends_the_python_its_launcher_s
         kill_pid(engine_pid)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a process group is POSIX; Windows ends the tree with taskkill")
 def test_an_engine_whose_pid_is_not_known_still_lists_the_python_its_launcher_started(tmp_path):
     process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
     engine_pid = process.loaded["pid"]
@@ -1136,6 +1135,34 @@ def test_an_engine_whose_pid_is_not_known_still_lists_the_python_its_launcher_st
         assert engine_pid in process.processes()
     finally:
         process.kill()
+        kill_pid(engine_pid)
+
+
+def test_killing_an_engine_whose_pid_is_not_known_waits_for_the_python_its_launcher_started(tmp_path, monkeypatch):
+    process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
+    engine_pid = process.loaded["pid"]
+    process.loaded = {}
+    reaped = []
+    monkeypatch.setattr(process, "reap", lambda pids, deadline: reaped.extend(pids))
+    try:
+        process.kill()
+        assert engine_pid in reaped
+    finally:
+        kill_pid(engine_pid)
+
+
+def test_an_engine_is_still_ended_when_what_its_launcher_started_cannot_be_listed(tmp_path, monkeypatch):
+    def unlistable(launcher):
+        raise OSError("the process snapshot was refused")
+
+    process = start("tts", {"engine": "fake", "hold": True}, tmp_path)
+    engine_pid = process.loaded["pid"]
+    process.loaded = {}
+    monkeypatch.setattr(engines, "launched_by", unlistable)
+    try:
+        process.kill()
+        assert gone(engine_pid) and gone(process.process.pid)
+    finally:
         kill_pid(engine_pid)
 
 

@@ -5,6 +5,11 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+### Fixed
+
+- On Windows, `orb engines stop` waits for an engine that was still loading to be gone before it returns, as it
+  already did on Linux and macOS ([#547](https://github.com/NerdoBaggins/agent-orb/issues/547)).
+
 ## 0.9.0 — 2026-12-11
 
 ### Upgrading
