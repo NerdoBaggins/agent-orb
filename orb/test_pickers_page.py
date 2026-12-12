@@ -5,7 +5,7 @@ import shutil
 import pytest
 
 from orb.test_menu_page import open_settings
-from orb.test_panel_bridge import run_page
+from orb.test_panel_bridge import SNAPSHOT_APPLIED, run_page
 from orb.test_server import make, skinned, wait_for
 from orb.test_server_themes import hud
 
@@ -90,8 +90,10 @@ def test_the_skin_key_moves_off_a_skin_whose_folder_was_removed_to_the_one_left(
         await server.refresh_pickers()
         await page_caught_up(server, page)
         await page.click("body")
-        await page.keyboard.press("KeyB")
+        async with page.expect_event("load", timeout=SETTLE_MS):
+            await page.keyboard.press("KeyB")
         await wait_for(lambda: server.skin.name != "neb", timeout=SETTLE_MS / 1000)
+        await page.wait_for_function(SNAPSHOT_APPLIED, timeout=SETTLE_MS)
 
     asyncio.run(run_page(tmp_path, [], removed, server))
     assert server.skin.name == "pulse"
