@@ -5,8 +5,8 @@ import pytest
 from aiohttp import ClientSession, web
 
 from orb import PLUGIN_ROOT, agents, releases
-from orb.test_panel_bridge import browser
-from orb.test_server import TOKEN, make
+from orb.test_panel_bridge import SNAPSHOT_APPLIED, browser
+from orb.test_server import TOKEN, make, wait_for
 
 pytestmark = pytest.mark.browser
 
@@ -15,6 +15,48 @@ playwright = pytest.importorskip("playwright.async_api")
 CHANGELOG = PLUGIN_ROOT / "CHANGELOG.md"
 TITLES = "[...document.querySelectorAll('#builtin-releases h3')].map(h => h.textContent)"
 OPEN = "document.getElementById('releases-toggle').classList.contains('on')"
+
+
+SETTLE_MS = 5000
+MARKS_SEEN = """() => {
+  if (window.marks) return;
+  window.marks = [];
+  window.orbPage.orb.ws.addEventListener("message", (e) => {
+    if (typeof e.data !== "string") return;
+    const m = JSON.parse(e.data);
+    if (m.type === "test-mark") window.marks.push(m.n);
+  });
+}"""
+PANEL_CALLS = """() => {
+  window.panelCalls = [];
+  const sent = window.fetch;
+  window.fetch = (url, options) => { if (String(url).startsWith("/panel")) window.panelCalls.push(String(url)); return sent(url, options); };
+}"""
+
+
+def heard(server):
+    messages = []
+    handle = server.on_message
+
+    async def on_message(message):
+        messages.append(message)
+        await handle(message)
+
+    server.on_message = on_message
+    return messages
+
+
+async def server_caught_up(page, messages):
+    marker = f"caught up {len(messages)}"
+    await page.evaluate("(text) => window.orbPage.orb.ws.send(JSON.stringify({ type: 'log', text }))", marker)
+    await wait_for(lambda: any(m.get("text") == marker for m in messages), timeout=SETTLE_MS / 1000)
+
+
+async def page_caught_up(server, page):
+    await page.evaluate(MARKS_SEEN)
+    mark = await page.evaluate("window.marks.length")
+    await server.broadcast({"type": "test-mark", "n": mark})
+    await page.wait_for_function("(n) => window.marks.includes(n)", arg=mark, timeout=SETTLE_MS)
 
 
 def title(release):
@@ -37,7 +79,7 @@ async def releases_page(tmp_path, act, prepare=None):
             if prepare:
                 await prepare(page)
             await page.goto(f"{base}/?token={TOKEN}")
-            await page.wait_for_timeout(1000)
+            await page.wait_for_function(SNAPSHOT_APPLIED, timeout=SETTLE_MS)
             seen = await act(page, base)
             await b.close()
     finally:
@@ -122,7 +164,7 @@ def test_clicking_explain_on_a_change_asks_the_agent_to_explain_it_marked_as_the
         await page.wait_for_selector("#builtin-releases .rn-entry")
         text = await page.evaluate("() => document.querySelector('#builtin-releases .rn-entry span').textContent")
         await page.click("#builtin-releases .rn-entry .rn-explain")
-        await page.wait_for_timeout(1000)
+        await wait_for(lambda: page.orb_server.link.sent, timeout=SETTLE_MS / 1000)
         return text
 
     server, entry = asyncio.run(releases_page(tmp_path, click_first_change))
@@ -153,16 +195,17 @@ def test_showing_the_panel_again_redraws_it_from_the_data_it_was_sent(tmp_path, 
 @pytest.mark.timeout(60)
 def test_r_opens_nothing_with_alt_meta_or_ctrl_held_or_while_typing_in_a_text_field(tmp_path):
     async def press(page, base):
+        await page.evaluate(PANEL_CALLS)
         await page.keyboard.press("Alt+r")
         await page.keyboard.press("Meta+r")
         await page.evaluate("() => dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyR', ctrlKey: true, bubbles: true}))")
         await page.evaluate("() => { const box = document.createElement('input'); box.id = 'typing'; document.body.appendChild(box); box.focus(); }")
         await page.keyboard.press("r")
-        await page.wait_for_timeout(500)
-        return await page.evaluate("() => [document.querySelectorAll('#tabs .tab').length, document.getElementById('typing').value]")
+        await page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        return await page.evaluate("() => [window.panelCalls.length, document.getElementById('typing').value]")
 
-    _, (tabs, typed) = asyncio.run(releases_page(tmp_path, press))
-    assert tabs == 0 and typed == "r"
+    _, (opens, typed) = asyncio.run(releases_page(tmp_path, press))
+    assert opens == 0 and typed == "r"
 
 
 @pytest.mark.timeout(60)
@@ -323,14 +366,15 @@ def test_pressing_the_stop_button_stops_the_orb_asks_nothing_more_and_turns_it_b
             await original()
 
         server.stop = record
+        messages = heard(server)
         server.link.interrupt = lambda: agents.Stopped.ABORTED
         await page.locator(SPEAKERS).nth(1).click()
         while not server.link.sent:
             await asyncio.sleep(0.05)
         await page.locator(SPEAKERS).nth(1).click()
         await reverted(page)
-        await page.wait_for_timeout(300)
-        return stops, len(server.link.sent)
+        await server_caught_up(page, messages)
+        return stops, len([m for m in messages if m.get("type") == "ask"])
 
     _, (stops, sent) = asyncio.run(releases_page(tmp_path, press_twice))
     assert stops and sent == 1
@@ -343,12 +387,15 @@ def test_stopping_the_orb_from_elsewhere_turns_the_stop_button_back_only_when_th
         await open_releases(page)
         server = page.orb_server
         server.link.interrupt = lambda: outcome
+        messages = heard(server)
         await page.locator(SPEAKERS).nth(1).click()
         while not server.link.sent:
             await asyncio.sleep(0.05)
         await page.wait_for_function("() => document.body.dataset.state === 'thinking'")
         await page.keyboard.press("Escape")
-        await page.wait_for_timeout(1500)
+        await server_caught_up(page, messages)
+        await wait_for(lambda: any(m.get("type") == "stop" for m in messages), timeout=SETTLE_MS / 1000)
+        await page_caught_up(server, page)
         return await page.evaluate(STOP_BUTTONS)
 
     _, stops = asyncio.run(releases_page(tmp_path, escape))
@@ -398,8 +445,10 @@ def test_pressing_stop_while_the_agent_cannot_be_stopped_leaves_the_button_a_sto
     async def press_stop(page, base):
         server = await explaining_second(page)
         server.link.interrupt = lambda: agents.Stopped.STILL_WAITING
+        messages = heard(server)
         await page.locator(SPEAKERS).nth(1).click()
-        await page.wait_for_timeout(1000)
+        await server_caught_up(page, messages)
+        await page_caught_up(server, page)
         return await page.evaluate(STOP_BUTTONS)
 
     _, stops = asyncio.run(releases_page(tmp_path, press_stop))
@@ -426,7 +475,7 @@ def test_an_idle_that_comes_before_the_reply_does_not_turn_the_stop_button_back(
     async def idle_early(page, base):
         server = await explaining_second(page)
         await server.set_state("idle")
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         return await page.evaluate(STOP_BUTTONS)
 
     _, stops = asyncio.run(releases_page(tmp_path, idle_early))
@@ -439,7 +488,7 @@ def test_the_stop_button_waits_for_the_orb_to_be_idle_after_the_reply(tmp_path):
         server = await explaining_second(page)
         ref = server.transcript[0]["ref"]
         await server.broadcast({"type": "reply", "req": server.link.sent[0][1], "text": "A panel.", "ref": ref})
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         while_busy = await page.evaluate(STOP_BUTTONS)
         await server.set_state("idle")
         await reverted(page)
@@ -456,7 +505,7 @@ def test_a_reply_or_an_interruption_for_another_request_leaves_the_stop_button_a
         await server.broadcast({"type": "reply", "req": "x", "text": "t", "ref": "releases:999"})
         await server.broadcast({"type": "interrupted", "req": "x", "ref": "releases:999"})
         await server.set_state("idle")
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         return await page.evaluate(STOP_BUTTONS)
 
     _, stops = asyncio.run(releases_page(tmp_path, other_request))
