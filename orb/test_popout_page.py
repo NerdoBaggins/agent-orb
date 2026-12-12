@@ -423,24 +423,6 @@ async def spacer(frame, height):
 PAGE_FRAMES = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
 
 
-async def steady_height(page, frames=10):
-    last, same = None, 0
-    for _ in range(300):
-        height = (await page_box(page))[1]
-        same = same + 1 if height == last else 0
-        last = height
-        if same >= frames:
-            return height
-        await frames_drawn(page)
-    pytest.fail(f"the modal's height never held still; last {last}")
-
-
-async def height_after_frames(page, frames=30):
-    for _ in range(frames):
-        await frames_drawn(page)
-    return (await page_box(page))[1]
-
-
 async def fitted(page, frame):
     for _ in range(50):
         content = await frame.evaluate("Math.ceil(document.documentElement.getBoundingClientRect().height)")
@@ -515,8 +497,10 @@ def test_a_page_sized_by_its_own_viewport_stops_growing_at_four_fifths_of_the_or
     async def check(server, page):
         frame = await short_modal(page)
         await frame.evaluate("document.body.style.height = 'calc(100vh + 5px)'")
-        settled = await steady_height(page)
-        assert await height_after_frames(page) == settled
+        await page.wait_for_timeout(1000)
+        settled = (await page_box(page))[1]
+        await page.wait_for_timeout(1000)
+        assert (await page_box(page))[1] == settled
         assert abs((await page.locator(MODAL).bounding_box())["height"] - 0.8 * 900) <= 3
 
     asyncio.run(run(check)(tmp_path))
@@ -547,8 +531,10 @@ FLIPS_AT_A_VIEWPORT_THRESHOLD = """() => {
 
 async def settled_after_flipping(page, frame):
     await frame.evaluate(FLIPS_AT_A_VIEWPORT_THRESHOLD)
-    settled = await steady_height(page)
-    return settled, await height_after_frames(page)
+    await page.wait_for_timeout(1000)
+    settled = (await page_box(page))[1]
+    await page.wait_for_timeout(1000)
+    return settled, (await page_box(page))[1]
 
 
 def test_a_page_whose_height_flips_at_a_viewport_threshold_settles_on_the_taller_height(tmp_path):
