@@ -60,6 +60,34 @@ async def widget_frame(page):
     return await arrived_frame(page, "/context/index.html")
 
 
+PAGE_FRAMES = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+HANDLED_SO_FAR = "everything the page sent before this has been handled"
+
+
+async def everything_sent_is_handled(page, server):
+    await page.evaluate(PAGE_FRAMES)
+    if await page.evaluate("window.orbPage.orb.ws.readyState === WebSocket.OPEN"):
+        await sentinel_handled(page, server)
+
+
+async def sentinel_handled(page, server):
+    reached = asyncio.Event()
+    handle = server.on_message
+
+    async def marked(message):
+        if message.get("type") == "log" and message.get("text") == HANDLED_SO_FAR:
+            reached.set()
+        else:
+            await handle(message)
+
+    server.on_message = marked
+    try:
+        await page.evaluate("(text) => window.orbPage.send({ type: 'log', text })", HANDLED_SO_FAR)
+        await asyncio.wait_for(reached.wait(), 5)
+    finally:
+        server.on_message = handle
+
+
 async def run_page(tmp_path, panels, act, server=None, device_scale=1):
     server = server or make(tmp_path, voice=True)
     runner = web.AppRunner(server.app)
@@ -83,7 +111,7 @@ async def run_page(tmp_path, panels, act, server=None, device_scale=1):
                 await frame_at(page, f"/{name}/")
             await page.wait_for_function(PANE_SETTLED, timeout=10000)
             await act(page)
-            await page.wait_for_timeout(1500)
+            await everything_sent_is_handled(page, server)
             await b.close()
     finally:
         await runner.cleanup()
@@ -247,7 +275,7 @@ def test_a_page_clicked_before_the_orb_took_focus_back_cannot_take_it_from_anoth
 
 
 LATER = """<!doctype html><body><button id="go" style="width:200px;height:80px"
-  onclick="setTimeout(() => orb.send('a moment later', {speak: false}).catch(() => {}), 1000)">send</button></body>"""
+  onclick="setTimeout(() => orb.send('a moment later', {speak: false}).then(() => { document.title = 'sent'; }, () => { document.title = 'refused'; }), 1000)">send</button></body>"""
 
 
 @pytest.mark.timeout(60)
@@ -259,6 +287,7 @@ def test_a_panel_tabbed_out_of_cannot_send_on_its_last_click(tmp_path):
         await frame.click("#go")
         await page.keyboard.press("Tab")
         seen["focus"] = await page.evaluate("document.activeElement.tagName")
+        await frame.wait_for_function("document.title !== ''", timeout=5000)
 
     server = asyncio.run(run_page(tmp_path, [("later", LATER)], click_then_tab_out))
     assert seen["focus"] != "IFRAME" and server.link.sent == []
