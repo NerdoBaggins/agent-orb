@@ -24,6 +24,17 @@ def listening(server):
     return server.state == "listening"
 
 
+PAGE_FRAMES = "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+SENTINEL_SPEED = 1.37
+
+
+async def all_the_page_sent_is_handled(page, server):
+    await page.wait_for_function("!window.orbPage.ptt.opening", timeout=MIC_OPENS_S * 1000)
+    await page.evaluate(PAGE_FRAMES)
+    await page.evaluate("(speed) => window.orbPage.send({ type: 'speed', value: speed })", SENTINEL_SPEED)
+    await wait_for(lambda: server.speed == SENTINEL_SPEED, timeout=5)
+
+
 def state_after(tmp_path, keys, settled=lambda server: True):
     server = attached(tmp_path)
     seen = {}
@@ -39,7 +50,7 @@ def state_after(tmp_path, keys, settled=lambda server: True):
     async def act(page):
         await keys(page)
         await wait_for(lambda: settled(server), timeout=MIC_OPENS_S)
-        await page.wait_for_timeout(800)
+        await all_the_page_sent_is_handled(page, server)
         seen.update(state=server.state, recording=server.recording is not None, starts=len(starts))
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -252,7 +263,8 @@ def test_a_key_hold_whose_open_the_orb_starts_speaking_during_is_refused_with_a_
         await server.set_state("speaking")
         await page.wait_for_function("document.body.dataset.state === 'speaking'")
         await page.evaluate("(async () => { opens[0].resolve(await real()); })()")
-        await page.wait_for_timeout(800)
+        await page.wait_for_function("document.getElementById('notice').textContent !== ''", timeout=5000)
+        await all_the_page_sent_is_handled(page, server)
         seen.update(starts=len(starts), notice=await notice_text(page))
 
     asyncio.run(run_page(tmp_path, [], act, server))
