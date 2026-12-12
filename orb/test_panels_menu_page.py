@@ -6,7 +6,7 @@ import pytest
 from orb.test_menu_page import open_menu as open_corner
 from orb.test_menu_page import open_settings as open_settings_panel
 from orb.test_panel_bridge import run_page
-from orb.test_server import make
+from orb.test_server import make, wait_for
 
 pytestmark = pytest.mark.browser
 
@@ -136,9 +136,10 @@ def test_the_list_stays_open_when_the_pointer_leaves_and_the_focus_goes_as_a_sys
 
     async def act(page):
         await open_menu(page)
+        await page.clock.install()
         await page.mouse.move(300, 700)
         await page.evaluate("() => document.activeElement && document.activeElement.blur()")
-        await page.wait_for_timeout(2500)
+        await page.clock.run_for(3000)
         seen["list_visible"] = await page.is_visible("#panels-list")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -183,7 +184,7 @@ def test_a_shadowed_row_does_nothing_when_clicked(tmp_path):
     async def act(page):
         await open_menu(page)
         await page.click("#panels-list .panel-menu-row.shadowed .panel-pick")
-        await page.wait_for_timeout(500)
+        await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
         seen["opened"] = await page.evaluate("() => window.orbPage.orb.panels.has('settings')")
         seen["list_still_open"] = not await page.evaluate("() => document.getElementById('panels-list').hidden")
 
@@ -245,7 +246,7 @@ def test_the_open_folder_button_of_a_row_opens_that_rows_folder_when_two_panels_
     async def act(page):
         await open_menu(page)
         await page.click("#panels-list .panel-menu-row:has-text('Z winner') .panel-folder")
-        await page.wait_for_timeout(500)
+        await wait_for(lambda: opened, timeout=5)
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert opened == [winner_root / "dup"]
