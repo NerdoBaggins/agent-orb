@@ -64,11 +64,15 @@ def test_the_orb_stays_drawn_while_the_panels_slide_in(tmp_path):
     assert seen["cleared"] == 0
 
 
+PAINTED_WITHIN_THE_BUDGET = "() => { const c = document.getElementById('orb'); return c.width * c.height <= MAX_CANVAS_PIXELS; }"
+
+
 @pytest.mark.timeout(60)
 def test_a_retina_window_draws_the_orb_canvas_within_the_pixel_budget_rather_than_at_the_displays_ratio(tmp_path):
     seen = {}
 
     async def act(page):
+        await page.wait_for_function(PAINTED_WITHIN_THE_BUDGET, timeout=5000)
         seen.update(await page.evaluate("""() => { const c = document.getElementById('orb'); const r = c.parentElement.getBoundingClientRect();
           return {pixels: c.width * c.height, full: Math.floor(r.width * devicePixelRatio) * Math.floor(r.height * devicePixelRatio), budget: MAX_CANVAS_PIXELS}; }"""))
 
