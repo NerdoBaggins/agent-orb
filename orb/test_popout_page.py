@@ -374,10 +374,14 @@ async def spacer(frame, height):
     await frame.evaluate(f"document.getElementById('spacer').style.height = '{height}px'")
 
 
+PAGE_FRAMES = "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))"
+
+
 async def fitted(page, frame):
     for _ in range(50):
         content = await frame.evaluate("Math.ceil(document.documentElement.getBoundingClientRect().height)")
         if abs((await page_box(page))[1] - content) <= 1:
+            await frame.evaluate(PAGE_FRAMES)
             return content
         await asyncio.sleep(0.1)
     pytest.fail(f"the modal is {(await page_box(page))[1]} high around {content} of content")

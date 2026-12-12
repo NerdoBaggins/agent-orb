@@ -1,6 +1,7 @@
 import json
 import socket
 import stat
+import struct
 import sys
 import threading
 import time
@@ -8,7 +9,7 @@ import time
 import pytest
 
 from orb import engine_wire
-from orb.engine_wire import CopyKind, HostRecord, Link, WireBroken, WireTimeout
+from orb.engine_wire import CopyKind, HostRecord, Link, WireBroken, WireClosed, WireTimeout
 
 
 def make_copy(root, version="1.0.0", git=None):
@@ -221,10 +222,53 @@ def test_a_request_the_host_does_not_answer_in_time_raises_a_timeout_and_closes_
         link.request({"op": "ping"}, 0.3)
 
 
-def test_a_request_the_host_hangs_up_on_raises_broken(linked):
+def test_a_request_the_host_hangs_up_on_raises_closed(linked):
     link, host = linked
     host.close()
-    with pytest.raises(WireBroken):
+    with pytest.raises(WireClosed):
+        link.request({"op": "ping"}, 5)
+
+
+def reset(host):
+    host.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    host.close()
+
+
+@pytest.fixture
+def linked_over_tcp():
+    listener = socket.create_server(("127.0.0.1", 0))
+    ours = socket.create_connection(listener.getsockname())
+    host, _ = listener.accept()
+    listener.close()
+    link = Link(ours)
+    yield link, host
+    link.close()
+    host.close()
+
+
+def test_a_request_sent_to_a_host_that_reset_raises_closed(linked_over_tcp):
+    link, host = linked_over_tcp
+    reset(host)
+    with pytest.raises(WireClosed):
+        link.request({"op": "ping"}, 5)
+
+
+def test_a_request_the_host_resets_after_reading_it_raises_closed(linked_over_tcp):
+    link, host = linked_over_tcp
+
+    def read_then_reset():
+        host.recv(1024)
+        reset(host)
+
+    threading.Thread(target=read_then_reset, daemon=True).start()
+    with pytest.raises(WireClosed):
+        link.request({"op": "ping"}, 5)
+
+
+def test_a_request_the_host_stops_sending_on_raises_closed(linked):
+    link, host = linked
+    host.shutdown(socket.SHUT_WR)
+    with pytest.raises(WireClosed):
         link.request({"op": "ping"}, 5)
 
 
@@ -263,11 +307,12 @@ def test_a_streamed_request_the_host_hangs_up_on_midway_raises_broken(linked):
 
 
 @pytest.mark.parametrize("sent", [b"not json\n", b"[1]\n"])
-def test_a_reply_that_is_not_an_object_raises_broken(linked, sent):
+def test_a_reply_that_is_not_an_object_raises_broken_and_not_closed(linked, sent):
     link, host = linked
     host.sendall(sent)
-    with pytest.raises(WireBroken, match="something that is not"):
+    with pytest.raises(WireBroken, match="something that is not") as raised:
         link.request({"op": "ping"}, 5)
+    assert not isinstance(raised.value, WireClosed)
 
 
 @pytest.mark.parametrize("answer", [{}, {"ok": False}, {"ok": 1}, {"error": "x"}])
