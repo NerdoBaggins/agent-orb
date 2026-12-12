@@ -54,8 +54,10 @@ class Channel:
                 return json.loads(self.record_path.read_text(encoding="utf-8"))
             except (FileNotFoundError, PermissionError):
                 time.sleep(0.05)
+        exited = self.proc.poll()
         self.proc.kill()
-        raise AssertionError(f"no channel.json at {self.record_path}; stderr: {''.join(self.logged)}")
+        state = f"had exited with code {exited}" if exited is not None else "was still running"
+        raise AssertionError(f"no channel.json at {self.record_path}; the channel {state}; stderr: {''.join(self.logged)}")
 
     def initialize(self, timeout=10):
         self.rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}}})
@@ -98,6 +100,14 @@ def channel(tmp_path):
 
 def good_headers(ch):
     return {"X-Orb-Secret": ch.record()["secret"], "Content-Type": "application/json"}
+
+
+def test_a_record_that_never_appears_is_reported_with_whether_the_channel_had_exited(tmp_path):
+    repo, home = tmp_path / "repo", tmp_path / "home"
+    repo.mkdir(), home.mkdir()
+    quits = Channel(repo, home, {"COPILOT_CLI": "1"})
+    with pytest.raises(AssertionError, match="the channel had exited with code 0"):
+        quits.record(timeout=1)
 
 
 def test_repo_id_matches_the_python_derivation(channel, tmp_path):
