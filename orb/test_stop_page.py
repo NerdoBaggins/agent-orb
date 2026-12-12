@@ -9,9 +9,14 @@ pytestmark = [pytest.mark.browser, pytest.mark.timeout(60)]
 
 pytest.importorskip("playwright.async_api")
 
-from orb.test_panel_bridge import browser, playwright  # noqa: E402
+from orb.test_panel_bridge import SNAPSHOT_APPLIED, browser, playwright  # noqa: E402
 
 IDLE_SESSION = {"type": "session", "busy": False, "doing": None, "feed": [], "order": [], "unread": 0}
+
+
+async def handled_so_far(server, page, marker):
+    await server.notify("info", marker)
+    await page.wait_for_function("(marker) => document.getElementById('notice').textContent === marker", arg=marker, timeout=5000)
 
 
 async def caption_after_stop_and_end(tmp_path, start, end):
@@ -26,12 +31,13 @@ async def caption_after_stop_and_end(tmp_path, start, end):
             b = await browser(p)
             page = await b.new_page()
             await page.goto(f"http://127.0.0.1:{server.port}/?token={TOKEN}")
-            await page.wait_for_timeout(500)
+            await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
             await server.broadcast(start)
+            await handled_so_far(server, page, "the turn started")
             await page.click("#stop")
             stopping = await page.text_content("#caption")
             await server.broadcast(end)
-            await page.wait_for_timeout(500)
+            await handled_so_far(server, page, "the turn ended")
             ended = await page.text_content("#caption")
             await b.close()
     finally:

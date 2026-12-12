@@ -4,7 +4,7 @@ import json
 import playwright.async_api
 import pytest
 
-from orb.test_panel_bridge import run_page
+from orb.test_panel_bridge import PANE_SETTLED, SNAPSHOT_APPLIED, arrived_frame, run_page
 from orb.test_server import make
 from orb.test_server_widgets import installed_widget, saved
 
@@ -12,6 +12,9 @@ pytestmark = pytest.mark.browser
 
 BOX = "(sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }"
 MENU_CORNER_WIDTH = 50
+SETTLE_MS = 5000
+MODE_IS = "(mode) => window.orbPage.panelsUi.mode === mode"
+ARRANGING = "() => window.orbPage.widgetsUi.arranging"
 PANEL = "<!doctype html><body style='margin:0;height:100vh'><p>a panel</p></body>"
 TASKS = [{"description": "Review the branch", "kind": "agent", "startedAt": "2026-12-07T10:00:00Z"},
          {"description": "Full suite", "kind": "shell", "startedAt": None}]
@@ -58,12 +61,16 @@ def inside(inner, outer):
             and inner["x"] + inner["w"] <= outer["x"] + outer["w"] + 1 and inner["y"] + inner["h"] <= outer["y"] + outer["h"] + 1)
 
 
+async def frames_drawn(page):
+    await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
 async def drag(page, x, y, dx, dy):
     await page.mouse.move(x, y)
     await page.mouse.down()
     await page.mouse.move(x + dx, y + dy, steps=4)
     await page.mouse.up()
-    await page.wait_for_timeout(400)
+    await frames_drawn(page)
 
 
 def attached(tmp_path, voice=False):
@@ -81,7 +88,7 @@ def with_widget(tmp_path, name="clock", **manifest):
 async def show_widget(server, page, name="clock"):
     await server.widget_on(name)
     await page.wait_for_selector(".widget iframe")
-    await page.wait_for_timeout(300)
+    await arrived_frame(page, f"/{name}/")
 
 
 @pytest.mark.timeout(60)
@@ -90,11 +97,12 @@ def test_hovering_the_button_opens_nothing_and_clicking_it_opens_and_closes_the_
 
     async def act(page):
         await page.hover("#menu-button")
-        await page.wait_for_timeout(500)
+        await frames_drawn(page)
         seen["hovered"] = await menu_open(page)
+        await page.clock.install()
         await page.click("#menu-button")
         await page.mouse.move(300, 700)
-        await page.wait_for_timeout(1500)
+        await page.clock.run_for(2000)
         seen["clicked"] = await menu_open(page)
         await page.click("#menu-button")
         seen["again"] = await menu_open(page)
@@ -195,13 +203,13 @@ def test_running_tasks_are_listed_in_the_menu_and_counted_nowhere_on_the_closed_
 
     async def act(page):
         await server.broadcast({"type": "background", "tasks": TASKS})
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("() => document.querySelectorAll('#tasks-list .task-desc').length === 2", timeout=SETTLE_MS)
         seen["button"] = (await page.text_content("#menu-button")).strip()
         await open_menu(page)
         seen["heading"] = await page.text_content("#running-title")
         seen["rows"] = await page.locator("#tasks-list .task-desc").all_text_contents()
         first = await page.text_content("#tasks-list .task-age")
-        await page.wait_for_timeout(2100)
+        await page.wait_for_function("(first) => document.querySelector('#tasks-list .task-age').textContent !== first", arg=first, timeout=SETTLE_MS)
         seen["ticks"] = await page.text_content("#tasks-list .task-age") != first
 
     async def recent(page):
@@ -221,7 +229,7 @@ def test_the_running_section_shows_in_the_open_menu_only_while_tasks_are_running
         await open_menu(page)
         for step, tasks in (("none", []), ("some", TASKS), ("none again", [])):
             await server.broadcast({"type": "background", "tasks": tasks})
-            await page.wait_for_timeout(300)
+            await page.locator("#menu-running").wait_for(state="visible" if tasks else "hidden", timeout=SETTLE_MS)
             seen[step] = await page.is_visible("#menu-running")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -242,11 +250,14 @@ def test_the_running_list_is_redrawn_each_second_only_while_the_menu_is_open(tmp
     seen = {}
 
     async def act(page):
+        await page.clock.install()
+        await page.reload()
+        await page.wait_for_function(SNAPSHOT_APPLIED, timeout=SETTLE_MS)
         await page.evaluate(COUNT_REDRAWS)
-        await page.wait_for_timeout(2100)
+        await page.clock.run_for(2100)
         seen["closed"] = await page.evaluate(REDRAWS)
-        await open_menu(page)
-        await page.wait_for_timeout(2100)
+        await page.click("#menu-button")
+        await page.clock.run_for(2100)
         seen["open"] = await page.evaluate(REDRAWS) >= 2
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -280,7 +291,8 @@ def test_the_closed_button_badges_unread_replies_and_mute(tmp_path):
         seen["before"] = await badges(page)
         await server.broadcast({"type": "session", "busy": False, "doing": None, "feed": [], "order": [], "unread": 3, "since": None})
         await server.broadcast({"type": "voice", "on": False})
-        await page.wait_for_timeout(400)
+        await page.locator("#badge-unread").wait_for(state="visible", timeout=SETTLE_MS)
+        await page.locator("#badge-muted").wait_for(state="visible", timeout=SETTLE_MS)
         seen["after"] = await badges(page)
         seen["count"] = await page.text_content("#badge-unread")
         seen["title"] = await page.get_attribute("#menu-button", "title")
@@ -300,7 +312,7 @@ def test_the_wake_word_rings_the_button_and_is_named_in_its_title_and_the_menu(t
 
     async def act(page):
         await server.broadcast({"type": "wake", "wake": {"phrase": "hey orb", "voice_auth": True}})
-        await page.wait_for_timeout(400)
+        await page.wait_for_function("() => document.getElementById('menu-button').classList.contains('wake')", timeout=SETTLE_MS)
         seen["ring"] = "wake" in (await page.get_attribute("#menu-button", "class") or "")
         seen["title"] = await page.get_attribute("#menu-button", "title")
         await open_menu(page)
@@ -330,7 +342,8 @@ def test_the_link_notice_still_shows_when_a_panel_fills_the_window(tmp_path):
 
     async def act(page):
         await page.dblclick(".tab")
-        await page.wait_for_timeout(600)
+        await page.wait_for_function(MODE_IS, arg="panel", timeout=SETTLE_MS)
+        await page.wait_for_function(PANE_SETTLED, timeout=SETTLE_MS)
         seen["notice"] = await page.is_visible("#link-trouble")
         seen["button"] = await page.is_visible("#menu-button")
         await open_menu(page)
@@ -347,7 +360,9 @@ def test_in_split_view_the_button_menu_and_link_notice_sit_inside_the_orbs_side(
 
     async def act(page):
         await page.set_viewport_size({"width": width, "height": 900})
-        await page.wait_for_timeout(900)
+        await page.wait_for_function("(width) => window.innerWidth === width", arg=width, timeout=SETTLE_MS)
+        await page.wait_for_function(PANE_SETTLED, timeout=SETTLE_MS)
+        await frames_drawn(page)
         pane = await box(page, "#orb-pane")
         seen["notice"] = inside(await box(page, "#link-trouble"), pane)
         await open_menu(page)
@@ -367,7 +382,8 @@ def test_a_menu_longer_than_the_window_stays_inside_it_and_scrolls_to_its_last_c
     async def act(page):
         await server.broadcast({"type": "background", "tasks": TASKS * 4})
         await page.set_viewport_size({"width": 1000, "height": 300})
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("() => window.innerHeight === 300 && document.querySelectorAll('#tasks-list .task-desc').length === 8", timeout=SETTLE_MS)
+        await frames_drawn(page)
         await open_menu(page)
         menu = await box(page, "#menu")
         seen["inside"] = menu["y"] + menu["h"] <= 300
@@ -399,10 +415,10 @@ def test_the_panels_on_screen_row_hides_the_open_panels_and_brings_them_back(tmp
     seen = {}
 
     async def act(page):
-        for step in ("hidden", "back"):
+        for step, state in (("hidden", "hidden"), ("back", "visible")):
             await open_menu(page)
             await page.click("#panels-view")
-            await page.wait_for_timeout(600)
+            await page.locator("#panels").wait_for(state=state, timeout=SETTLE_MS)
             seen[step] = await page.is_visible("#panels")
 
     asyncio.run(run_page(tmp_path, [("demo", PANEL)], act, make(tmp_path)))
@@ -427,7 +443,7 @@ def test_the_set_once_controls_are_in_the_settings_panel_and_survive_it_closing(
         await page.click("#settings-toggle")
         await page.wait_for_function("() => !window.orbPage.orb.panels.has('settings')")
         await server.broadcast({"type": "skin_size", "value": 1.5})
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("() => window.orbPage.orb.size === 1.5", timeout=SETTLE_MS)
         await open_settings(page)
         seen["again"] = await shown(page)
         seen["size"] = await page.text_content("#builtin-settings #size-value")
@@ -604,7 +620,7 @@ def test_a_covered_widget_that_failed_says_why_on_its_cover(tmp_path):
         await show_widget(server, page)
         seen["fine"] = await page.get_attribute(".widget-cover-move", "title")
         await server.broadcast({"type": "page_status", "kind": "widget", "name": "clock", "error": "page gone"})
-        await page.wait_for_timeout(300)
+        await page.wait_for_function("() => document.querySelector('.widget-cover-move').title.includes('page gone')", timeout=SETTLE_MS)
         seen["failed"] = await page.get_attribute(".widget-cover-move", "title")
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -622,7 +638,8 @@ def test_a_panel_taking_the_whole_window_ends_arranging(tmp_path):
         await page.dblclick(".tab")
         seen["arranging"] = await page.evaluate("window.orbPage.widgetsUi.arranging")
         await arrange(page)
-        await page.wait_for_timeout(600)
+        await page.wait_for_function(f"() => ({ARRANGING})() && window.orbPage.panelsUi.mode === 'split'", timeout=SETTLE_MS)
+        await page.wait_for_function(PANE_SETTLED, timeout=SETTLE_MS)
         seen["from_full_panel"] = (await page.evaluate("window.orbPage.panelsUi.mode"), await page.is_visible(".widget-cover"))
 
     asyncio.run(run_page(tmp_path, [("demo", PANEL)], act, server))
@@ -731,7 +748,8 @@ def test_a_notice_stays_off_a_panel_that_fills_the_window(tmp_path):
 
     async def act(page):
         await page.dblclick(".tab")
-        await page.wait_for_timeout(600)
+        await page.wait_for_function(MODE_IS, arg="panel", timeout=SETTLE_MS)
+        await page.wait_for_function(PANE_SETTLED, timeout=SETTLE_MS)
         await say_notice(server, page)
         seen["notice"] = await page.is_visible("#notice")
 
@@ -802,7 +820,7 @@ def test_the_unread_row_in_the_menu_is_written_in_a_colour_other_than_its_backgr
     async def act(page):
         await page.evaluate("() => { document.hasFocus = () => false; }")
         await server.broadcast({"type": "session", "busy": False, "doing": None, "feed": [], "order": [], "unread": 3, "since": None})
-        await page.wait_for_timeout(400)
+        await page.wait_for_function("() => document.getElementById('bar-unread').textContent.includes('3 new')", timeout=SETTLE_MS)
         await open_menu(page)
         seen.update(await page.evaluate("""() => { const s = getComputedStyle(document.getElementById('bar-unread'));
             return {text: s.color, background: s.backgroundColor}; }"""))
@@ -866,7 +884,8 @@ def test_while_arranging_the_menu_button_reads_done_in_the_kept_clear_corner_and
         await page.set_viewport_size({"width": 1000, "height": 700})
         await show_widget(server, page, "context")
         await arrange(page)
-        await page.wait_for_timeout(600)
+        await page.wait_for_function(ARRANGING, timeout=SETTLE_MS)
+        await page.evaluate(BUTTON_STOPPED_SLIDING)
         seen["reads"] = await button_reads(page)
         seen["named"] = await page.get_attribute("#menu-button", "aria-label")
         seen.update(await page.evaluate(BUTTON_FIT))
