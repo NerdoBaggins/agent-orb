@@ -6,8 +6,8 @@ import pytest
 from orb.config import private_config_path
 from orb.test_menu_page import open_menu
 from orb.test_menu_page import open_settings as open_settings_panel
-from orb.test_panel_bridge import run_page
-from orb.test_server import make
+from orb.test_panel_bridge import SNAPSHOT_APPLIED, run_page
+from orb.test_server import make, wait_for
 
 pytestmark = pytest.mark.browser
 
@@ -145,7 +145,7 @@ def test_each_section_and_the_defaults_block_has_a_speaker_that_asks_the_agent_t
         await open_settings(page)
         seen["count"] = await page.locator("#builtin-settings .rn-explain").count()
         await page.click(section("skin", ".rn-explain"))
-        await page.wait_for_timeout(1000)
+        await wait_for(lambda: server.link.sent and server.transcript, timeout=5)
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["count"] == 5
@@ -392,7 +392,7 @@ def test_settings_opens_and_its_sections_open_without_an_error_when_the_browser_
         await page.add_init_script("Object.defineProperty(window, 'localStorage', "
                                    "{get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); }})")
         await page.reload()
-        await page.wait_for_timeout(800)
+        await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
         await open_settings(page)
         seen["opened"] = await expanded(page)
         await page.click("#builtin-settings .settings-sec-toggle")
