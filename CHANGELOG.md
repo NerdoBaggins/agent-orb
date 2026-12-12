@@ -5,12 +5,72 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
-- Panel tabs narrow as more open, and past a minimum width a "⌄ N more" button lists every open tab with a filter.
-  The mouse wheel scrolls the tab bar and the panel shown is kept in view. Drag a tab to move it; the order is kept for
+## 0.9.0 — 2026-12-11
+
+### Upgrading
+
+- The orb's Chrome now runs with every extension turned off, including one you installed in its profile on purpose.
+  Quit the orb's Chrome once and open the orb again for this to take effect
+  ([#657](https://github.com/NerdoBaggins/agent-orb/issues/657)).
+- Panel tabs now sit in `#tab-strip` inside `#tabs`, which no longer scrolls itself, and a tab is 72 to 220 pixels
+  wide. A theme that styled `#tabs > .tab` or relied on `#tabs` scrolling should target `#tab-strip` instead
+  ([#636](https://github.com/NerdoBaggins/agent-orb/issues/636)).
+
+### Added
+
+- Panel tabs narrow as more open, and past a minimum width a "⌄ N more" button lists every open tab with a filter. The
+  mouse wheel scrolls the tab bar and the panel shown is kept in view. Drag a tab to move it; the order is kept for
   this repo in your config (`tab_order`) ([#636](https://github.com/NerdoBaggins/agent-orb/issues/636)).
-- When more than one session of the repo is running (Copilot, or Claude Code including its worktrees), the orb names the one it is attached to in faint text. Settings → session name places it at the top, under the orb, or in a corner, where it keeps clear of widgets.
-- A Copilot running in the repo whose on-screen session has not loaded the orb now says so, instead of saying to start Copilot.
-- `orb open` on an orb whose window was just closed no longer leaves a dead window when the server was about to stop: it gives the reopened window the full 20 seconds to connect, and starts a new server if the old one has already stopped.
+- When more than one session of the repo is running (Copilot, or Claude Code including its worktrees), the orb names
+  the one it is attached to in faint text. Settings → session name places it at the top, under the orb, or in a
+  corner, where it keeps clear of widgets ([#532](https://github.com/NerdoBaggins/agent-orb/issues/532),
+  [#618](https://github.com/NerdoBaggins/agent-orb/issues/618)).
+
+### Fixed
+
+- Under Copilot, when one Copilot hosts several sessions of the repo, the orb attaches to the session Copilot is
+  showing, and follows when another is brought forward; before, it stayed with whichever session loaded the orb first
+  ([#529](https://github.com/NerdoBaggins/agent-orb/issues/529)).
+- When a Copilot is running in the repo but no orb extension answers, the orb says Copilot is running and has not
+  loaded the orb, to allow the extension or restart Copilot with the plugin, rather than to start Copilot
+  ([#532](https://github.com/NerdoBaggins/agent-orb/issues/532)).
+- On macOS, iCloud Passwords no longer offers AutoFill on the orb's type box: the orb's window no longer runs the
+  extensions Chrome sync installed into its profile, and the box asks the browser not to autofill or correct it
+  ([#657](https://github.com/NerdoBaggins/agent-orb/issues/657)).
+- `orb open` on an orb whose window was just closed no longer leaves a dead window when the server was about to stop:
+  it gives the reopened window the full 20 seconds to connect, and starts a new server if the old one has already
+  stopped ([#649](https://github.com/NerdoBaggins/agent-orb/issues/649)). Those 20 seconds now count from when the
+  server starts listening, so a slow start no longer uses them up before the first window can connect
+  ([#658](https://github.com/NerdoBaggins/agent-orb/issues/658)).
+- On Windows, the orb's link to its agent session, Copilot's or Claude Code's, no longer dies when its record file is
+  held open while it is replaced: it tries again for about two seconds, and if that fails it lets go and binds again
+  three seconds later ([#630](https://github.com/NerdoBaggins/agent-orb/issues/630)).
+- A panel or widget fed by a feed that writes its output in more than one step (a shell redirect, or a script that
+  truncates and then writes) no longer flashes "kept the last data; data.json is not JSON" while the orb's own run of
+  that feed is going: output that run changes is read once the run ends, so a feed that writes early and keeps running
+  shows its new data when it exits ([#551](https://github.com/NerdoBaggins/agent-orb/issues/551)).
+- A pop-out modal follows its page's content height reliably, including a page that animates its height
+  ([#446](https://github.com/NerdoBaggins/agent-orb/issues/446)).
+- Speech that has already run out of time is refused before it reaches the engine, so a healthy engine is no longer
+  retired, with its connections hung up, for a request that came too late
+  ([#652](https://github.com/NerdoBaggins/agent-orb/issues/652)).
+- In a streamed reply, after a speech engine is replaced, its replacement's start-up no longer counts against the
+  30-second silence limit, so an engine slower to load than that speaks instead of being abandoned in turn
+  ([#561](https://github.com/NerdoBaggins/agent-orb/issues/561)).
+- Two overlapping starts of a stopped engine launch it once, instead of leaving a stray engine process running
+  ([#673](https://github.com/NerdoBaggins/agent-orb/issues/673)).
+- An orb that connects to an engine host just as the host shuts down for being idle starts a new host instead of
+  failing (seen on Windows as `WinError 10054`); a host that answers with something unreadable is reported as that,
+  not as one that kept shutting down ([#646](https://github.com/NerdoBaggins/agent-orb/issues/646),
+  [#669](https://github.com/NerdoBaggins/agent-orb/issues/669)).
+- On Linux and macOS, `orb engines stop` waits for an engine that was still loading, so it is gone when the command
+  returns ([#538](https://github.com/NerdoBaggins/agent-orb/issues/538)).
+
+### Thanks
+
+- [ceeeeb-hao](https://github.com/ceeeeb-hao), for tracing the parallel test hang to Playwright
+  ([microsoft/playwright-python#3399](https://github.com/microsoft/playwright-python/issues/3399)); the fix shipped in
+  0.7.0 ([#166](https://github.com/NerdoBaggins/agent-orb/issues/166)).
 
 ## 0.8.0 — 2026-12-11
 
