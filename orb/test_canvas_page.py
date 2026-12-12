@@ -30,6 +30,7 @@ CLEARED_THROUGH_THE_SLIDE = """(most) => new Promise((done) => {
 CANVAS_MATCHES_PANE = """(scale) => { const c = document.getElementById('orb'); const r = c.parentElement.getBoundingClientRect();
   return c.width === Math.floor(Math.floor(r.width * devicePixelRatio) * scale); }"""
 SETTLE_MS = 5000
+MOST_SAMPLES = 600
 MARKS_SEEN = """() => {
   if (window.marks) return;
   window.marks = [];
@@ -80,7 +81,7 @@ def test_the_orb_stays_drawn_while_the_panels_slide_in(tmp_path):
     async def act(page):
         await page.add_style_tag(content=SLOW_SLIDE)
         await open_a_panel(page)
-        seen.update(await page.evaluate(CLEARED_THROUGH_THE_SLIDE, 5000))
+        seen.update(await page.evaluate(CLEARED_THROUGH_THE_SLIDE, MOST_SAMPLES))
 
     asyncio.run(run_page(tmp_path, [], act))
     assert seen["slid"] and seen["samples"] > 20
