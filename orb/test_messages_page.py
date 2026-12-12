@@ -51,7 +51,7 @@ async def told(server, page, message):
     mark = await page.evaluate("window.marks.length")
     await server.broadcast(message)
     await server.broadcast({"type": "test-mark", "n": mark})
-    await page.wait_for_function("(n) => (window.marks || []).includes(n)", arg=mark, timeout=SETTLE_MS)
+    await page.wait_for_function("(n) => window.marks.includes(n)", arg=mark, timeout=SETTLE_MS)
 
 
 def silence(seconds):
