@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orb import PLUGIN_ROOT, engine_wire, engines
-from orb.engine_wire import Link, WireBroken, WireError, WireTimeout
+from orb.engine_wire import Link, WireBroken, WireClosed, WireError, WireTimeout
 from orb.state import kill_pid, pid_alive
 from orb.engines import CALL_TIMEOUT_S, EngineError, EngineTimeout, Manifest, load_settings, require_plugin_root, resolve, unreported
 
@@ -281,7 +281,7 @@ def ask(link: Link, attachment: Attachment, message: dict, timeout: float) -> di
 def attach_reply_unless_leaving(link: Link, attachment: Attachment, message: dict) -> dict | None:
     try:
         reply = link.request(message, ATTACH_TIMEOUT_S)
-    except WireBroken:
+    except WireClosed:
         return None
     except WireError as e:
         raise wire_failure(attachment, e)
