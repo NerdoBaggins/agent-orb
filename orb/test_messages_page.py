@@ -51,7 +51,7 @@ async def told(server, page, message):
     mark = await page.evaluate("window.marks.length")
     await server.broadcast(message)
     await server.broadcast({"type": "test-mark", "n": mark})
-    await page.wait_for_function("(n) => window.marks.includes(n)", arg=mark, timeout=SETTLE_MS)
+    await page.wait_for_function("(n) => (window.marks || []).includes(n)", arg=mark, timeout=SETTLE_MS)
 
 
 def silence(seconds):
@@ -371,7 +371,9 @@ def test_a_panel_data_message_reaches_the_panels_page(tmp_path):
 
     async def act(page):
         await told(server, page, {"type": "panel_data", "name": "shown", "data": {"title": "fresh"}, "at": 1})
-        seen["out"] = await (await frame_of(page, "shown")).text_content("#out")
+        frame = await frame_of(page, "shown")
+        await frame.wait_for_function("() => document.getElementById('out').textContent !== 'none'", timeout=SETTLE_MS)
+        seen["out"] = await frame.text_content("#out")
 
     asyncio.run(run_page(tmp_path, [("shown", DATA_SHOWN)], act, server))
     assert seen["out"] == "fresh"
@@ -432,7 +434,9 @@ def test_a_widget_data_message_reaches_the_widgets_page(tmp_path):
     async def act(page):
         await show_widget(server, page)
         await told(server, page, {"type": "widget_data", "name": "clock", "data": {"title": "fresh"}, "at": 1})
-        seen["out"] = await (await frame_of(page, "clock")).text_content("#out")
+        frame = await frame_of(page, "clock")
+        await frame.wait_for_function("() => document.getElementById('out').textContent !== 'none'", timeout=SETTLE_MS)
+        seen["out"] = await frame.text_content("#out")
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["out"] == "fresh"
