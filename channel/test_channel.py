@@ -102,12 +102,18 @@ def good_headers(ch):
     return {"X-Orb-Secret": ch.record()["secret"], "Content-Type": "application/json"}
 
 
-def test_a_record_that_never_appears_is_reported_with_whether_the_channel_had_exited(tmp_path):
+def test_a_record_that_never_appears_from_a_channel_that_quit_says_it_had_exited(tmp_path):
     repo, home = tmp_path / "repo", tmp_path / "home"
     repo.mkdir(), home.mkdir()
     quits = Channel(repo, home, {"COPILOT_CLI": "1"})
+    quits.proc.wait(10)
     with pytest.raises(AssertionError, match="the channel had exited with code 0"):
-        quits.record(timeout=1)
+        quits.record(timeout=0)
+
+
+def test_a_record_that_never_appears_from_a_live_channel_says_it_was_still_running(channel):
+    with pytest.raises(AssertionError, match="the channel was still running"):
+        channel.record(timeout=0)
 
 
 def test_repo_id_matches_the_python_derivation(channel, tmp_path):
