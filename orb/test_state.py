@@ -391,3 +391,20 @@ def test_a_stop_without_a_session_or_transcript_keeps_the_progress_already_recor
     state.record_stop_progress(folder, "s1", "/t/x.jsonl", state.StopProgress(9, frozenset({"r1"}), Walk("r1", True, False), "m1"))
     state.record_stop_progress(folder, session, transcript, state.StopProgress())
     assert state.read_stop_progress(folder, "s1", "/t/x.jsonl") == (9, {"r1"}, Walk("r1", True, False), "m1")
+
+
+def test_descendants_are_every_process_below_the_root_however_deep_and_none_beside_it():
+    assert sorted(state.descendants({1: [2, 3], 2: [4], 4: [5], 9: [10]}, 1)) == [2, 3, 4, 5]
+
+
+def test_descendants_end_on_a_parent_loop_a_reused_pid_can_leave():
+    assert sorted(state.descendants({1: [2], 2: [1, 3], 3: [2]}, 1)) == [2, 3]
+
+
+def test_a_root_with_no_children_has_no_descendants():
+    assert state.descendants({2: [3]}, 1) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Toolhelp32 snapshot is Windows only")
+def test_the_windows_snapshot_lists_this_process_under_its_parent():
+    assert os.getpid() in state.windows_children()[os.getppid()]
