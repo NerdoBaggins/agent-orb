@@ -6,10 +6,29 @@ import pytest
 
 from orb.test_menu_page import open_settings
 from orb.test_panel_bridge import run_page
-from orb.test_server import make, skinned
+from orb.test_server import make, skinned, wait_for
 from orb.test_server_themes import hud
 
 pytestmark = pytest.mark.browser
+
+
+SETTLE_MS = 5000
+MARKS_SEEN = """() => {
+  if (window.marks) return;
+  window.marks = [];
+  window.orbPage.orb.ws.addEventListener("message", (e) => {
+    if (typeof e.data !== "string") return;
+    const m = JSON.parse(e.data);
+    if (m.type === "test-mark") window.marks.push(m.n);
+  });
+}"""
+
+
+async def page_caught_up(server, page):
+    await page.evaluate(MARKS_SEEN)
+    mark = await page.evaluate("window.marks.length")
+    await server.broadcast({"type": "test-mark", "n": mark})
+    await page.wait_for_function("(n) => (window.marks || []).includes(n)", arg=mark, timeout=SETTLE_MS)
 
 
 async def picked(page, select):
@@ -29,7 +48,7 @@ def test_a_pickers_message_refills_the_selects_and_keeps_the_skin_and_theme_in_u
 
     async def installed_change(page):
         await server.broadcast({"type": "pickers", "skins": ["pulse", "aurora"], "themes": ["default", "glass"]})
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         seen["skin"] = await picked(page, "skin-select")
         seen["theme"] = await picked(page, "theme-select")
 
@@ -52,7 +71,7 @@ def test_the_pickers_stay_shown_when_only_one_other_skin_and_theme_remain_beside
     async def removed(page):
         await open_settings(page)
         await server.broadcast({"type": "pickers", "skins": ["pulse"], "themes": ["default"]})
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         seen["skin"] = await shown(page, "skin-select")
         seen["theme"] = await shown(page, "theme-select")
 
@@ -69,10 +88,10 @@ def test_the_skin_key_moves_off_a_skin_whose_folder_was_removed_to_the_one_left(
     async def removed(page):
         shutil.rmtree(tmp_path / "home" / ".config" / "orb" / "skins" / "neb")
         await server.refresh_pickers()
-        await page.wait_for_timeout(500)
+        await page_caught_up(server, page)
         await page.click("body")
         await page.keyboard.press("KeyB")
-        await page.wait_for_timeout(500)
+        await wait_for(lambda: server.skin.name != "neb", timeout=SETTLE_MS / 1000)
 
     asyncio.run(run_page(tmp_path, [], removed, server))
     assert server.skin.name == "pulse"
@@ -115,7 +134,7 @@ def test_the_note_on_a_theme_just_chosen_is_shown_in_the_notice(tmp_path):
 
     async def act(page):
         await server.set_theme("hud")
-        await page.wait_for_timeout(2000)
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes('jarvis-hud skin')", timeout=SETTLE_MS)
         seen["notice"] = await page.text_content("#notice")
 
     asyncio.run(run_page(tmp_path, [], act, server))
