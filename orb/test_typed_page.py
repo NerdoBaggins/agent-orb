@@ -370,7 +370,7 @@ def test_releasing_the_talk_key_after_clicking_into_the_box_stops_listening(tmp_
 
 
 @pytest.mark.timeout(60)
-def test_the_talk_key_ends_a_hold_a_tap_left_listening(tmp_path):
+def test_the_talk_key_ends_a_hold_whose_key_up_was_lost(tmp_path):
     server = attached(tmp_path)
     seen = {}
 
