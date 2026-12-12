@@ -5,7 +5,7 @@ import pytest
 
 from orb.config import private_config_path
 from orb.test_panel_bridge import run_page
-from orb.test_server import BACKGROUND, make, skinned
+from orb.test_server import BACKGROUND, make, skinned, wait_for
 
 pytestmark = pytest.mark.browser
 
@@ -18,7 +18,7 @@ def test_pressing_an_options_key_saves_its_next_choice(tmp_path):
     async def press(page):
         await page.click("body")
         await page.keyboard.press("KeyB")
-        await page.wait_for_timeout(500)
+        await wait_for(lambda: server.snapshot()["skin"]["values"] == {"background": "hud"}, timeout=5)
 
     asyncio.run(run_page(tmp_path, [], press, server))
     assert server.snapshot()["skin"]["values"] == {"background": "hud"}
@@ -35,7 +35,7 @@ def test_picking_a_choice_in_an_options_select_saves_it(tmp_path):
           s.value = "eye";
           s.dispatchEvent(new Event("change"));
         }""")
-        await page.wait_for_timeout(500)
+        await wait_for(lambda: server.snapshot()["skin"]["values"] == {"background": "eye"}, timeout=5)
 
     asyncio.run(run_page(tmp_path, [], pick, server))
     assert server.snapshot()["skin"]["values"] == {"background": "eye"}
