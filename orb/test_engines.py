@@ -570,6 +570,35 @@ def test_an_engine_that_dies_mid_session_is_restarted_for_the_next_render(tmp_pa
     tts.close()
 
 
+class Stopped:
+    alive = False
+
+
+class Running:
+    alive = True
+
+
+def test_two_starts_that_overlap_while_the_engine_is_down_launch_it_once(tmp_path):
+    launches, second_launch = [], threading.Event()
+
+    def launch(kind, settings, home, env, report):
+        launches.append(threading.current_thread())
+        if len(launches) == 1:
+            return Stopped()
+        if len(launches) > 2:
+            second_launch.set()
+        second_launch.wait(1.0)
+        return Running()
+
+    tts = Tts(lambda name: {"engine": "fake"}, lambda name: {}, tmp_path, launch=launch)
+    starts = [threading.Thread(target=tts.start_if_stopped) for _ in range(2)]
+    for start in starts:
+        start.start()
+    for start in starts:
+        start.join(5)
+    assert len(launches) == 2 and isinstance(tts.process, Running)
+
+
 def test_an_engine_that_keeps_failing_gives_way_to_the_default_for_good(tmp_path, monkeypatch):
     tts = frail_tts(tmp_path, monkeypatch, fail_renders=list(range(1, engines.STICKY_AFTER_FAILURES + 1)))
     for _ in range(engines.STICKY_AFTER_FAILURES):

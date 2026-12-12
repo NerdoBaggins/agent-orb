@@ -549,6 +549,7 @@ class Engine:
         self.fallback_reason: str | None = None
         self.failure: str | None = None
         self.failures_in_a_row = 0
+        self.starting = threading.Lock()
         try:
             self.process = self.launch(kind, settings_for(self.name), home, env, report)
         except EngineError as e:
@@ -567,11 +568,12 @@ class Engine:
         return self.process.manifest
 
     def start_if_stopped(self) -> None:
-        if not self.process.alive:
-            try:
-                self.process = self.launch(self.kind, self.settings_for(self.name), self.home, self.env, unreported)
-            except EngineError as e:
-                self._fall_back(e)
+        with self.starting:
+            if not self.process.alive:
+                try:
+                    self.process = self.launch(self.kind, self.settings_for(self.name), self.home, self.env, unreported)
+                except EngineError as e:
+                    self._fall_back(e)
 
     def call(self, request: Request, timeout: float = CALL_TIMEOUT_S) -> dict:
         self.start_if_stopped()
