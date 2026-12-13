@@ -7,6 +7,8 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- A new skin or theme reloads the orb, which now comes back on the panel tab that was open instead of the first one
+  ([#714](https://github.com/NerdoBaggins/agent-orb/issues/714)).
 - On Windows, `orb engines stop` waits for an engine that was still loading to be gone before it returns, as it
   already did on Linux and macOS ([#547](https://github.com/NerdoBaggins/agent-orb/issues/547)).
 

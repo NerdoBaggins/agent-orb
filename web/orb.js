@@ -278,7 +278,7 @@
     (m) => setState(m.state, m.said),
     (m) => skin.load(m.skin),
     (m) => showSize(m.skin.size),
-    (m) => { for (const p of m.panels || []) panelsUi.show(p, { restoring: true }); },
+    (m) => panelsUi.restore(m.panels || []),
     (m) => widgetsUi.snapshot(m.widgets),
     () => transcriptUi.render(),
   ];
@@ -1365,7 +1365,16 @@
       return ["split", "orb", "panel"].includes(mode) ? mode : "split";
     } catch { return "split"; }
   }
+  const ACTIVE_PANEL_KEY = "orb-active-panel";
+  function storedActivePanel() {
+    try { return sessionStorage.getItem(ACTIVE_PANEL_KEY); } catch { return null; }
+  }
   const panelsUi = {
+    restore(panels) {
+      const remembered = storedActivePanel();
+      for (const p of panels) this.show(p, { restoring: true });
+      if (remembered && orb.panels.has(remembered)) this.activate(remembered);
+    },
     show(p, { restoring = false } = {}) {
       const existing = orb.panels.get(p.name);
       if (existing) {
@@ -1424,6 +1433,10 @@
     },
     activate(name) {
       orb.activePanel = name;
+      try {
+        if (name) sessionStorage.setItem(ACTIVE_PANEL_KEY, name);
+        else sessionStorage.removeItem(ACTIVE_PANEL_KEY);
+      } catch {}
       for (const [n, p] of orb.panels) {
         p.tab.classList.toggle("active", n === name);
         p.box.hidden = n !== name;
