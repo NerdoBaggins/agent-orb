@@ -88,7 +88,7 @@ def test_the_orb_stays_drawn_while_the_panels_slide_in(tmp_path):
     assert seen["cleared"] == 0
 
 
-PAINTED_WITHIN_THE_BUDGET = "() => { const c = document.getElementById('orb'); return c.width * c.height <= orbPage.orb.render.max_megapixels * 1e6; }"
+PAINTED_WITHIN_THE_BUDGET = "() => { const c = document.getElementById('orb'); return c.width * c.height <= orbPage.orb.render?.max_megapixels * 1e6; }"
 
 
 @pytest.mark.timeout(60)
