@@ -1,17 +1,20 @@
 import asyncio
+import base64
 import json
 
 import pytest
+from aiohttp import ClientSession
 
 from orb.config import private_config_path
 from orb.test_panel_bridge import run_page
-from orb.test_server import make
+from orb.test_server import TOKEN, make
 
 pytestmark = pytest.mark.browser
 
 PAGE = "<!doctype html><p>{name}</p>"
 MANY = [(f"a-rather-long-panel-name-{i:02d}", PAGE.format(name=i)) for i in range(14)]
 FIRST, LAST = MANY[0][0], MANY[-1][0]
+ACTIVE = "() => document.querySelector('#tab-strip .tab.active')?.dataset.name"
 SHOWN = "() => [...document.querySelectorAll('#tab-strip .tab')].map(t => t.dataset.name)"
 OFF_EDGE = """() => { const s = document.getElementById('tab-strip').getBoundingClientRect();
   return [...document.querySelectorAll('#tab-strip .tab')].filter(t => { const r = t.getBoundingClientRect(); return r.left < s.left - 1 || r.right > s.right + 1; }).length; }"""
@@ -129,3 +132,54 @@ def test_a_tab_dropped_on_the_right_half_of_the_tab_before_it_stays_where_it_was
     four = [(n, PAGE.format(name=n)) for n in ("alpha", "beta", "gamma", "delta")]
     asyncio.run(run_page(tmp_path, four, act))
     assert seen["shown"] == ["alpha", "beta", "gamma", "delta"]
+
+
+@pytest.mark.timeout(60)
+def test_a_reload_keeps_the_panel_tab_that_was_active(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.click("#tab-strip .tab[data-name='alpha']")
+        seen["before"] = await page.evaluate(ACTIVE)
+        await page.reload()
+        await page.wait_for_function("() => document.querySelectorAll('#tab-strip .tab').length === 3", timeout=10000)
+        seen["after"] = await page.evaluate(ACTIVE)
+
+    three = [(n, PAGE.format(name=n)) for n in ("alpha", "beta", "gamma")]
+    asyncio.run(run_page(tmp_path, three, act))
+    assert seen == {"before": "alpha", "after": "alpha"}
+
+
+@pytest.mark.timeout(60)
+def test_a_reload_falls_back_to_the_last_panel_when_the_remembered_one_is_gone(tmp_path):
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("() => sessionStorage.setItem('orb-active-panel', 'closed-long-ago')")
+        await page.reload()
+        await page.wait_for_function("() => document.querySelectorAll('#tab-strip .tab').length === 3", timeout=10000)
+        seen["after"] = await page.evaluate(ACTIVE)
+
+    three = [(n, PAGE.format(name=n)) for n in ("alpha", "beta", "gamma")]
+    asyncio.run(run_page(tmp_path, three, act))
+    assert seen == {"after": "gamma"}
+
+
+@pytest.mark.timeout(60)
+def test_a_panel_shown_after_a_reload_becomes_active_over_the_remembered_one(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await page.click("#tab-strip .tab[data-name='alpha']")
+        await page.reload()
+        await page.wait_for_function("() => document.querySelectorAll('#tab-strip .tab').length === 2", timeout=10000)
+        async with ClientSession() as s:
+            await s.post(f"http://127.0.0.1:{server.port}/panel", params={"token": TOKEN},
+                         json={"name": "delta", "title": "delta", "files": {"index.html": base64.b64encode(PAGE.format(name="delta").encode()).decode()}})
+        await page.wait_for_function("() => document.querySelectorAll('#tab-strip .tab').length === 3", timeout=10000)
+        seen["active"] = await page.evaluate(ACTIVE)
+
+    two = [(n, PAGE.format(name=n)) for n in ("alpha", "beta")]
+    asyncio.run(run_page(tmp_path, two, act, server))
+    assert seen == {"active": "delta"}
