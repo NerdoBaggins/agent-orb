@@ -7,8 +7,8 @@ that has one adds it under Unreleased.
 
 ### Added
 
-- `render.max_megapixels` (default 1.5) sets how many pixels the orb canvas may hold. Raise it on a machine with GPU to
-  spare to draw a full-screen orb at the display's full ratio instead of upscaling it
+- `render.max_megapixels` (default 1.5) sets how many pixels the orb canvas may hold. On a machine with GPU to spare, raise
+  it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
 
 ### Fixed
