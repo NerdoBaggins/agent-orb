@@ -3,7 +3,7 @@ import json
 import re
 
 from orb import PLUGIN_ROOT, actions, doctor, engines, feeds, logs, pages, wake
-from orb.config import SIZE_MAX, SIZE_MIN
+from orb.config import DEFAULTS, SIZE_MAX, SIZE_MIN
 from orb.server import WINDOW_GRACE_S
 
 README = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
@@ -60,6 +60,10 @@ def test_the_readme_capture_block_and_buffer_sentence_show_the_capture_engine_de
     defaults = capture_engine_defaults(shown.pop("engine"))
     assert shown == defaults
     assert f"`buffer_ms` ({defaults['buffer_ms']} by default)" in README
+
+
+def test_the_readme_render_row_shows_the_render_defaults_the_code_uses():
+    assert f"| `render` | `{json.dumps(DEFAULTS['render'])}`" in README
 
 
 def test_the_readme_states_how_long_the_doctor_probes_the_microphone():
