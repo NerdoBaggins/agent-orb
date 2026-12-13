@@ -1,27 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-const { MAX_CANVAS_PIXELS, VSYNC_SLACK_MS, pixelRatio, paintRate, isPaintDue } = createRequire(import.meta.url)("./budget.js");
+const { VSYNC_SLACK_MS, pixelRatio, paintRate, isPaintDue } = createRequire(import.meta.url)("./budget.js");
 
 const CAPS = { fps: 30, idle_fps: 10 };
+const BUDGET = { max_dpr: 1.5, max_megapixels: 1.5 };
 const ACTIVE = { state: "speaking", visibility: "visible", focused: true, rendering: false };
 
 test("a Retina pane is drawn at the configured pixel ratio, not the display's", () => {
-  assert.equal(pixelRatio(400, 300, 2, 1.5), 1.5);
+  assert.equal(pixelRatio(400, 300, 2, BUDGET), 1.5);
 });
 
 test("a display below the configured ratio is drawn at its own ratio, never upscaled", () => {
-  assert.equal(pixelRatio(400, 300, 1, 1.5), 1);
+  assert.equal(pixelRatio(400, 300, 1, BUDGET), 1);
 });
 
 test("a full-screen pane is scaled down so its canvas holds no more than the pixel budget", () => {
-  const ratio = pixelRatio(2560, 1440, 2, 1.5);
+  const ratio = pixelRatio(2560, 1440, 2, BUDGET);
   assert.ok(ratio < 1.5);
-  assert.ok(Math.abs(2560 * ratio * 1440 * ratio - MAX_CANVAS_PIXELS) < 1);
+  assert.ok(Math.abs(2560 * ratio * 1440 * ratio - 1.5e6) < 1);
+});
+
+test("a raised megapixel setting draws a full-screen pane at the configured ratio", () => {
+  assert.equal(pixelRatio(1440, 900, 2, { max_dpr: 2, max_megapixels: 6 }), 2);
 });
 
 test("a raised ratio setting draws a small pane at the display's full ratio", () => {
-  assert.equal(pixelRatio(400, 300, 2, 4), 2);
+  assert.equal(pixelRatio(400, 300, 2, { ...BUDGET, max_dpr: 4 }), 2);
 });
 
 test("an active, focused window paints at the full frame rate", () => {

@@ -1,11 +1,11 @@
-const MAX_CANVAS_PIXELS = 1.5e6;
 const ACTIVE_STATES = ["listening", "speaking", "thinking"];
 const VSYNC_SLACK_MS = 2;
 
-function pixelRatio(width, height, deviceRatio, maxDpr) {
-  const ratio = Math.min(deviceRatio, maxDpr);
+function pixelRatio(width, height, deviceRatio, { max_dpr, max_megapixels }) {
+  const ratio = Math.min(deviceRatio, max_dpr);
   const area = width * height;
-  return area * ratio * ratio > MAX_CANVAS_PIXELS ? Math.sqrt(MAX_CANVAS_PIXELS / area) : ratio;
+  const budget = max_megapixels * 1e6;
+  return area * ratio * ratio > budget ? Math.sqrt(budget / area) : ratio;
 }
 
 function paintRate({ state, visibility, focused, rendering }, { fps, idle_fps }) {
@@ -18,4 +18,4 @@ function isPaintDue(now, lastPaint, rate) {
   return rate > 0 && now - lastPaint >= 1000 / rate - VSYNC_SLACK_MS;
 }
 
-if (typeof module !== "undefined") module.exports = { MAX_CANVAS_PIXELS, VSYNC_SLACK_MS, pixelRatio, paintRate, isPaintDue };
+if (typeof module !== "undefined") module.exports = { VSYNC_SLACK_MS, pixelRatio, paintRate, isPaintDue };

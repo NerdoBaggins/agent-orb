@@ -5,6 +5,12 @@ that has one adds it under Unreleased.
 
 ## Unreleased
 
+### Added
+
+- `render.max_megapixels` (default 1.5) sets how many pixels the orb canvas may hold. Raise it on a machine with GPU to
+  spare to draw a full-screen orb at the display's full ratio instead of upscaling it
+  ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
+
 ### Fixed
 
 - A new skin or theme reloads the orb, which now comes back on the panel tab that was open instead of the first one
