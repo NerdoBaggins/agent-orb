@@ -32,7 +32,7 @@ DEFAULTS = {
     "widget_dirs": [],
     "widgets": {},
     "commands": ["compact", "context"],
-    "render": {"max_dpr": 1.5, "fps": 30, "idle_fps": 10},
+    "render": {"max_dpr": 1.5, "max_megapixels": 1.5, "fps": 30, "idle_fps": 10},
     "label_place": "top",
     "tab_order": [],
 }

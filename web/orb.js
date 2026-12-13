@@ -1982,7 +1982,7 @@
   let canvasDpr = devicePixelRatio;
   function resize() {
     const pane = canvas.parentElement.getBoundingClientRect();
-    if (orb.render) canvasDpr = pixelRatio(pane.width, pane.height, devicePixelRatio, orb.render.max_dpr);
+    if (orb.render) canvasDpr = pixelRatio(pane.width, pane.height, devicePixelRatio, orb.render);
     canvas.width = Math.max(1, Math.floor(pane.width * canvasDpr));
     canvas.height = Math.max(1, Math.floor(pane.height * canvasDpr));
     placeCorner();

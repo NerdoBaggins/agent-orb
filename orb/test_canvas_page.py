@@ -88,7 +88,7 @@ def test_the_orb_stays_drawn_while_the_panels_slide_in(tmp_path):
     assert seen["cleared"] == 0
 
 
-PAINTED_WITHIN_THE_BUDGET = "() => { const c = document.getElementById('orb'); return c.width * c.height <= MAX_CANVAS_PIXELS; }"
+PAINTED_WITHIN_THE_BUDGET = "() => { const c = document.getElementById('orb'); return c.width * c.height <= orbPage.orb.render.max_megapixels * 1e6; }"
 
 
 @pytest.mark.timeout(60)
@@ -98,7 +98,7 @@ def test_a_retina_window_draws_the_orb_canvas_within_the_pixel_budget_rather_tha
     async def act(page):
         await page.wait_for_function(PAINTED_WITHIN_THE_BUDGET, timeout=5000)
         seen.update(await page.evaluate("""() => { const c = document.getElementById('orb'); const r = c.parentElement.getBoundingClientRect();
-          return {pixels: c.width * c.height, full: Math.floor(r.width * devicePixelRatio) * Math.floor(r.height * devicePixelRatio), budget: MAX_CANVAS_PIXELS}; }"""))
+          return {pixels: c.width * c.height, full: Math.floor(r.width * devicePixelRatio) * Math.floor(r.height * devicePixelRatio), budget: orbPage.orb.render.max_megapixels * 1e6}; }"""))
 
     asyncio.run(run_page(tmp_path, [], act, device_scale=2))
     assert seen["full"] > seen["budget"] >= seen["pixels"]
@@ -137,6 +137,22 @@ def test_new_render_settings_on_a_reconnect_resize_the_canvas_to_them(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, server=server, device_scale=2))
     assert seen["canvas"] == seen["pane"] // 2
+
+
+@pytest.mark.timeout(60)
+def test_a_raised_megapixel_setting_draws_a_retina_window_at_the_displays_full_ratio(tmp_path):
+    seen = {}
+    server = make(tmp_path, voice=True)
+
+    async def act(page):
+        await page.wait_for_function(PAINTED_WITHIN_THE_BUDGET, timeout=5000)
+        server.config.values["render"] = {**DEFAULTS["render"], "max_dpr": 2, "max_megapixels": 50}
+        await server.broadcast(server.snapshot())
+        await page.wait_for_function(CANVAS_MATCHES_PANE, arg=1, timeout=SETTLE_MS)
+        seen.update(await page.evaluate(SIZES))
+
+    asyncio.run(run_page(tmp_path, [], act, server=server, device_scale=2))
+    assert seen["canvas"] == seen["pane"]
 
 
 COUNT_SECONDS = 2
