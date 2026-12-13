@@ -1433,10 +1433,7 @@
     },
     activate(name) {
       orb.activePanel = name;
-      try {
-        if (name) sessionStorage.setItem(ACTIVE_PANEL_KEY, name);
-        else sessionStorage.removeItem(ACTIVE_PANEL_KEY);
-      } catch {}
+      try { if (name) sessionStorage.setItem(ACTIVE_PANEL_KEY, name); } catch {}
       for (const [n, p] of orb.panels) {
         p.tab.classList.toggle("active", n === name);
         p.box.hidden = n !== name;
