@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const { callMic, callTones, callView, callSkinState, muteKeyMessage } = require("./call.js");
+const { callMic, callTones, callView, callSkinState, muteKeyMessage, echoMic } = require("./call.js");
 const { micView } = require("./mic.js");
 
 const OFF = { enabled: true, on: false, muted: false, talk_over: false, idle_s: 300, sounds: true, voice_auth: false, key: null };
@@ -13,6 +13,11 @@ const TODAYS_MIC = { deviceId: { exact: "default" }, channelCount: 1, echoCancel
 test("a call opens the mic without gain control and in 30 ms chunks, and outside one it opens as before", () => {
   assert.deepEqual(callMic(ON), { audio: { ...TODAYS_MIC, autoGainControl: false }, chunkSize: 480 });
   for (const call of [OFF, DISABLED, null]) assert.deepEqual(callMic(call), { audio: TODAYS_MIC, chunkSize: 1280 });
+});
+
+test("the echo test opens the call's mic, with echo cancellation off only for its first pass", () => {
+  assert.deepEqual(echoMic("cancelled"), callMic(ON));
+  assert.deepEqual(echoMic("uncancelled"), { ...callMic(ON), audio: { ...callMic(ON).audio, echoCancellation: false } });
 });
 
 test("the call button shows only with call mode on, and the indicators only during a call and a mute", () => {
