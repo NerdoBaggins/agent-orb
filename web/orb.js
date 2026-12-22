@@ -33,6 +33,7 @@
     render: null,
     rendering: false,
     stopping: false,
+    paused: false,
     closing: false,
   };
 
@@ -237,6 +238,7 @@
     ws.onmessage = (ev) => (ev.data instanceof ArrayBuffer ? onAudio(ev.data) : onMessage(JSON.parse(ev.data)));
     ws.onclose = () => {
       callUi.lost();
+      player.release();
       if (orb.closing) return;
       setAttached(false, "orb server gone; close this window and run orb open again");
       setTimeout(connect, 2000);
@@ -348,6 +350,8 @@
     speak_start: () => player.start(),
     speak_end: () => player.end(),
     speak_stop: () => player.stop(),
+    speak_pause: () => player.hold(),
+    speak_resume: () => player.release(),
     panel: (m) => panelsUi.show(m),
     action_result: (m) => panelsBridge.answer(m),
     command_result: (m) => panelsBridge.answer(m),
@@ -391,6 +395,8 @@
     nextAt: 0,
     sources: new Set(),
     ending: false,
+    held: false,
+    beganAt: null,
     ensure() {
       if (!this.ctx) {
         this.ctx = new AudioContext();
@@ -398,12 +404,11 @@
         this.analyser.fftSize = 256;
         this.analyser.connect(this.ctx.destination);
       }
-      if (this.ctx.state === "suspended") this.ctx.resume();
+      if (this.ctx.state === "suspended" && !this.held) this.ctx.resume();
     },
     start() {
       this.ensure();
-      this.stop(false);
-      this.ending = false;
+      this.drop();
       this.nextAt = this.ctx.currentTime;
     },
     play(samples, rate) {
@@ -415,22 +420,51 @@
       source.connect(this.analyser);
       const at = Math.max(this.ctx.currentTime, this.nextAt);
       source.start(at);
+      this.beganAt = this.beganAt === null ? at : this.beganAt + at - this.nextAt;
       this.nextAt = at + buffer.duration;
       this.sources.add(source);
       source.onended = () => {
         this.sources.delete(source);
-        if (this.ending && this.sources.size === 0) send({ type: "played" });
+        this.reportPlayed();
       };
     },
     end() {
       this.ending = true;
-      if (this.sources.size === 0) send({ type: "played" });
+      this.reportPlayed();
     },
-    stop(report = true) {
+    reportPlayed() {
+      if (!this.ending || this.held || this.sources.size > 0) return;
+      this.ending = false;
+      this.beganAt = null;
+      send({ type: "played" });
+    },
+    drop() {
       for (const s of this.sources) { try { s.stop(); } catch {} }
       this.sources.clear();
       this.ending = false;
-      if (report) orb.level = 0;
+      this.beganAt = null;
+    },
+    stop() {
+      this.drop();
+      orb.level = 0;
+      this.release();
+    },
+    hold() {
+      this.ensure();
+      this.held = orb.paused = true;
+      updateMic();
+      this.ctx.suspend().then(() => {
+        if (!this.held) return;
+        const heard = this.beganAt === null ? 0 : Math.max(0, this.ctx.currentTime - this.beganAt);
+        send({ type: "speak_paused", at_s: heard });
+      });
+    },
+    release() {
+      if (!this.held) return;
+      this.held = orb.paused = false;
+      updateMic();
+      this.ctx.resume();
+      this.reportPlayed();
     },
     level() {
       if (!this.analyser || this.sources.size === 0) return 0;

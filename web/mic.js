@@ -38,7 +38,7 @@ function micView(o) {
     stopIcon: calling || (busy && !working && o.state !== "listening"),
     active: busy,
     caption: o.stopping ? "stopping…" : (STATE_WORDS[o.state] || (outside ? "working…" : "")),
-    stopHidden: !working && !outside,
+    stopHidden: !working && !outside && !o.paused,
     hint: working && o.waiting ? `waiting for ${o.waiting} to finish` : doing ? `working: ${o.session.doing}` : outside ? "working…" : how,
     hintShown: !!o.enrolling || (working && !!o.waiting) || !!doing || outside || pending,
     hintLoading: !doing && !outside && pending,
