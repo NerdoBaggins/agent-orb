@@ -67,7 +67,8 @@ def write_skin(tmp_path, name, manifest):
 
 
 def test_a_skin_with_no_canvas_or_states_is_2d_and_draws_the_original_five(tmp_path):
-    skin = select("pulse", tmp_path)
+    write_skin(tmp_path, "plain", {})
+    skin = find("plain", tmp_path)
     assert skin.canvas == "2d" and skin.states == ORIGINAL_STATES and skin.options == {}
 
 
@@ -112,6 +113,14 @@ def test_a_bad_manifest_falls_back_with_the_problem_named(tmp_path, manifest, pr
 ])
 def test_a_state_the_skin_does_not_list_is_drawn_as_its_stand_in(state, states, shown):
     assert shown_state(state, states) == shown
+
+
+def test_call_is_a_state_a_skin_may_declare_is_drawn_as_idle_by_one_that_does_not_and_is_declared_by_pulse(tmp_path):
+    write_skin(tmp_path, "caller", {"states": ["idle", "call"]})
+    assert find("caller", tmp_path).states == ("idle", "call")
+    assert shown_state("call", ORIGINAL_STATES) == "idle"
+    assert shown_state("call", ("idle", "call")) == "call"
+    assert set(find("pulse", tmp_path).states) == {*ORIGINAL_STATES, "call"}
 
 
 def test_option_values_keep_a_saved_choice_and_replace_one_no_longer_offered(tmp_path):

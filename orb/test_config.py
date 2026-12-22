@@ -518,6 +518,7 @@ def test_call_settings_start_off_merge_per_key_across_the_users_files_and_are_no
     ({"call": {"idle_s": "300"}}, "call.idle_s"),
     ({"call": {"idle_s": True}}, "call.idle_s"),
     ({"call": {"idle_s": float("inf")}}, "call.idle_s"),
+    ({"call": {"volume": 1}}, "call.volume"),
     ({"call_key": 7}, "call_key must be"),
 ])
 def test_a_call_setting_of_the_wrong_kind_is_refused_naming_it(tmp_path, data, named):
