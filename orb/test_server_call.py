@@ -302,7 +302,7 @@ async def the_user_speaking(server, c, ws, clock):
 
 
 async def a_reply_playing(server, c, ws, clock):
-    await reply_playing(server, c, ws)
+    await reply_playing(server, c, ws, "This reply is long enough that all twenty seconds fall well inside its audio.")
     await mic_open_for(server, ws, clock, 20.0)
     assert server.call is not None
     await ws.send_json({"type": "played"})
