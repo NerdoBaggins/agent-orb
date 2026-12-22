@@ -15,6 +15,7 @@ PROBE_AFTER_S = 0.8
 RESUME_QUIET_S = 0.15
 ECHO_MIN_WORDS = 3
 ECHO_MATCH_PERCENT = 70
+LATE_ECHO_S = 1.0
 NOT_WORDS = frozenset({"uh", "um", "hum", "hmm"})
 ACKNOWLEDGEMENTS = re.compile(r"okay|ok|yeah|right|m+h+m+|u+hh+u+h+")
 STOP_COMMANDS = frozenset({"stop", "stopstop", "cancel"})
@@ -115,6 +116,12 @@ def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
     if ACKNOWLEDGEMENTS.fullmatch(utterance):
         return Verdict.ACKNOWLEDGEMENT
     return Verdict.SPEECH
+
+
+def prompts_while_silent(judged: Verdict, since_reply_s: float) -> bool:
+    if judged is Verdict.ECHO:
+        return since_reply_s >= LATE_ECHO_S
+    return judged in (Verdict.ACKNOWLEDGEMENT, Verdict.SPEECH)
 
 
 def words_in_order(heard: list[str], run: list[str]) -> int:
