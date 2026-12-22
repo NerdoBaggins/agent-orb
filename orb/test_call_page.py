@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from orb.calling import read_record
 from orb.server import audio_frame
 from orb.state import config_root
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, run_page
@@ -52,8 +53,8 @@ DEFAULT_LABELS = """async () => {
 }"""
 
 
-def call_server(tmp_path, call=None, **kw):
-    configure(tmp_path, call=call)
+def call_server(tmp_path, call=None, record_auth=False, **kw):
+    configure(tmp_path, call=call, record_auth=record_auth)
     path = config_root(tmp_path / "home") / "config.json"
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "call_key": CALL_KEY}), encoding="utf-8")
     server = server_for(tmp_path, **kw)
@@ -541,5 +542,97 @@ def test_a_mic_that_cannot_be_reopened_after_a_device_change_ends_the_call(tmp_p
         await heard(page, "start", "end")
         assert [m["cause"] for m in of_type(received, "call_end")] == ["mic"]
         assert not of_type(received, "call_devices")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def asked_by_the_button(page, server):
+    await page.click("#call", timeout=5000)
+
+
+async def asked_by_the_call_key(page, server):
+    await page.keyboard.press(CALL_KEY)
+
+
+async def asked_by_voice(page, server):
+    (window,) = server.sockets
+    await server.request_call(window)
+
+
+async def offer_waits_with_the_mic_closed(page, server):
+    await shown(page, "call-offer")
+    await page.wait_for_function(MICS_CLOSED, timeout=5000)
+    assert server.call is None
+    assert await page.locator("#call-indicator").is_hidden()
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("ask", [asked_by_the_button, asked_by_the_call_key, asked_by_voice], ids=["button", "key", "voice"])
+def test_the_offer_shows_however_a_call_is_asked_for_with_the_mic_closed_and_declining_starts_the_call(tmp_path, ask):
+    server = call_server(tmp_path, record_auth=None)
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        assert await page.locator("#call-offer").is_hidden()
+
+        await ask(page, server)
+        await offer_waits_with_the_mic_closed(page, server)
+        await page.click("#call-offer-decline", timeout=5000)
+
+        await gone(page, "call-offer")
+        await call_is_on(page, server)
+        assert [m["accept"] for m in of_type(received, "call_offer")] == [False]
+        assert read_record(tmp_path / "home").voice_auth is False
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def read_the_phrase(page, server, index):
+    await page.wait_for_function("(index) => window.orbPage.orb.enrolling?.index === index && window.orbPage.orb.state === 'idle'",
+                                 arg=index, timeout=10000)
+    await page.keyboard.down("Space")
+    await wait_for(lambda: sum(frame.size for frame in server.recording or []) >= 8000, ENGINE_WAIT_S)
+    await page.keyboard.up("Space")
+
+
+@pytest.mark.timeout(60)
+def test_accepting_with_no_voice_enrolled_reads_the_phrases_with_push_to_talk_and_then_the_call_starts(tmp_path):
+    server = call_server(tmp_path, record_auth=None)
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await page.click("#call", timeout=5000)
+        await offer_waits_with_the_mic_closed(page, server)
+
+        await page.click("#call-offer-accept", timeout=5000)
+        await gone(page, "call-offer")
+        await page.wait_for_function("() => window.orbPage.orb.enrolling?.index === 0", timeout=10000)
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+        for index in range(5):
+            await read_the_phrase(page, server, index)
+
+        await call_is_on(page, server)
+        assert server.call.voice_auth and read_record(tmp_path / "home").voice_auth is True
+        assert [m["accept"] for m in of_type(received, "call_offer")] == [True]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_losing_the_socket_while_the_offer_is_up_takes_it_away_and_saves_nothing(tmp_path):
+    server = call_server(tmp_path, record_auth=None)
+
+    async def act(page):
+        await watched(page)
+        await page.click("#call", timeout=5000)
+        await offer_waits_with_the_mic_closed(page, server)
+
+        await the_socket_closes(page, server)
+
+        await gone(page, "call-offer")
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+        assert server.call is None and read_record(tmp_path / "home").voice_auth is None
 
     asyncio.run(run_page(tmp_path, [], act, server))

@@ -9,11 +9,11 @@ import pytest
 
 from orb import calling, engines
 from orb.call import Pair, Record
-from orb.calling import write_record
+from orb.calling import read_record, write_record
 from orb.state import config_root
 from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeWakeEngine, InterruptibleLink, client_for, make,
                              next_message, run, wait_for, wake_frame, waker_for)
-from orb.waking import save_voiceprint
+from orb.waking import load_voiceprint, save_voiceprint
 
 ENGINE_WAIT_S = 10.0
 SPEEDS = itertools.cycle([round(0.8 + step / 100, 2) for step in range(60)])
@@ -1233,4 +1233,209 @@ def test_a_probe_that_answers_after_its_clip_was_dropped_changes_nothing(tmp_pat
             assert not any_of(seen, RESUME) and server.state == "listening"
             await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
             assert server.link.sent[1][0] == "run the tests instead"
+    run(go())
+
+
+OFFER, CALL_REQUESTED = message("call_offer"), message("call_requested")
+ENROLL_DONE = message("enroll", done=True)
+
+
+def record_of(tmp_path):
+    return read_record(tmp_path / "home")
+
+
+def about_enrollment(m):
+    return message("notice")(m) and "enroll" in m["text"].lower()
+
+
+async def offered(server, ws):
+    await ask_to_start(ws)
+    seen = await gather(ws, [], OFFER)
+    return seen + await round_trip(server, ws)
+
+
+async def answer(ws, accept):
+    await ws.send_json({"type": "call_offer", "accept": accept})
+
+
+async def read_phrase(server, ws):
+    await ws.send_json({"type": "ptt_start"})
+    await gather(ws, [], message("state", state="listening"))
+    for _ in range(5):
+        await ws.send_bytes(wake_frame(third=0.6))
+    await ws.send_json({"type": "ptt_stop"})
+
+
+async def nothing_is_saved_and_the_offer_comes_again(tmp_path, server, ws, seen, engine="fake"):
+    assert not any_of(seen, CALL_REQUESTED) and not any_of(seen, CALL_ON) and server.call is None
+    assert server.enrolling is None
+    assert record_of(tmp_path).voice_auth is None
+    assert load_voiceprint(tmp_path / "home", engine) is None
+    await offered(server, ws)
+
+
+def test_a_call_asked_for_with_voice_authentication_off_and_unanswered_offers_it_and_is_not_on(tmp_path):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            seen = await offered(server, ws)
+
+            assert not any_of(seen, CALL_ON) and not any_of(seen, START_SOUND) and server.call is None
+            assert not any_of(await round_trip(server, other), OFFER)
+
+            await ws.close()
+            await wait_for(lambda: len(server.sockets) == 1)
+            assert server.call is None and record_of(tmp_path).voice_auth is None
+            await offered(server, other)
+    run(go())
+
+
+def test_no_offer_is_made_when_the_wake_settings_already_require_voice_authentication(tmp_path):
+    configure(tmp_path, record_auth=None, voice_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_to_start(ws)
+            seen = await gather(ws, [], CALL_ON)
+            seen += await round_trip(server, ws)
+            assert not any_of(seen, OFFER) and record_of(tmp_path).voice_auth is None
+    run(go())
+
+
+def test_accepting_with_a_voice_already_enrolled_saves_the_answer_and_asks_for_the_call_at_once(tmp_path):
+    configure(tmp_path, record_auth=None, pairs=PASSED)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await offered(server, ws)
+
+            await answer(ws, True)
+            seen = await gather(ws, [], CALL_REQUESTED)
+
+            assert server.enrolling is None and not any_of(seen, message("enroll"))
+            assert record_of(tmp_path) == Record(voice_auth=True, echo_passed=PASSED)
+            await join(server, ws)
+            assert server.call.voice_auth
+    run(go())
+
+
+def test_declining_saves_the_answer_starts_the_call_and_the_offer_is_not_made_again(tmp_path):
+    configure(tmp_path, record_auth=None, pairs=PASSED)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await offered(server, ws)
+
+            await answer(ws, False)
+            await gather(ws, [], CALL_REQUESTED)
+
+            assert record_of(tmp_path) == Record(voice_auth=False, echo_passed=PASSED)
+            await start_call(server, ws)
+            assert not server.call.voice_auth
+
+            await ws.send_json({"type": "call_end", "cause": "control"})
+            await gather(ws, [], CALL_OFF)
+            await ask_to_start(ws)
+            seen = await gather(ws, [], CALL_ON)
+            seen += await round_trip(server, ws)
+            assert not any_of(seen, OFFER)
+    run(go())
+
+
+def test_accepting_with_no_voice_enrolled_enrolls_first_then_saves_the_answer_and_asks_for_the_call(tmp_path):
+    configure(tmp_path, record_auth=None, pairs=PASSED)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await offered(server, ws)
+
+            await answer(ws, True)
+            seen = await gather(ws, [], message("enroll", index=0))
+            for read in range(1, 5):
+                await read_phrase(server, ws)
+                await gather(ws, seen, message("enroll", index=read), message("state", state="idle"))
+                seen += await round_trip(server, ws)
+            assert not any_of(seen, CALL_REQUESTED) and server.call is None
+            assert record_of(tmp_path).voice_auth is None
+
+            await read_phrase(server, ws)
+            await gather(ws, [], ENROLL_DONE, CALL_REQUESTED)
+
+            assert load_voiceprint(tmp_path / "home", "fake") is not None
+            assert record_of(tmp_path) == Record(voice_auth=True, echo_passed=PASSED)
+            await join(server, ws)
+            assert server.call.voice_auth
+    run(go())
+
+
+def voiceprint_engine_that_fails_to_embed(tmp_path):
+    home = tmp_path / "home" / ".config" / "voice-engines" / "voiceprint" / "flaky"
+    home.mkdir(parents=True)
+    manifest = {"name": "flaky", "version": "1", "kind": "voiceprint", "protocol": 2, "run": ["uv", "run", "--script", "engine.py"]}
+    (home / "engine.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (home / "engine.py").write_text(
+        "import json, os, sys\nfor line in sys.stdin:\n    op = json.loads(line)['op']\n"
+        "    print(json.dumps({'ok': True, 'pid': os.getpid()} if op == 'load' else {'error': 'embed broke'}), flush=True)\n",
+        encoding="utf-8")
+
+
+async def the_engine_does_not_load(server, ws, other):
+    await answer(ws, True)
+    told = await gather(other, [], about_enrollment)
+    return told + await gather(ws, [], about_enrollment) + await round_trip(server, ws)
+
+
+async def the_engine_fails_part_way(server, ws, other):
+    await answer(ws, True)
+    await gather(ws, [], message("enroll", index=0))
+    await read_phrase(server, ws)
+    told = await gather(other, [], about_enrollment)
+    return told + await gather(ws, [], about_enrollment) + await round_trip(server, ws)
+
+
+async def the_window_closes_part_way(server, ws, other):
+    await answer(ws, True)
+    await gather(ws, [], message("enroll", index=0))
+    await read_phrase(server, ws)
+    await gather(ws, [], message("enroll", index=1), message("state", state="idle"))
+    await ws.close()
+    return await gather(other, [], about_enrollment)
+
+
+@pytest.mark.parametrize("engine, enrollment", [
+    pytest.param("missing", the_engine_does_not_load, id="engine-does-not-load"),
+    pytest.param("flaky", the_engine_fails_part_way, id="engine-fails-part-way"),
+    pytest.param("fake", the_window_closes_part_way, id="window-closes-part-way"),
+])
+def test_an_enrollment_that_fails_or_is_abandoned_starts_nothing_says_why_and_saves_nothing(
+        tmp_path, monkeypatch, engine, enrollment):
+    monkeypatch.setitem(engines.DEFAULT, "voiceprint", "fake")
+    voiceprint_engine_that_fails_to_embed(tmp_path)
+    configure(tmp_path, record_auth=None, voiceprint=engine)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await offered(server, ws)
+
+            seen = await enrollment(server, ws, other)
+
+            seen += await round_trip(server, other)
+            await nothing_is_saved_and_the_offer_comes_again(tmp_path, server, other, seen, engine)
     run(go())
