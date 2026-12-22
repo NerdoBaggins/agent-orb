@@ -41,8 +41,8 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         overlay, save_for_repo, save_label_place, save_skin_size, save_tab_order, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_types, validate_widget_entry,
                         wants_stream, widgets_on)
 from orb import calling, waking
-from orb.call import (ECHO_HEARD, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call, prompts_while_silent,
-                      reply_carries_on, start_notice, verdict)
+from orb.call import (ECHO_HEARD, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call, heard_enough,
+                      prompts_while_silent, reply_carries_on, start_notice, verdict)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -316,6 +316,8 @@ class OrbServer:
         self.call: calling.Call | None = None
         self.offer: CallOffer | None = None
         self.echo_test: calling.EchoTest | None = None
+        self.calls_loading = self.enrollments_opening = 0
+        self.engine_loads: set[asyncio.Task] = set()
         self.speech_held = False
         self.reply_sentences: list[str] = []
         self.reply_ended_at = -math.inf
@@ -354,6 +356,7 @@ class OrbServer:
         self.hearing: set[object] = set()
         self.stt_in_use = asyncio.Lock()
         self.speaking: asyncio.Task | None = None
+        self.waiting_speech: set[asyncio.Task] = set()
         self.tasks: set[asyncio.Task] = set()
         self.played = asyncio.Event()
         self.rendering = False
@@ -1722,11 +1725,19 @@ class OrbServer:
             except asyncio.CancelledError:
                 reopening.abandon()
                 raise
-            if isinstance(event, Frame) and self.recording is None and not self.wake_recording:
+            why = event.reason if isinstance(event, Ended) else self.why_capture_waits()
+            if why is None:
                 await self.adopt_capture(capture, event)
                 return
-            log.info("server capture still off: %s", event.reason if isinstance(event, Ended) else "a recording is in progress")
+            log.info("server capture still off: %s", why)
             await asyncio.to_thread(capture.close)
+
+    def why_capture_waits(self) -> str | None:
+        if self.call is not None or self.calls_loading:
+            return "a call is on"
+        if self.recording is not None or self.wake_recording:
+            return "a recording is in progress"
+        return None
 
     async def adopt_capture(self, capture: Capture, frame: Frame) -> None:
         self.capture = capture
@@ -1897,7 +1908,7 @@ class OrbServer:
         await self.broadcast({"type": "side", "heard": text, "answer": answer})
         if self.tts and self.voice:
             if self.call is not None and self.speaking and not self.speaking.done():
-                self.spawn(self.speak_in_turn(self.call, answer))
+                self.speak_after_the_current_speech(self.call, answer)
             else:
                 self.speaking = asyncio.create_task(self.speak(answer))
         else:
@@ -1971,8 +1982,6 @@ class OrbServer:
     async def enroll_endpoint(self, request: web.Request) -> web.Response:
         """Starts enrolling the user's voiceprint: the window shows a phrase, the user holds the button and reads it,
         five times; the mean embedding is saved for the voiceprint engine the config names."""
-        if self.call is not None:
-            raise web.HTTPBadRequest(text="end the call before enrolling; during a call the phrases would be sent as prompts")
         try:
             await self.begin_enrolling()
         except calling.Refused as e:
@@ -1983,6 +1992,15 @@ class OrbServer:
         return (self.config["wake"] or {}).get("voiceprint", "resemblyzer")
 
     async def begin_enrolling(self) -> None:
+        if self.call is not None or self.calls_loading:
+            raise calling.Refused("end the call before enrolling; during a call the phrases would be sent as prompts")
+        self.enrollments_opening += 1
+        try:
+            await self.open_enrollment()
+        finally:
+            self.enrollments_opening -= 1
+
+    async def open_enrollment(self) -> None:
         engine = self.voiceprint_engine_name()
         if self.enroll_engine is None:
             try:
@@ -2167,6 +2185,8 @@ class OrbServer:
             await self.set_state(self.resume_state())
 
     async def drop_speech(self) -> None:
+        for waiting in self.waiting_speech:
+            waiting.cancel()
         if self.speaking and not self.speaking.done():
             await self.stop_speaking()
             self.heard.update(item["id"] for item in self.session.get("feed", ()) if undelivered_final(item))
@@ -2284,6 +2304,14 @@ class OrbServer:
             self.interrupted_at = time.monotonic()
             await self.interrupt_session()
 
+    async def stop_speech(self) -> None:
+        if self.call is None:
+            await self.stop()
+            return
+        await self.drop_speech()
+        if self.state == "speaking":
+            await self.set_state(self.resume_state())
+
     async def stop_in_call(self, call: calling.Call) -> None:
         self.hearing.clear()
         call.drop_clip()
@@ -2390,9 +2418,13 @@ class OrbServer:
             if on and self.call is call and not call.voice_auth:
                 return
         await asyncio.to_thread(calling.save_answer, self.home, on)
+        if call is None and self.call is not None:
+            await self.set_call_voice_auth(self.call, on)
 
     def echo_test_refusal(self, pair: Pair) -> str | None:
-        if self.call is not None:
+        if self.leaving:
+            return "the orb is closing"
+        if self.call is not None or self.calls_loading:
             return "end the call before running the echo test"
         if self.enrolling is not None:
             return "finish enrolling your voice before running the echo test"
@@ -2412,7 +2444,7 @@ class OrbServer:
         why = self.echo_test_refusal(pair)
         if why is None:
             try:
-                test = await asyncio.to_thread(calling.load_echo_test, self.config["wake"], self.home, window, pair)
+                test = await self.load_to_the_end(self.open_echo_test(window, pair))
             except calling.Refused as e:
                 why = str(e)
             else:
@@ -2426,6 +2458,28 @@ class OrbServer:
         self.echo_test = test
         test.task = self.spawn(self.run_echo_test(test))
         test.task.add_done_callback(lambda _: self.spawn(test.close()))
+
+    async def load_to_the_end(self, loading):
+        task = self.spawn(loading)
+        self.engine_loads.add(task)
+        task.add_done_callback(self.engine_loads.discard)
+        return await asyncio.shield(task)
+
+    async def open_echo_test(self, window: web.WebSocketResponse, pair: Pair) -> calling.EchoTest:
+        test = await asyncio.to_thread(calling.load_echo_test, self.config["wake"], self.home, window, pair)
+        if self.leaving:
+            await test.close()
+        return test
+
+    async def close_engines_in_use(self) -> None:
+        if self.call is not None:
+            await self.end_call(self.call)
+        test = self.echo_test
+        self.end_echo_test()
+        if test is not None:
+            await test.close()
+        if self.engine_loads:
+            await asyncio.wait(self.engine_loads)
 
     def echo_test_message(self, window: web.WebSocketResponse, message: dict) -> None:
         test = self.echo_test
@@ -2465,6 +2519,9 @@ class OrbServer:
                 return f"the echo test could not finish: {why}; nothing was changed"
             if phase == "uncancelled" and not test.speech:
                 return ECHO_TOO_QUIET
+            if phase == "cancelled" and not test.speech and not heard_enough(test.windows_heard, self.sentence_ends[-1]):
+                return ("the echo test could not finish: the microphone sent too little of the passage; "
+                        "nothing was changed")
         try:
             await asyncio.to_thread(calling.save_echo_result, self.home, test.pair, not test.speech)
         except (ConfigError, OSError) as e:
@@ -2489,13 +2546,23 @@ class OrbServer:
         return None
 
     def refusal_before_loading(self) -> str | None:
+        if self.leaving:
+            return "the orb is closing"
         if not self.config["call"]["on"]:
             return "call mode is off in this orb's settings"
         if self.capture is not None:
             return "server capture has no echo cancellation; a call needs the browser's microphone"
         if not (self.stt and self.tts):
             return "the speech engines are loading or off"
-        return "a call is already on in another window" if self.call is not None else None
+        if self.call is not None:
+            return "a call is already on in another window"
+        if self.enrolling is not None or self.enrollments_opening:
+            return "finish enrolling your voice before starting a call"
+        if self.offer is None:
+            return None
+        if self.offer.accepted:
+            return "finish enrolling your voice before starting a call"
+        return "first answer the voice authentication question in the window that asked it"
 
     async def call_message(self, window: web.WebSocketResponse, message: dict) -> None:
         kind, call = message["type"], self.call
@@ -2507,8 +2574,6 @@ class OrbServer:
             self.echo_test_message(window, message)
         elif kind == "call_setting":
             await self.set_call_setting(message.get("name"), message.get("value"))
-        elif kind == "call_start" and self.offer is not None:
-            await self.send_to(window, {"type": "call", **self.call_snapshot()})
         elif kind == "call_start" and not owns:
             await self.start_call(window, pair)
         elif kind == "call_offer":
@@ -2561,7 +2626,7 @@ class OrbServer:
         offered = self.offer if self.offer is not None and self.offer.window is window else None
         if offered is not None:
             self.offer = None
-        if self.enrolling is not None and ((offered is not None and offered.accepted) or not self.sockets):
+        if self.enrolling is not None and offered is not None and offered.accepted:
             self.enrolling = self.recording = None
             self.spawn(self.report_abandoned_enrollment())
 
@@ -2614,27 +2679,21 @@ class OrbServer:
     async def start_call(self, window: web.WebSocketResponse, pair: Pair) -> None:
         self.end_echo_test("a call started")
         why = self.refusal_before_loading()
-        if why is None and await asyncio.to_thread(calling.offer_due, self.config["wake"], self.home):
-            if self.offer is None:
-                await self.offer_voice_auth(window)
-            else:
-                await self.send_to(window, {"type": "call", **self.call_snapshot()})
-            return
         if why is None:
+            self.calls_loading += 1
             try:
-                call = await asyncio.to_thread(calling.load, self.config["wake"], self.config["call"]["idle_s"],
-                                               self.home, window, pair)
+                if await asyncio.to_thread(calling.offer_due, self.config["wake"], self.home) and self.offer is None:
+                    await self.offer_voice_auth(window)
+                    return
+                call = await self.load_to_the_end(self.open_call(window, pair))
             except calling.Refused as e:
                 why = str(e)
-            else:
-                why = self.refusal_before_loading()
-                if why is not None:
-                    await call.close()
+            finally:
+                self.calls_loading -= 1
         if why is not None:
             await self.notify("error", f"call not started: {why}")
-            await self.send_to(window, {"type": "call", **self.call_snapshot(), "on": False})
+            await self.send_to(window, {"type": "call", **self.call_snapshot(), "on": False, "refused": True})
             return
-        self.call = call
         log.info("call started with %r and %r, %s", pair.input, pair.output,
                  "talk-over on" if call.talk_over else "listening between replies")
         await self.set_aside_other_listening()
@@ -2644,7 +2703,31 @@ class OrbServer:
         notice = start_notice(call.talk_over, call.voice_auth)
         if notice:
             await self.notify("info", notice)
-            self.spawn(self.speak_in_turn(call, notice))
+            self.speak_after_the_current_speech(call, notice)
+
+    async def open_call(self, window: web.WebSocketResponse, pair: Pair) -> calling.Call:
+        why = self.refusal_before_loading()
+        if why is not None:
+            raise calling.Refused(why)
+        call = await asyncio.to_thread(calling.load, self.config["wake"], self.config["call"]["idle_s"], self.home,
+                                       window, pair)
+        try:
+            await self.match_saved_voice_auth(call)
+            why = self.refusal_before_loading()
+            if why is not None:
+                raise calling.Refused(why)
+        except calling.Refused:
+            await call.close()
+            raise
+        self.call = call
+        return call
+
+    async def match_saved_voice_auth(self, call: calling.Call) -> None:
+        wanted = calling.voice_auth_shown(self.config["wake"], self.home)
+        if wanted and not call.voice_auth:
+            call.require_voice(*await asyncio.to_thread(calling.load_voice_check, call.settings, self.home))
+        elif call.voice_auth and not wanted:
+            await call.stop_requiring_voice()
 
     async def set_aside_other_listening(self) -> None:
         async with self.wake_lock:
@@ -2654,6 +2737,11 @@ class OrbServer:
                 self.waker.follow_up.close()
         if self.state in ("listening", "wake_word"):
             await self.set_state(self.resume_state())
+
+    def speak_after_the_current_speech(self, call: calling.Call, text: str) -> None:
+        waiting = self.spawn(self.speak_in_turn(call, text))
+        self.waiting_speech.add(waiting)
+        waiting.add_done_callback(self.waiting_speech.discard)
 
     async def speak_in_turn(self, call: calling.Call, text: str) -> None:
         while self.speaking and not self.speaking.done():
@@ -2701,11 +2789,7 @@ class OrbServer:
         if not self.still_worth_probing(call, probing):
             return
         judged = verdict(text, self.reply_sentences, self.playing_sentence())
-        if judged is Verdict.STOP:
-            await self.stop_in_call(call)
-        elif judged is Verdict.END_CALL:
-            await self.end_call_by_voice(call)
-        elif reply_carries_on(judged) and call.judged_noise(probing):
+        if reply_carries_on(judged) and call.judged_noise(probing):
             await self.carry_on_without(call)
 
     async def end_call_by_voice(self, call: calling.Call) -> None:
@@ -2727,6 +2811,8 @@ class OrbServer:
             if not judged_in_full and self.paused_by is clip.recording:
                 await self.resume_reply()
         if self.call is not call:
+            if text is not None and not stopped:
+                await self.notify("info", "the call ended while your words were being transcribed, so they were not sent")
             return
         if self.state == "transcribing" and not call.holding_clip:
             self.state = self.resume_state()
@@ -2765,6 +2851,8 @@ class OrbServer:
             wanted = prompts_while_silent(judged, clip.recording.started_at - self.reply_ended_at)
         if not wanted:
             return None, judged, None
+        if self.call is not call:
+            return text, judged, None
         accepted, trouble = await call.check_voice(clip.samples)
         return text if accepted else None, judged, trouble
 
@@ -2860,6 +2948,8 @@ class OrbServer:
             self.spawn(self.typed(str(message.get("text", "")), message.get("ref")))
         elif kind == "stop":
             await self.stop()
+        elif kind == "stop_speech":
+            await self.stop_speech()
         elif kind == "seen":
             await self.mark_seen()
         elif kind == "ptt_start":
@@ -3025,6 +3115,7 @@ class OrbServer:
         captured = asyncio.create_task(self.pump_capture())
         await self.watch_window()
         captured.cancel()
+        await self.close_engines_in_use()
         if self.capture is not None:
             await asyncio.to_thread(self.capture.close)
         log.info("stopped" if self.stopping else "no window for %ds; exiting", *(() if self.stopping else (WINDOW_GRACE_S,)))

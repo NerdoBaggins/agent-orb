@@ -5,6 +5,7 @@ from enum import Enum, auto
 
 import numpy as np
 
+from orb.audio import SAMPLE_RATE
 from orb.engines import Engine
 from orb.wake import SPEECH_P
 
@@ -13,6 +14,7 @@ ONSET_WINDOWS = 8
 PROBE_QUIET_S = 0.3
 PROBE_AFTER_S = 0.8
 RESUME_QUIET_S = 0.15
+ECHO_HEARD_SHARE = 0.8
 ECHO_MIN_WORDS = 3
 ECHO_MATCH_PERCENT = 70
 LATE_ECHO_S = 1.0
@@ -67,6 +69,10 @@ def record_data(record: Record) -> dict:
     return {**answered, "echo_passed": [asdict(pair) for pair in record.echo_passed]}
 
 
+def heard_enough(windows_heard: int, passage_s: float) -> bool:
+    return windows_heard * WINDOW_SAMPLES >= ECHO_HEARD_SHARE * passage_s * SAMPLE_RATE
+
+
 def talks_over(record: Record, pair: Pair) -> bool:
     return pair in record.echo_passed
 
@@ -99,10 +105,6 @@ class Onset:
     def fed(self, speech_p: float) -> bool:
         self.run = self.run + 1 if speech_p >= SPEECH_P else 0
         return self.run == ONSET_WINDOWS
-
-    @property
-    def sustained(self) -> bool:
-        return self.run >= ONSET_WINDOWS
 
 
 class Verdict(Enum):

@@ -46,12 +46,16 @@ def write_record(home: Path, record: Record) -> None:
     write_json(path, record_data(record))
 
 
+def voice_auth_on(section: dict | None, record: Record) -> bool:
+    return (section or {}).get("voice_auth") is True or record.voice_auth is True
+
+
 def voice_auth_shown(section: dict | None, home: Path) -> bool:
     try:
         record = read_record(home)
     except ConfigError:
         return True
-    return (section or {}).get("voice_auth") is True or record.voice_auth is True
+    return voice_auth_on(section, record)
 
 
 def offer_due(section: dict | None, home: Path) -> bool:
@@ -59,7 +63,7 @@ def offer_due(section: dict | None, home: Path) -> bool:
         record = read_record(home)
     except ConfigError:
         return False
-    return record.voice_auth is None and (section or {}).get("voice_auth") is not True
+    return record.voice_auth is None and not voice_auth_on(section, record)
 
 
 def save_answer(home: Path, voice_auth: bool) -> None:
@@ -118,7 +122,7 @@ class Call:
         self.clips_being_judged = 0
         self.no_clip_pending = asyncio.Event()
         self.no_clip_pending.set()
-        self.using_engines = asyncio.Lock()
+        self.using_vad, self.using_voiceprint = asyncio.Lock(), asyncio.Lock()
         self.idle = IdleClock(idle_s, clock())
         self.mic_at = clock()
         self.handling_message = self.muted = self.closed = False
@@ -140,7 +144,7 @@ class Call:
         self.voiceprint_process = voiceprint.process if voiceprint else None
 
     async def stop_requiring_voice(self) -> None:
-        async with self.using_engines:
+        async with self.using_voiceprint:
             voiceprint = self.voiceprint
             self.require_voice(None, None)
             if voiceprint is not None:
@@ -149,7 +153,7 @@ class Call:
     async def hear_chunk(self, chunk: np.ndarray) -> list[Began | Probing | Noise | Clip | Trouble]:
         self.mic_at = clock()
         heard = []
-        async with self.using_engines:
+        async with self.using_vad:
             if self.closed or self.muted:
                 return heard
             for window in self.windows.cut(chunk):
@@ -240,7 +244,7 @@ class Call:
         self.drop_clip()
 
     async def check_voice(self, samples: np.ndarray) -> tuple[bool, str | None]:
-        async with self.using_engines:
+        async with self.using_voiceprint:
             if self.closed:
                 return False, None
             if self.voiceprint is None:
@@ -271,11 +275,12 @@ class Call:
         return not self.handling_message and now - self.mic_at >= MIC_SILENCE_S
 
     async def close(self) -> None:
-        async with self.using_engines:
-            self.closed = True
-            for engine in (self.vad, self.voiceprint):
-                if engine is not None:
-                    await asyncio.to_thread(engine.close)
+        self.closed = True
+        async with self.using_vad:
+            await asyncio.to_thread(self.vad.close)
+        async with self.using_voiceprint:
+            if self.voiceprint is not None:
+                await asyncio.to_thread(self.voiceprint.close)
 
 
 def load_voice_check(settings: wake.Settings, home: Path) -> tuple[Voiceprint, list[float]]:
@@ -293,14 +298,20 @@ def load_voice_check(settings: wake.Settings, home: Path) -> tuple[Voiceprint, l
     return voiceprint, enrolled
 
 
+def detector_settings(section: dict | None) -> wake.Settings:
+    try:
+        return wake.settings({"model": "unused", **(section or {})})
+    except wake.WakeConfigError as e:
+        raise Refused(str(e))
+
+
 def load(section: dict | None, idle_s: float, home: Path, owner, pair: Pair) -> Call:
     try:
         record = read_record(home)
-        settings = wake.settings({"model": "unused", **(section or {})})
-    except (ConfigError, wake.WakeConfigError) as e:
+    except ConfigError as e:
         raise Refused(str(e))
-    voice_auth = settings.voice_auth or record.voice_auth is True
-    voiceprint, enrolled = load_voice_check(settings, home) if voice_auth else (None, None)
+    settings = detector_settings(section)
+    voiceprint, enrolled = load_voice_check(settings, home) if voice_auth_on(section, record) else (None, None)
     try:
         vad = load_vad(settings, home)
     except Refused:
@@ -365,8 +376,4 @@ class EchoTest:
 
 
 def load_echo_test(section: dict | None, home: Path, window, pair: Pair) -> EchoTest:
-    try:
-        settings = wake.settings({"model": "unused", **(section or {})})
-    except wake.WakeConfigError as e:
-        raise Refused(str(e))
-    return EchoTest(window, pair, load_vad(settings, home))
+    return EchoTest(window, pair, load_vad(detector_settings(section), home))

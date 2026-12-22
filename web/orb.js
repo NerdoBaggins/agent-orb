@@ -517,6 +517,10 @@
       }
       return this.opening;
     },
+    reopen() {
+      const wanted = !!orb.wake || this.wanted || callUi.owns() || !!this.opening;
+      return wanted ? this.ensure() : Promise.resolve(false);
+    },
     async open() {
       this.release_mic();
       const generation = this.generation;
@@ -529,10 +533,10 @@
       const { audio, chunkSize } = callUi.micSettings();
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio });
-        if (superseded()) { drop(); return this.ensure(); }
+        if (superseded()) { drop(); return this.reopen(); }
         ctx = new AudioContext({ sampleRate: 16000 });
         await ctx.audioWorklet.addModule(`/static/ptt-worklet.js?token=${encodeURIComponent(token)}`);
-        if (superseded()) { drop(); return this.ensure(); }
+        if (superseded()) { drop(); return this.reopen(); }
         const source = ctx.createMediaStreamSource(stream);
         node = new AudioWorkletNode(ctx, "ptt", { processorOptions: { chunkSize } });
         node.port.onmessage = (ev) => {
@@ -544,7 +548,7 @@
       } catch (err) {
         // Nothing is committed yet, so release_mic() would not reach these; left open, every retry leaked one.
         drop();
-        if (superseded()) return this.ensure();
+        if (superseded()) return this.reopen();
         notice(`microphone not available: ${err.message}`, "error");
         return false;
       }
@@ -582,7 +586,7 @@
     },
   };
 
-  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => updateMic() });
+  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => updateMic(), isShortcut });
 
   function reopenMicOnNewDevice() {
     if (callUi.owns()) { callUi.devicesChanged(); return; }
@@ -621,6 +625,10 @@
   function stopNow() {
     player.stop();
     send({ type: "stop" });
+  }
+  function endSpeech() {
+    player.stop();
+    send({ type: orb.call?.on ? "stop_speech" : "stop" });
   }
   mic.addEventListener("pointerup", micRelease);
   mic.addEventListener("pointercancel", micRelease);
@@ -675,7 +683,7 @@
       if (frame.popout && ev.data?.loaded) { popouts.loaded(); return; }
       const m = (frame.popout ? ev.data?.relayed : ev.data) || {};
       if (!["send", "speak", "stop", "action", "command", "key", "popout", "height"].includes(m.orb)) return;
-      if (m.orb === "stop") { stopNow(); return; }
+      if (m.orb === "stop") { endSpeech(); return; }
       if (m.orb === "height") { if (frame.popout) popouts.fit(m.height); return; }
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }
       const active = frame.popout ? ev.data.clicked === true
@@ -807,7 +815,7 @@
       this.box.classList.remove("dragging");
     },
     escape() {
-      if (orb.state === "speaking") stopNow();
+      if (orb.state === "speaking" || orb.paused) endSpeech();
       else this.dismiss();
     },
     dismiss() {
@@ -1557,7 +1565,7 @@
   function escapeKey() {
     if (dismissOverlay()) return true;
     if (panelsUi.mode !== "split") { panelsUi.setMode("split"); return true; }
-    if (orb.paused || (orb.state !== "idle" && orb.state !== "listening")) { stopNow(); return true; }
+    if (orb.paused || (orb.state !== "idle" && orb.state !== "listening")) { endSpeech(); return true; }
     return false;
   }
   addEventListener("keydown", (ev) => {
@@ -1644,7 +1652,7 @@
     },
     toggle(page, id, request) {
       if (this.explaining) {
-        stopNow();
+        endSpeech();
       } else {
         this.explaining = { id, ref: `${page}:${++this.seq}`, replied: false };
         ask(request, { kind: "panel", page }, { speak: true, ref: this.explaining.ref, active: userActive() });
@@ -1966,7 +1974,7 @@
       button.className = "tr-say";
       button.dataset.id = id;
       button.addEventListener("click", () => {
-        if (this.saying === id) { stopNow(); return; }
+        if (this.saying === id) { endSpeech(); return; }
         send({ type: "speak_text", text, said: id, active: userActive() });
       });
       this.syncSpeaker(button);

@@ -39,7 +39,7 @@ async function defaultDeviceLabels() {
   return { input: label("audioinput"), output: label("audiooutput") };
 }
 
-function callPart({ $, orb, send, connected, ptt, changed }) {
+function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
   const button = $("call");
   let own = null;
   let tones = null;
@@ -188,8 +188,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
   setting("call-idle", "idle_s", (input) => Number(input.value));
   $("echo-test").addEventListener("click", startEcho);
   addEventListener("keydown", (ev) => {
-    if (ev.code !== orb.call?.key || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.isContentEditable) return;
+    if (ev.code !== orb.call?.key || !isShortcut(ev)) return;
     ev.preventDefault();
     button.click();
   });
@@ -207,8 +206,9 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
     },
     settingsClosed: () => cancelEcho("The echo test stopped when the settings were closed."),
     apply(call) {
+      const ended = orb.call?.on && !call?.on;
       orb.call = call || null;
-      if (!orb.call?.on && own === "asked") giveBackMic();
+      if (own === "asked" && (ended || call?.refused)) giveBackMic();
       show();
     },
     micEnded() {
