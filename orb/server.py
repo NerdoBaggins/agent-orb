@@ -62,7 +62,7 @@ WAKE_RETRY_S = 60.0
 RECAPTURE_FIRST_S = 5.0
 RECAPTURE_MAX_S = 30.0
 INTERRUPT_SETTLE_S = 3.0
-CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "speak_paused")
+CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "call_offer", "speak_paused")
 PREROLL_FRAMES = 4
 BASE64_BLOCK = 3
 JSON_CHAR_MAX_BYTES = len(json.dumps("\U0010ffff")) - len(json.dumps(""))
@@ -286,6 +286,12 @@ def is_builtin(page: dict) -> bool:
 def page_headers(allow: tuple[str, ...]) -> dict[str, str]:
     return {"Content-Security-Policy": pages.page_policy(allow), "X-Content-Type-Options": "nosniff"}
 
+@dataclass
+class CallOffer:
+    window: web.WebSocketResponse
+    accepted: bool = False
+
+
 class OrbServer:
     def __init__(self, repo_root: Path, agent: str, port: int, token: str, home: Path, link, stt=None, tts=None,
                  waker=None, wake_off: str | None = None, capture=None, capture_off: str | None = None, launch=start,
@@ -305,6 +311,7 @@ class OrbServer:
         self.waker, self.wake_off = waker, wake_off
         self.last_woken_window: web.WebSocketResponse | None = None
         self.call: calling.Call | None = None
+        self.offer: CallOffer | None = None
         self.speech_held = False
         self.reply_sentences: list[str] = []
         self.reply_ended_at = -math.inf
@@ -1960,37 +1967,52 @@ class OrbServer:
         five times; the mean embedding is saved for the voiceprint engine the config names."""
         if self.call is not None:
             raise web.HTTPBadRequest(text="end the call before enrolling; during a call the phrases would be sent as prompts")
-        engine = (self.config["wake"] or {}).get("voiceprint", "resemblyzer")
+        try:
+            await self.begin_enrolling()
+        except calling.Refused as e:
+            raise web.HTTPBadRequest(text=str(e))
+        return web.json_response({"phrases": len(ENROLL_PHRASES)})
+
+    def voiceprint_engine_name(self) -> str:
+        return (self.config["wake"] or {}).get("voiceprint", "resemblyzer")
+
+    async def begin_enrolling(self) -> None:
+        engine = self.voiceprint_engine_name()
         if self.enroll_engine is None:
             try:
                 self.enroll_engine = await asyncio.to_thread(Voiceprint, lambda name: {"engine": name or engine}, self.home)
             except EngineError as e:
-                raise web.HTTPBadRequest(text=str(e))
+                raise calling.Refused(str(e))
         if self.enroll_engine.name != engine:
             reason, fallen = self.enroll_engine.fallback_reason, self.enroll_engine
             self.enroll_engine = None
             await asyncio.to_thread(fallen.close)
-            raise web.HTTPBadRequest(text=f"the {engine} voiceprint engine did not load, so nothing was enrolled: {reason}")
+            raise calling.Refused(f"the {engine} voiceprint engine did not load, so nothing was enrolled: {reason}")
         self.enrolling = {"engine": engine, "embeddings": []}
         await self.broadcast({"type": "enroll", **self.enroll_snapshot()})
-        return web.json_response({"phrases": len(ENROLL_PHRASES)})
 
     async def stop_enrolling(self, reason: str) -> None:
         """Ends an enrollment that failed; the engine is closed and dropped, so the next one starts from a fresh load."""
         self.enrolling, engine, self.enroll_engine = None, self.enroll_engine, None
+        if self.offer is not None and self.offer.accepted:
+            self.offer = None
         await asyncio.to_thread(engine.close)
         await self.notify("error", f"enrollment stopped: {reason}")
         await self.set_state(self.resume_state())
 
     async def enroll_clip(self, samples: np.ndarray) -> None:
+        enrollment, engine = self.enrolling, self.enroll_engine
         await self.set_state("transcribing")
         try:
-            vector = await asyncio.to_thread(self.enroll_engine.embed, samples)
+            vector = await asyncio.to_thread(engine.embed, samples)
         except EngineError as e:
-            await self.stop_enrolling(str(e))
+            if self.enrolling is enrollment:
+                await self.stop_enrolling(str(e))
             return
-        if self.enroll_engine.failure or self.enroll_engine.name != self.enrolling["engine"]:
-            await self.stop_enrolling(f"the voiceprint engine failed ({self.enroll_engine.failure or self.enroll_engine.fallback_reason}); nothing was saved")
+        if self.enrolling is not enrollment:
+            return
+        if engine.failure or engine.name != enrollment["engine"]:
+            await self.stop_enrolling(f"the voiceprint engine failed ({engine.failure or engine.fallback_reason}); nothing was saved")
             return
         self.enrolling["embeddings"].append(vector.tolist())
         if len(self.enrolling["embeddings"]) < len(ENROLL_PHRASES):
@@ -1999,8 +2021,14 @@ class OrbServer:
             path = await asyncio.to_thread(waking.save_voiceprint, self.home, self.enrolling["engine"],
                                            voiceprint_from(self.enrolling["embeddings"]))
             self.enrolling = None
+            offer = self.offer if self.offer is not None and self.offer.accepted else None
+            use = "the call will answer only to this voice" if offer else "reopen the orb for the wake word to use it"
             await self.broadcast({"type": "enroll", "done": True})
-            await self.notify("info", f"voiceprint enrolled ({path}); reopen the orb for voice auth to use it")
+            await self.notify("info", f"voiceprint enrolled ({path}); {use}")
+            await self.set_state(self.resume_state())
+            if offer is not None and self.offer is offer:
+                await self.settle_offer(offer, voice_auth=True)
+            return
         await self.set_state(self.resume_state())
 
     async def voice_endpoint(self, request: web.Request) -> web.Response:
@@ -2311,8 +2339,12 @@ class OrbServer:
         kind, call = message["type"], self.call
         owns = call is not None and window is call.owner
         pair = Pair(str(message.get("input", "")), str(message.get("output", "")))
-        if kind == "call_start" and not owns:
+        if kind == "call_start" and self.offer is not None:
+            await self.send_to(window, {"type": "call", **self.call_snapshot()})
+        elif kind == "call_start" and not owns:
             await self.start_call(window, pair)
+        elif kind == "call_offer":
+            await self.answer_offer(window, message.get("accept") is True)
         elif call is None:
             return
         elif kind == "call_mute":
@@ -2325,6 +2357,50 @@ class OrbServer:
             self.paused_at_s = message["at_s"]
         elif kind == "call_end" and (owns or message.get("cause") == "control"):
             await self.end_call(call, "the call's microphone stopped" if message.get("cause") == "mic" else None)
+
+    async def offer_voice_auth(self, window: web.WebSocketResponse) -> None:
+        self.offer = CallOffer(window)
+        enrolled = await asyncio.to_thread(waking.load_voiceprint, self.home, self.voiceprint_engine_name())
+        await self.send_to(window, {"type": "call_offer", "enroll": enrolled is None})
+
+    async def answer_offer(self, window: web.WebSocketResponse, accept: bool) -> None:
+        offer = self.offer
+        if offer is None or window is not offer.window or offer.accepted:
+            return
+        if not accept:
+            await self.settle_offer(offer, voice_auth=False)
+            return
+        offer.accepted = True
+        if await asyncio.to_thread(waking.load_voiceprint, self.home, self.voiceprint_engine_name()) is not None:
+            await self.settle_offer(offer, voice_auth=True)
+            return
+        try:
+            await self.begin_enrolling()
+        except calling.Refused as e:
+            self.offer = None
+            await self.notify("error", f"enrollment did not start: {e}")
+
+    async def settle_offer(self, offer: CallOffer, voice_auth: bool) -> None:
+        self.offer = None
+        try:
+            await asyncio.to_thread(calling.save_answer, self.home, voice_auth)
+        except (ConfigError, OSError) as e:
+            await self.notify("error", f"call not started: {e}")
+            return
+        await self.send_to(offer.window, {"type": "call_requested"})
+
+    def forget_window(self, window: web.WebSocketResponse) -> None:
+        offered = self.offer if self.offer is not None and self.offer.window is window else None
+        if offered is not None:
+            self.offer = None
+        if self.enrolling is not None and ((offered is not None and offered.accepted) or not self.sockets):
+            self.enrolling = self.recording = None
+            self.spawn(self.report_abandoned_enrollment())
+
+    async def report_abandoned_enrollment(self) -> None:
+        await self.notify("error", "enrollment stopped: the window closed; nothing was saved")
+        if self.state in ("listening", "transcribing"):
+            await self.set_state(self.resume_state())
 
     async def mute_call(self, call: calling.Call, on: bool) -> None:
         held_the_pause = self.paused_by is not None and self.paused_by is call.recording
@@ -2369,6 +2445,12 @@ class OrbServer:
 
     async def start_call(self, window: web.WebSocketResponse, pair: Pair) -> None:
         why = self.refusal_before_loading()
+        if why is None and await asyncio.to_thread(calling.offer_due, self.config["wake"], self.home):
+            if self.offer is None:
+                await self.offer_voice_auth(window)
+            else:
+                await self.send_to(window, {"type": "call", **self.call_snapshot()})
+            return
         if why is None:
             try:
                 call = await asyncio.to_thread(calling.load, self.config["wake"], self.config["call"]["idle_s"],
@@ -2590,6 +2672,7 @@ class OrbServer:
             log.info("window closed (%d open)", len(self.sockets))
             if not self.sockets:
                 self.empty_since = time.monotonic()
+            self.forget_window(ws)
             if self.call is not None and self.call.owner is ws:
                 await self.end_call(self.call)
         return ws

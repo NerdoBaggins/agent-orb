@@ -3,7 +3,7 @@ import contextlib
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +52,18 @@ def voice_auth_shown(section: dict | None, home: Path) -> bool:
     except ConfigError:
         return True
     return (section or {}).get("voice_auth") is True or record.voice_auth is True
+
+
+def offer_due(section: dict | None, home: Path) -> bool:
+    try:
+        record = read_record(home)
+    except ConfigError:
+        return False
+    return record.voice_auth is None and (section or {}).get("voice_auth") is not True
+
+
+def save_answer(home: Path, voice_auth: bool) -> None:
+    write_record(home, replace(read_record(home), voice_auth=voice_auth))
 
 
 class Refused(Exception):
