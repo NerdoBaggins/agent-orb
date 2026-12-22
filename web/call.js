@@ -11,6 +11,11 @@ function callMic(call) {
     : { audio: { ...CALL_USUAL_MIC }, chunkSize: CALL_USUAL_CHUNK };
 }
 
+function echoMic(phase) {
+  const mic = callMic({ on: true });
+  return phase === "uncancelled" ? { ...mic, audio: { ...mic.audio, echoCancellation: false } } : mic;
+}
+
 function callTones(name) {
   return CALL_TONES[name] || [];
 }
@@ -39,6 +44,75 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
   let own = null;
   let tones = null;
   let lostMic = null;
+  let echo = null;
+
+  function showSettings() {
+    const call = orb.call;
+    if (!call) return;
+    $("call-mode").checked = call.enabled;
+    $("call-sounds").checked = call.sounds;
+    $("call-idle").value = call.idle_s;
+    $("call-voice-auth").checked = call.voice_auth;
+    $("call-voice-auth").disabled = !!call.voice_auth_fixed_by;
+    $("call-voice-auth-note").hidden = !call.voice_auth_fixed_by;
+    $("call-voice-auth-note").textContent = call.voice_auth_fixed_by
+      ? `Set by ${call.voice_auth_fixed_by}; change it there.` : "";
+  }
+
+  function echoStatus(text) {
+    $("echo-test-status").textContent = text;
+  }
+
+  function endEcho(status) {
+    if (!echo) return;
+    echo = null;
+    $("echo-test").disabled = false;
+    echoStatus(status);
+    ptt.micLevel = 0;
+    ptt.release_mic();
+    if (orb.wake) ptt.ensure();
+  }
+
+  function cancelEcho(status) {
+    if (!echo) return;
+    send({ type: "echo_test_end" });
+    endEcho(status);
+  }
+
+  async function startEcho() {
+    if (echo || !connected()) return;
+    if (own || orb.call?.on) { echoStatus("End the call before running the echo test."); return; }
+    if (orb.serverCapture) { echoStatus("The echo test needs this window's microphone."); return; }
+    const test = echo = { phase: null, sending: false };
+    $("echo-test").disabled = true;
+    echoStatus("Stay quiet. The orb reads a short passage twice and listens for itself.");
+    ptt.release();
+    ptt.release_mic();
+    if (!(await ptt.ensure())) { endEcho("The microphone is not available."); return; }
+    const labels = await defaultDeviceLabels();
+    if (echo !== test) return;
+    send({ type: "echo_test", ...labels });
+  }
+
+  async function echoPhase(phase) {
+    const test = echo;
+    if (!test) return;
+    test.phase = phase;
+    test.sending = false;
+    ptt.release_mic();
+    if (!(await ptt.ensure())) { cancelEcho("The microphone is not available."); return; }
+    if (echo !== test || test.phase !== phase) return;
+    if (ptt.ctx?.state === "suspended") ptt.ctx.resume();
+    test.sending = true;
+    send({ type: "echo_test_ready", phase });
+  }
+
+  function echoDone(result) {
+    const text = result === "passed"
+      ? "The echo test passed: you can talk over replies on this microphone and speaker." : result;
+    if (echo) endEcho(text);
+    else echoStatus(text);
+  }
 
   function show() {
     const view = callView(orb.call);
@@ -48,6 +122,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
     button.setAttribute("aria-label", button.title);
     $("call-indicator").hidden = view.indicatorHidden;
     $("call-muted").hidden = view.mutedHidden;
+    showSettings();
     changed();
   }
 
@@ -77,6 +152,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
 
   async function start() {
     if (own || orb.call?.on || !orb.call?.enabled || !connected()) return;
+    cancelEcho("The echo test stopped because a call started.");
     own = "opening";
     ptt.release();
     ptt.release_mic();
@@ -89,6 +165,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
   }
 
   function offer({ enroll }) {
+    cancelEcho("The echo test stopped because a call started.");
     giveBackMic();
     $("call-offer-enroll").hidden = !enroll;
     $("call-offer").hidden = false;
@@ -102,6 +179,14 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
   $("call-offer-accept").addEventListener("click", () => answer(true));
   $("call-offer-decline").addEventListener("click", () => answer(false));
   button.addEventListener("click", () => (orb.call?.on ? send({ type: "call_end", cause: "control" }) : start()));
+  const setting = (id, name, value) => $(id).addEventListener("change", (ev) => {
+    send({ type: "call_setting", name, value: value(ev.target) });
+  });
+  setting("call-mode", "on", (input) => input.checked);
+  setting("call-sounds", "sounds", (input) => input.checked);
+  setting("call-voice-auth", "voice_auth", (input) => input.checked);
+  setting("call-idle", "idle_s", (input) => Number(input.value));
+  $("echo-test").addEventListener("click", startEcho);
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.call?.key || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA" || ev.target.isContentEditable) return;
@@ -113,20 +198,27 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
     start,
     offer,
     play,
-    micSettings: () => callMic(own ? { on: true } : null),
-    owns: () => own !== null,
-    sendsFrames: () => own === "asked",
+    micSettings: () => (echo?.phase ? echoMic(echo.phase) : callMic(own ? { on: true } : null)),
+    owns: () => own !== null || echo !== null,
+    sendsFrames: () => own === "asked" || !!echo?.sending,
+    echo(message) {
+      if (message.phase === "done") echoDone(message.result);
+      else echoPhase(message.phase);
+    },
+    settingsClosed: () => cancelEcho("The echo test stopped when the settings were closed."),
     apply(call) {
       orb.call = call || null;
       if (!orb.call?.on && own === "asked") giveBackMic();
       show();
     },
     micEnded() {
+      cancelEcho("The microphone stopped; run the test again.");
       if (own !== "asked") return;
       clearTimeout(lostMic);
       lostMic = setTimeout(() => send({ type: "call_end", cause: "mic" }), CALL_DEVICE_CHANGE_WAIT_MS);
     },
     async devicesChanged() {
+      if (echo) { cancelEcho("The audio devices changed; run the test again."); return; }
       clearTimeout(lostMic);
       ptt.release_mic();
       const opened = await ptt.ensure();
@@ -137,10 +229,11 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
       if (orb.call?.on && own) play("end");
       if (orb.call) orb.call = { ...orb.call, on: false, muted: false };
       $("call-offer").hidden = true;
+      endEcho("The connection was lost; run the test again.");
       giveBackMic();
       show();
     },
   };
 }
 
-if (typeof module !== "undefined") module.exports = { callMic, callTones, callView, callSkinState, muteKeyMessage };
+if (typeof module !== "undefined") module.exports = { callMic, callTones, callView, callSkinState, muteKeyMessage, echoMic };

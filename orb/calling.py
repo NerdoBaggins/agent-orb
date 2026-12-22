@@ -10,7 +10,7 @@ import numpy as np
 
 from orb import wake
 from orb.call import (IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble, quiet_enough_to_resume, record_data,
-                      record_from, talks_over)
+                      record_from, talks_over, with_echo_result)
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
@@ -64,6 +64,10 @@ def offer_due(section: dict | None, home: Path) -> bool:
 
 def save_answer(home: Path, voice_auth: bool) -> None:
     write_record(home, replace(read_record(home), voice_auth=voice_auth))
+
+
+def save_echo_result(home: Path, pair: Pair, passed: bool) -> None:
+    write_record(home, with_echo_result(read_record(home), pair, passed))
 
 
 class Refused(Exception):
@@ -298,9 +302,71 @@ def load(section: dict | None, idle_s: float, home: Path, owner, pair: Pair) -> 
     voice_auth = settings.voice_auth or record.voice_auth is True
     voiceprint, enrolled = load_voice_check(settings, home) if voice_auth else (None, None)
     try:
-        vad = Vad(lambda name: {"engine": name or settings.vad}, home)
-    except EngineError as e:
+        vad = load_vad(settings, home)
+    except Refused:
         if voiceprint is not None:
             voiceprint.close()
-        raise Refused(f"the vad engine did not load: {e}")
+        raise
     return Call(owner, settings, vad, voiceprint, enrolled, record, pair, idle_s)
+
+
+def load_vad(settings: wake.Settings, home: Path) -> Vad:
+    try:
+        return Vad(lambda name: {"engine": name or settings.vad}, home)
+    except EngineError as e:
+        raise Refused(f"the vad engine did not load: {e}")
+
+
+class EchoTest:
+    def __init__(self, window, pair: Pair, vad: Vad):
+        self.window, self.pair = window, pair
+        self.vad, self.vad_process = vad, vad.process
+        self.task: asyncio.Task | None = None
+        self.ready = asyncio.Event()
+        self.phase: str | None = None
+        self.windows: Windows | None = None
+        self.onset: Onset | None = None
+        self.windows_heard, self.speech, self.trouble = 0, False, None
+        self.using_vad = asyncio.Lock()
+        self.closed = False
+
+    def begin(self, phase: str) -> None:
+        self.phase, self.onset = phase, None
+        self.ready.clear()
+
+    def listen(self) -> None:
+        self.windows, self.onset, self.windows_heard, self.speech = Windows(), Onset(), 0, False
+        self.ready.set()
+
+    def stop_listening(self) -> None:
+        self.onset = None
+
+    async def hear(self, chunk: np.ndarray) -> None:
+        async with self.using_vad:
+            onset = self.onset
+            if onset is None or self.closed:
+                return
+            for window in self.windows.cut(chunk):
+                try:
+                    speech_p = await asyncio.to_thread(self.vad.speech, window)
+                except EngineError as e:
+                    self.trouble = str(e)
+                    return
+                self.trouble = self.trouble or engine_trouble(self.vad, self.vad_process)
+                if self.onset is not onset:
+                    return
+                self.windows_heard += 1
+                self.speech = onset.fed(speech_p) or self.speech
+
+    async def close(self) -> None:
+        async with self.using_vad:
+            self.closed = True
+            await asyncio.to_thread(self.vad.close)
+
+
+def load_echo_test(section: dict | None, home: Path, window, pair: Pair) -> EchoTest:
+    try:
+        settings = wake.settings({"model": "unused", **(section or {})})
+    except wake.WakeConfigError as e:
+        raise Refused(str(e))
+    return EchoTest(window, pair, load_vad(settings, home))
