@@ -318,6 +318,7 @@
     call: (m) => callUi.apply(m),
     call_requested: () => callUi.start(),
     call_offer: (m) => callUi.offer(m),
+    echo_test: (m) => callUi.echo(m),
     sound: (m) => callUi.play(m.name),
     wake: (m) => wakeUi.apply(m.wake),
     capture: (m) => {
@@ -1501,7 +1502,10 @@
       tabStrip.removed();
       p.box.remove();
       orb.panels.delete(name);
-      if (name === "settings") $("prefs-home").appendChild(prefs);
+      if (name === "settings") {
+        $("prefs-home").appendChild(prefs);
+        callUi.settingsClosed();
+      }
       if (orb.activePanel === name) this.activate([...orb.panels.keys()].pop() || null);
       this.layout();
     },
@@ -1553,7 +1557,7 @@
   function escapeKey() {
     if (dismissOverlay()) return true;
     if (panelsUi.mode !== "split") { panelsUi.setMode("split"); return true; }
-    if (orb.state !== "idle" && orb.state !== "listening") { stopNow(); return true; }
+    if (orb.paused || (orb.state !== "idle" && orb.state !== "listening")) { stopNow(); return true; }
     return false;
   }
   addEventListener("keydown", (ev) => {

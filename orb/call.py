@@ -1,6 +1,6 @@
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import Enum, auto
 
 import numpy as np
@@ -21,6 +21,12 @@ ACKNOWLEDGEMENTS = re.compile(r"okay|ok|yeah|right|m+h+m+|u+hh+u+h+")
 STOP_COMMANDS = frozenset({"stop", "stopstop", "cancel"})
 END_COMMANDS = frozenset({"endcall", "endthecall", "hangup", "andcall", "andthecall", "endcoal", "andcoal", "andcool",
                           "endcool"})
+ECHO_PASSAGE = ("The tide comes in slowly across the bay, and the small boats turn to face it. "
+                "By noon the water is high, the gulls have settled, and the harbour is quiet again.")
+ECHO_TOO_QUIET = ("too quiet to tell: the microphone did not hear the passage even without echo cancellation. "
+                  "Turn the speaker up and run the test again; nothing was changed.")
+ECHO_HEARD = ("echo came through: the microphone still heard the orb with echo cancellation on, so on this microphone "
+              "and speaker it listens only between replies. Headphones usually fix this.")
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,16 @@ def record_data(record: Record) -> dict:
 
 def talks_over(record: Record, pair: Pair) -> bool:
     return pair in record.echo_passed
+
+
+def with_echo_result(record: Record, pair: Pair, passed: bool) -> Record:
+    if not passed:
+        kept = tuple(other for other in record.echo_passed if other != pair)
+    elif pair in record.echo_passed:
+        kept = record.echo_passed
+    else:
+        kept = (*record.echo_passed, pair)
+    return replace(record, echo_passed=kept)
 
 
 class Windows:

@@ -280,6 +280,8 @@ body.corner-on-orb #tab-list { right: 8px; }
 :where(#prefs) select { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
 :where(#prefs) select option { background: var(--orb-surface); color: var(--orb-fg); }
 :where(#prefs) input { accent-color: var(--orb-accent); }
+:where(#prefs) input[type="number"], :where(#prefs) button { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
+:where(#prefs) input[type="number"] { width: 6em; }
 :where(.bar-options) { display: block; }
 .bar-engines { margin: 6px 0 0; font-size: 12px; color: var(--orb-dim); }
 .settings-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
