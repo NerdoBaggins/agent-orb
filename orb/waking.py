@@ -12,6 +12,9 @@ from orb.engines import EngineError, Vad, Voiceprint, Wake, unreported
 from orb.state import config_root, write_json
 from orb.wake import FollowUp, Health, Prebuffer, Recording, Settings, Trigger
 
+AFRESH_FRAME_SAMPLES = 1280
+AFRESH_FRAMES = 25
+
 
 def voiceprint_path(home: Path, engine: str) -> Path:
     if not plain_name(engine):
@@ -71,6 +74,13 @@ class Waker:
         """A frame while the orb is not idle: heard, never acted on."""
         self.hear(frame)
         self.trigger.run = 0
+
+    def start_afresh(self) -> None:
+        silence = np.zeros(AFRESH_FRAME_SAMPLES, dtype=np.float32)
+        for _ in range(AFRESH_FRAMES):
+            self.busy_frame(silence)
+        self.prebuffer.take()
+        self.health.reset(time.monotonic())
 
     def idle_frame(self, frame: np.ndarray, now: float) -> str | None:
         """"follow_up" on speech while the follow-up window is open, else "fired" on the wake word, else None.
