@@ -17,9 +17,9 @@ function recorder() {
   return { ctx, calls };
 }
 
-function drawn(state, level) {
+function drawn(state, level, time = 1000) {
   const { ctx, calls } = recorder();
-  window.orbSkin.draw(ctx, { state, level, time: 1000, width: 400, height: 400, scale: 1 });
+  window.orbSkin.draw(ctx, { state, level, time, width: 400, height: 400, scale: 1 });
   return JSON.stringify(calls);
 }
 
@@ -34,3 +34,7 @@ for (const state of ["idle", "thinking", "transcribing"]) {
     assert.equal(drawn(state, 0), drawn(state, 1));
   });
 }
+
+test("the call orb looks unlike the idle one even where the idle breathing is at rest", () => {
+  assert.notEqual(drawn("call", 0, 0), drawn("idle", 0, 0));
+});
