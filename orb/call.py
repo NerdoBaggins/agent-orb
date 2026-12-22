@@ -83,6 +83,10 @@ class Onset:
         self.run = self.run + 1 if speech_p >= SPEECH_P else 0
         return self.run == ONSET_WINDOWS
 
+    @property
+    def sustained(self) -> bool:
+        return self.run >= ONSET_WINDOWS
+
 
 class Verdict(Enum):
     NO_WORDS = auto()
@@ -147,6 +151,19 @@ class Probe:
             return False
         self.probed, self.quiet_probed = True, quiet
         return True
+
+
+def asks_for_a_call(text: str) -> bool:
+    return "".join(words_of(text)) == "startacall"
+
+
+def start_notice(talk_over: bool, voice_auth: bool) -> str | None:
+    warnings = []
+    if not talk_over:
+        warnings.append("On this device I listen only between replies.")
+    if not voice_auth:
+        warnings.append("Anyone in the room can give me prompts.")
+    return " ".join(warnings) or None
 
 
 def quiet_enough_to_resume(quiet_s: float) -> bool:
