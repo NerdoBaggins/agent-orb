@@ -22,7 +22,7 @@ window.orbSkin = (() => {
 
     // core
     const heard = state === "listening" || state === "speaking" ? level : 0;
-    const breathe = state === "idle" || state === "call" ?Math.sin(t * 1.4) * 0.05 : 0;
+    const breathe = state === "idle" || state === "call" ? Math.sin(t * 1.4) * 0.05 : 0;
     const core = base * (0.55 + breathe + heard * 0.45);
     const glow = ctx.createRadialGradient(cx, cy, core * 0.1, cx, cy, core * 1.6);
     glow.addColorStop(0, rgba(tint, 0.95));

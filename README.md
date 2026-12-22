@@ -27,7 +27,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
 - **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
 - **Call mode**: optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
-- **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn (with a pop-out modal open, it closes that and leaves the turn running).
+- **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn (during a call, only the speech; with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
 - **Panels**: ask the agent to show something and a page slides in beside the orb, with tabs, explain buttons and live data from your own feeds.
@@ -180,7 +180,7 @@ They work while the orb window has focus and you are not typing in a text field.
 | `Enter` | open the box to type a request in, unless a control, panel or widget has focus | — |
 | `B` | next skin | `skin_key` |
 | `P` | hide the open panels, and bring them back as they were | `panels_key` |
-| `Escape` | with a pop-out modal open, end the speech or else close the modal, never the turn; otherwise close the box you are typing in, the menu or the arrange mode; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn | — |
+| `Escape` | with a pop-out modal open, end the speech or else close the modal, never the turn; otherwise close the box you are typing in, the menu or the arrange mode; otherwise restore the orb and panels split; otherwise stop the speech or the agent's turn (during a call, only the speech) | — |
 
 A skin can add keys of its own for its options.
 
@@ -289,8 +289,9 @@ A call needs the speech engines loaded and the browser's microphone, so it is re
 [server capture](#server-capture) is on. The wake word does not listen during a call.
 
 **During a call.** What you say while the agent works is sent when its turn ends. Saying only "stop" or "cancel" stops
-the speech and the agent's turn, as do the round button, Space and `Escape`. `M` mutes and unmutes the microphone,
-and the window says `mic muted`; `Mute` in the menu still silences the orb.
+the speech and the agent's turn, as do the Stop button, the round button and Space. `Escape` ends the speech and does
+not stop the agent. A "stop" or "end call" acts once you have been quiet for `wake.silence_s`. `M` mutes and unmutes
+the microphone, and the window says `mic muted`; `Mute` in the menu still silences the orb.
 
 **Talking over a reply.** On a microphone and speaker that have passed the echo test, start talking and the reply
 pauses. A cough, or only "okay", "yeah", "right", "mm-hm" or "uh-huh", lets it carry on from where it was. Anything
@@ -358,7 +359,8 @@ Speech models download to `~/.cache/voice-engines/<kind>/<name>/`; Moonshine's g
 
 ## Config
 
-Four layers, weakest first; each overlays the one before it per key. `config.example.json` is the full set.
+Four layers, weakest first; each overlays the one before it per key. `config.example.json` shows the common settings at
+their defaults.
 
 | # | File | Whose |
 |---|---|---|
