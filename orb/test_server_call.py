@@ -1,6 +1,7 @@
 import itertools
 import json
 import logging
+import threading
 import time
 
 import numpy as np
@@ -10,8 +11,8 @@ from orb import calling, engines
 from orb.call import Pair, Record
 from orb.calling import write_record
 from orb.state import config_root
-from orb.test_server import (HOT, TOKEN, FakeCapture, FakeWakeEngine, client_for, make, next_message, run, wait_for,
-                             wake_frame, waker_for)
+from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeWakeEngine, InterruptibleLink, client_for, make,
+                             next_message, run, wait_for, wake_frame, waker_for)
 from orb.waking import save_voiceprint
 
 ENGINE_WAIT_S = 10.0
@@ -117,11 +118,11 @@ async def start_call(server, ws):
     await wait_for(lambda: server.state == "idle")
 
 
-async def reply_playing(server, c, ws):
+async def reply_playing(server, c, ws, text="One sentence only here."):
     server.tts.seconds_per_word = 2.0
     await ws.send_json({"type": "ask", "active": True, "text": "hi"})
     await wait_for(lambda: server.link.sent)
-    await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[-1][1], "text": "One sentence only here."})
+    await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[-1][1], "text": text})
     await gather(ws, [], message("speak_end"))
 
 
@@ -743,4 +744,493 @@ def test_a_reply_that_arrives_mid_sentence_is_spoken_only_once_the_sentence_has_
             await ws.send_bytes(SILENCE)
             await gather(ws, [], message("speak_end"))
             assert len(server.stt.received) == 1 and server.tts.rendered[spoken:] == ["One sentence only here."]
+    run(go())
+
+
+PASSED = (Pair("Mic", "Speakers"),)
+PAUSE, RESUME, SPEAK_STOP = message("speak_pause"), message("speak_resume"), message("speak_stop")
+INTERRUPT_SOUND, SEND_SOUND = message("sound", name="interrupt"), message("sound", name="send")
+ENROLLED, STRANGER = 0.1, 0.6
+
+
+def passed_device(tmp_path, call=None, **kw):
+    configure(tmp_path, call=call, pairs=PASSED, silence_s=1.0, **kw)
+
+
+def any_of(seen, want):
+    return any(want(m) for m in seen)
+
+
+async def join(server, ws):
+    await ask_to_start(ws)
+    await gather(ws, [], CALL_ON)
+    await round_trip(server, ws)
+
+
+async def speak_up(server, ws, mark=0.0, windows=10):
+    for _ in range(windows):
+        await ws.send_bytes(chunk(speech=1.0, mark=mark))
+    return await round_trip(server, ws)
+
+
+async def talk_over(server, ws, mark=0.0, at_s=1.0):
+    for _ in range(10):
+        await ws.send_bytes(chunk(speech=1.0, mark=mark))
+    seen = await gather(ws, [], PAUSE)
+    await ws.send_json({"type": "speak_paused", "at_s": at_s})
+    return seen + await round_trip(server, ws)
+
+
+async def quiet(server, ws, clock, seconds):
+    clock.advance(seconds)
+    await ws.send_bytes(SILENCE)
+    return await round_trip(server, ws)
+
+
+async def quiet_until(server, ws, clock, seen, done, step=0.5):
+    for _ in range(100):
+        if done(seen):
+            return seen
+        seen += await quiet(server, ws, clock, step)
+    raise AssertionError("quiet went by and the expected outcome never came")
+
+
+async def say(server, ws, clock, mark=0.0):
+    seen = await speak_up(server, ws, mark)
+    return seen + await quiet(server, ws, clock, 1.2)
+
+
+@pytest.mark.parametrize("sounds", [True, False], ids=["sounds-on", "sounds-off"])
+def test_speech_over_a_reply_pauses_it_at_the_eighth_window_with_the_interrupt_sound_and_listening(tmp_path, sounds):
+    passed_device(tmp_path, call={"sounds": sounds})
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+
+            early = await speak_up(server, ws, windows=7)
+            assert not any_of(early, PAUSE) and server.state == "speaking"
+
+            seen = await speak_up(server, ws, windows=1)
+            await gather(ws, seen, PAUSE, message("state", state="listening"))
+            seen += await round_trip(server, ws)
+            assert any_of(seen, INTERRUPT_SOUND) is sounds
+            assert not any_of(seen, SPEAK_STOP) and not server.speaking.done()
+    run(go())
+
+
+async def probed_at_the_first_quiet(server, ws, clock):
+    seen = await quiet(server, ws, clock, 0.3)
+    return await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.0)
+
+
+async def probed_while_still_speaking(server, ws, clock):
+    clock.advance(0.8)
+    await ws.send_bytes(SPEECH)
+    await wait_for(lambda: server.stt.received)
+    seen = await round_trip(server, ws)
+    seen += await quiet(server, ws, clock, 0.1)
+    assert not any_of(seen, RESUME)
+    seen += await quiet(server, ws, clock, 0.2)
+    return await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.0)
+
+
+@pytest.mark.parametrize("probe", [probed_at_the_first_quiet, probed_while_still_speaking])
+@pytest.mark.parametrize("heard", ["", "One sentence only here.", "Okay."], ids=["no-words", "echo", "acknowledgement"])
+def test_noise_over_a_reply_lets_it_carry_on_within_a_second_and_is_no_prompt(tmp_path, clock, probe, heard):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text=heard)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+            paused_at = clock.now
+
+            resumed = await probe(server, ws, clock)
+            await gather(ws, resumed, message("state", state="speaking"))
+
+            assert clock.now - paused_at <= 1.2
+            assert states(seen + resumed) == ["listening", "speaking"]
+            assert not any_of(resumed, SPEAK_STOP) and not server.speaking.done()
+            assert len(server.link.sent) == 1
+    run(go())
+
+
+@pytest.mark.parametrize("at_s, echo", [(1.0, False), (13.0, True)], ids=["not-yet-reached", "reached"])
+def test_words_from_a_later_sentence_are_an_echo_only_once_playback_was_held_in_that_sentence(tmp_path, clock, at_s, echo):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="warnings remain in parser")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws, "The build passed on every machine. Two warnings remain in the parser.")
+            seen = await talk_over(server, ws, at_s=at_s)
+
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME) or any_of(s, SPEAK_STOP))
+
+            assert (any_of(seen, RESUME), any_of(seen, SPEAK_STOP)) == (echo, not echo)
+            assert len(server.link.sent) == (1 if echo else 2)
+    run(go())
+
+
+def test_speech_that_goes_on_past_an_acknowledgement_is_judged_again_and_sent_whole(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="Okay.")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws, mark=0.2)
+            clock.advance(0.8)
+            await ws.send_bytes(SPEECH)
+            await wait_for(lambda: server.stt.received)
+            seen += await round_trip(server, ws)
+
+            server.stt.text = "okay stop the build and run the tests"
+            seen += await speak_up(server, ws, mark=0.4)
+            seen += await quiet(server, ws, clock, 0.3)
+            await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
+
+            assert not any_of(seen, RESUME)
+            assert server.link.sent[1][0] == "okay stop the build and run the tests"
+            assert {0.2, 0.4} <= marks(server.stt.clips[-1])
+    run(go())
+
+
+class FailingStt(FakeStt):
+    def transcribe(self, samples):
+        super().transcribe(samples)
+        raise engines.EngineError("the transcription engine failed")
+
+
+def test_a_reply_paused_for_speech_that_cannot_be_transcribed_carries_on_and_the_failure_is_shown(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.stt = FailingStt("")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.3)
+
+            await gather(ws, seen, message("notice", level="error"))
+            assert server.state == "speaking" and not server.speaking.done()
+            assert len(server.link.sent) == 1
+    run(go())
+
+
+def test_other_speech_over_a_reply_becomes_the_next_prompt_drops_the_rest_and_interrupts_nothing(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="use the staging branch")
+        server.link = InterruptibleLink()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+            seen += await quiet(server, ws, clock, 0.3)
+            await wait_for(lambda: server.stt.received)
+            seen += await round_trip(server, ws)
+            assert not any_of(seen, RESUME) and not any_of(seen, SPEAK_STOP)
+
+            await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
+            await gather(ws, seen, SPEAK_STOP, SEND_SOUND)
+
+            assert server.link.sent[1][0] == "use the staging branch"
+            assert server.link.interrupts == 0
+            assert server.transcript[0]["reply"] == "One sentence only here."
+    run(go())
+
+
+async def speaking_with_nothing_running(server, c, ws, clock):
+    await reply_playing(server, c, ws)
+
+
+async def speaking_with_the_session_busy(server, c, ws, clock):
+    await reply_playing(server, c, ws)
+    server.session = {**server.session, "busy": True}
+
+
+async def speaking_with_a_request_pending(server, c, ws, clock):
+    server.tts.seconds_per_word = 2.0
+    await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
+    await wait_for(lambda: server.link.sent)
+    server.stt.text = "what did you say?"
+    seen = await say(server, ws, clock)
+    await gather(ws, seen, message("speak_end"))
+
+
+async def silent_with_nothing_running(server, c, ws, clock):
+    pass
+
+
+async def silent_with_the_session_busy(server, c, ws, clock):
+    server.session = {**server.session, "busy": True}
+
+
+async def silent_with_a_request_pending(server, c, ws, clock):
+    await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
+    await wait_for(lambda: server.link.sent)
+
+
+async def said_over_the_reply(server, ws, clock):
+    server.stt.text = "Stop."
+    seen = await talk_over(server, ws)
+    return await quiet_until(server, ws, clock, seen, lambda s: any_of(s, SPEAK_STOP))
+
+
+async def button_while_the_reply_is_paused(server, ws, clock):
+    seen = await talk_over(server, ws)
+    await ws.send_json({"type": "stop"})
+    await gather(ws, seen, SPEAK_STOP)
+    return seen + await quiet(server, ws, clock, 1.2)
+
+
+async def said_in_the_quiet(server, ws, clock):
+    heard = len(server.stt.received)
+    server.stt.text = "Cancel."
+    seen = await say(server, ws, clock)
+    await wait_for(lambda: len(server.stt.received) > heard and server.state != "transcribing")
+    return seen
+
+
+@pytest.mark.parametrize("agent, stop, interrupts", [
+    pytest.param(speaking_with_a_request_pending, said_over_the_reply, 1, id="said-over-speech-request-pending"),
+    pytest.param(speaking_with_the_session_busy, said_over_the_reply, 1, id="said-over-speech-session-busy"),
+    pytest.param(speaking_with_nothing_running, said_over_the_reply, 0, id="said-over-speech-nothing-running"),
+    pytest.param(speaking_with_a_request_pending, button_while_the_reply_is_paused, 1, id="button-request-pending"),
+    pytest.param(speaking_with_the_session_busy, button_while_the_reply_is_paused, 1, id="button-session-busy"),
+    pytest.param(speaking_with_nothing_running, button_while_the_reply_is_paused, 0, id="button-nothing-running"),
+    pytest.param(silent_with_a_request_pending, said_in_the_quiet, 1, id="said-in-quiet-request-pending"),
+    pytest.param(silent_with_the_session_busy, said_in_the_quiet, 1, id="said-in-quiet-session-busy"),
+    pytest.param(silent_with_nothing_running, said_in_the_quiet, 0, id="said-in-quiet-nothing-running"),
+])
+def test_stop_during_a_call_drops_paused_speech_and_interrupts_whatever_the_agent_is_doing(
+        tmp_path, clock, agent, stop, interrupts):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.link = InterruptibleLink()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await agent(server, c, ws, clock)
+            sent = list(server.link.sent)
+
+            await stop(server, ws, clock)
+            await wait_for(lambda: server.link.interrupts == interrupts)
+            await wait_for(lambda: server.speaking is None or server.speaking.done())
+            await ws.send_json({"type": "stop"})
+            await round_trip(server, ws)
+
+            assert server.link.interrupts == interrupts
+            assert server.link.sent == sent and server.call is not None
+    run(go())
+
+
+@pytest.mark.parametrize("command, calls_on, interrupts", [("Stop.", True, 1), ("End call.", False, 0)],
+                         ids=["stop", "end-call"])
+def test_a_command_from_a_voice_that_is_not_enrolled_still_works_over_a_reply(
+        tmp_path, clock, command, calls_on, interrupts):
+    passed_device(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text=command)
+        server.link = InterruptibleLink()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await join(server, ws)
+            await speaking_with_the_session_busy(server, c, ws, clock)
+            seen = await talk_over(server, ws, mark=STRANGER)
+
+            await quiet_until(server, ws, clock, seen,
+                              lambda s: server.link.interrupts == interrupts and (server.call is not None) is calls_on)
+
+            assert len(server.link.sent) == 1
+    run(go())
+
+
+@pytest.mark.parametrize("mark, accepted", [(STRANGER, False), (ENROLLED, True)], ids=["unenrolled", "enrolled"])
+def test_with_voice_authentication_on_only_the_enrolled_voice_takes_the_floor_from_a_reply(
+        tmp_path, clock, caplog, mark, accepted):
+    passed_device(tmp_path, record_auth=True)
+    enroll(tmp_path)
+    words = "delete the release branch"
+    caplog.set_level(logging.DEBUG)
+
+    async def go():
+        server = server_for(tmp_path, stt_text=words)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await join(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws, mark=mark)
+
+            await quiet_until(server, ws, clock, seen,
+                              lambda s: len(server.link.sent) == 2 if accepted else any_of(s, RESUME))
+            seen += await round_trip(server, ws)
+
+            if accepted:
+                await gather(ws, seen, SPEAK_STOP)
+                assert server.link.sent[1][0] == words
+                return
+            assert not any_of(seen, SPEAK_STOP) and not server.speaking.done()
+            assert len(server.link.sent) == 1
+            assert words not in json.dumps([m for m in seen if isinstance(m, dict)])
+            assert words not in json.dumps(server.transcript) and words not in caplog.text
+    run(go())
+
+
+@pytest.mark.parametrize("enrolled", [True, False], ids=["with-a-voiceprint", "with-none"])
+def test_voice_authentication_turned_on_during_a_call_applies_from_the_next_clip_unless_no_voice_is_enrolled(
+        tmp_path, clock, enrolled):
+    passed_device(tmp_path)
+    if enrolled:
+        enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="delete the release branch")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await ws.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
+            turned = message("call", voice_auth=True) if enrolled else message("notice", level="error")
+            await gather(ws, [], turned)
+            assert server.snapshot()["call"]["voice_auth"] is enrolled
+
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws, mark=STRANGER)
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME) or len(server.link.sent) == 2)
+
+            assert len(server.link.sent) == (1 if enrolled else 2)
+    run(go())
+
+
+def test_changing_the_audio_devices_during_a_call_turns_talk_over_off_and_on(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ws.send_json({"type": "call_start", "input": "Mic", "output": "Headphones"})
+            await gather(ws, [], CALL_ON, message("speak_end"))
+            await ws.send_json({"type": "played"})
+            await wait_for(lambda: server.state == "idle")
+            await reply_playing(server, c, ws)
+            assert not any_of(await speak_up(server, ws), PAUSE)
+
+            await ws.send_json({"type": "call_devices", "input": "Mic", "output": "Speakers"})
+            await gather(ws, [], message("call", on=True, talk_over=True))
+            seen = await talk_over(server, ws)
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.3)
+
+            await ws.send_json({"type": "call_devices", "input": "Mic", "output": "Headphones"})
+            await gather(ws, [], message("call", on=True, talk_over=False))
+            assert not any_of(await speak_up(server, ws), PAUSE)
+            assert server.state == "speaking"
+    run(go())
+
+
+def test_time_a_reply_is_paused_does_not_count_towards_the_wait_for_its_playback(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+            for _ in range(10):
+                clock.advance(2.0)
+                await ws.send_bytes(SPEECH)
+                seen += await round_trip(server, ws)
+                await clock.checked(server)
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.3)
+
+            await mic_open_for(server, ws, clock, 10.0)
+            assert server.state == "speaking" and not server.speaking.done()
+
+            await mic_open_for(server, ws, clock, 8.0)
+            await wait_for(lambda: server.speaking.done() and server.state == "idle")
+    run(go())
+
+
+def test_muting_while_a_reply_is_paused_lets_it_carry_on(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="use the staging branch")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await talk_over(server, ws)
+
+            await ws.send_json({"type": "call_mute", "on": True})
+            await gather(ws, [], RESUME, message("state", state="speaking"))
+            seen = await say(server, ws, clock)
+
+            assert not any_of(seen, PAUSE) and not server.speaking.done()
+            assert server.stt.received == [] and len(server.link.sent) == 1
+    run(go())
+
+
+class SlowFirstStt(FakeStt):
+    def __init__(self):
+        super().__init__("run the tests instead")
+        self.let_go = threading.Event()
+
+    def transcribe(self, samples):
+        text = super().transcribe(samples)
+        if len(self.received) > 1:
+            return text
+        assert self.let_go.wait(ENGINE_WAIT_S)
+        return ""
+
+
+def test_a_probe_that_answers_after_its_clip_was_dropped_changes_nothing(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.stt = SlowFirstStt()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await talk_over(server, ws)
+            await quiet(server, ws, clock, 0.3)
+            await wait_for(lambda: server.stt.received)
+            await ws.send_json({"type": "call_mute", "on": True})
+            await gather(ws, [], RESUME)
+            await ws.send_json({"type": "call_mute", "on": False})
+            await talk_over(server, ws)
+
+            server.stt.let_go.set()
+            await wait_for(lambda: not server.stt_in_use.locked())
+            seen = await round_trip(server, ws)
+
+            assert not any_of(seen, RESUME) and server.state == "listening"
+            await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
+            assert server.link.sent[1][0] == "run the tests instead"
     run(go())
