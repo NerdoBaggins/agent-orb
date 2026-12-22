@@ -10,8 +10,10 @@ import pytest
 from orb import calling, engines
 from orb.call import Pair, Record
 from orb.calling import read_record, write_record
+from orb.config import load_for
+from orb.server import SilentRender
 from orb.state import config_root
-from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeWakeEngine, InterruptibleLink, client_for, make,
+from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeTts, FakeWakeEngine, InterruptibleLink, client_for, make,
                              next_message, run, wait_for, wake_frame, waker_for)
 from orb.waking import load_voiceprint, save_voiceprint
 
@@ -1438,4 +1440,307 @@ def test_an_enrollment_that_fails_or_is_abandoned_starts_nothing_says_why_and_sa
 
             seen += await round_trip(server, other)
             await nothing_is_saved_and_the_offer_comes_again(tmp_path, server, other, seen, engine)
+    run(go())
+
+
+SHIPPED_CALL = {"on": True, "idle_s": 300, "sounds": True}
+
+
+@pytest.mark.parametrize("arrange, name, value, call_saved, voice_auth_saved, told", [
+    pytest.param({}, "on", False, {"on": False}, False, None, id="call-mode-off"),
+    pytest.param({}, "idle_s", 45, {"idle_s": 45}, False, None, id="idle-timeout"),
+    pytest.param({}, "sounds", False, {"sounds": False}, False, None, id="sounds-off"),
+    pytest.param({"enrolled": True}, "voice_auth", True, {}, True, None, id="only-my-voice-on"),
+    pytest.param({"record_auth": True}, "voice_auth", False, {}, False, None, id="only-my-voice-off"),
+    pytest.param({}, "voice_auth", True, {}, False, "orb voice enroll", id="refused-with-no-voiceprint"),
+    pytest.param({"voice_auth": True}, "voice_auth", False, {}, False, "wake.voice_auth", id="refused-as-set-elsewhere"),
+    pytest.param({}, "idle_s", 0, {}, False, "idle_s", id="refused-idle-timeout-of-nothing"),
+])
+def test_a_call_setting_is_saved_where_it_belongs_or_refused_saying_why(
+        tmp_path, arrange, name, value, call_saved, voice_auth_saved, told):
+    arrange = dict(arrange)
+    if arrange.pop("enrolled", False):
+        enroll(tmp_path)
+    configure(tmp_path, pairs=PASSED, **arrange)
+    users_file = config_root(tmp_path / "home") / "config.json"
+    before = users_file.read_text(encoding="utf-8")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ws.send_json({"type": "call_setting", "name": name, "value": value})
+            seen = await gather(ws, [], message("notice", level="error") if told else message("call"))
+            seen += await round_trip(server, ws)
+
+            assert load_for(server.repo_root, tmp_path / "home")["call"] == {**SHIPPED_CALL, **call_saved}
+            assert users_file.read_text(encoding="utf-8") == before
+            assert record_of(tmp_path) == Record(voice_auth=voice_auth_saved, echo_passed=PASSED)
+            if told:
+                assert any(told in m["text"] for m in seen if message("notice")(m))
+                return
+            shown = server.snapshot()["call"]
+            assert shown["enabled"] is call_saved.get("on", True)
+            assert (shown["idle_s"], shown["sounds"]) == (call_saved.get("idle_s", 300), call_saved.get("sounds", True))
+            assert shown["voice_auth"] is voice_auth_saved
+    run(go())
+
+
+def test_voice_authentication_required_by_the_wake_settings_shows_on_and_says_where_it_is_set(tmp_path):
+    configure(tmp_path, voice_auth=True)
+
+    async def go():
+        server = server_for(tmp_path)
+        shown = server.snapshot()["call"]
+        assert shown["voice_auth"] is True and "wake.voice_auth" in shown.get("voice_auth_fixed_by", "")
+    run(go())
+
+
+def echo(phase):
+    return message("echo_test", phase=phase)
+
+
+async def ask_for_an_echo_test(ws, pair=Pair("Mic", "Speakers")):
+    await ws.send_json({"type": "echo_test", "input": pair.input, "output": pair.output})
+
+
+async def passage_heard_as(server, ws, phase, windows):
+    seen = await gather(ws, [], echo(phase))
+    await ws.send_json({"type": "echo_test_ready", "phase": phase})
+    await gather(ws, seen, message("speak_end"))
+    for _ in range(windows):
+        await ws.send_bytes(SPEECH)
+    await ws.send_bytes(SILENCE)
+    seen += await round_trip(server, ws)
+    await ws.send_json({"type": "played"})
+    return seen
+
+
+async def result_of(ws, seen):
+    await gather(ws, seen, echo("done"))
+    return next(m for m in seen if echo("done")(m))["result"]
+
+
+async def echo_test_run(server, ws, uncancelled, cancelled, pair=Pair("Mic", "Speakers")):
+    await ask_for_an_echo_test(ws, pair)
+    seen = await passage_heard_as(server, ws, "uncancelled", uncancelled)
+    if cancelled is not None:
+        seen += await passage_heard_as(server, ws, "cancelled", cancelled)
+    return await result_of(ws, seen), seen
+
+
+OTHER_PAIR = Pair("Headset", "Headset")
+MIC_PAIR = PASSED[0]
+
+
+@pytest.mark.parametrize("recorded, uncancelled, cancelled, says, passed_after", [
+    pytest.param((), 8, 7, "passed", (MIC_PAIR,), id="passed"),
+    pytest.param((MIC_PAIR,), 10, 0, "passed", (MIC_PAIR,), id="passed-again-is-recorded-once"),
+    pytest.param((OTHER_PAIR,), 10, 8, "echo", (OTHER_PAIR,), id="leaked"),
+    pytest.param((OTHER_PAIR, MIC_PAIR), 10, 8, "echo", (OTHER_PAIR,), id="leaked-on-a-recorded-pair-removes-it"),
+    pytest.param((), 7, None, "quiet", (), id="speaker-too-quiet"),
+])
+def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancellation_and_unheard_with_it(
+        tmp_path, recorded, uncancelled, cancelled, says, passed_after):
+    configure(tmp_path, pairs=recorded)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+
+            result, seen = await echo_test_run(server, ws, uncancelled, cancelled)
+
+            assert result == "passed" if says == "passed" else says in result.lower() and "passed" not in result.lower()
+            assert record_of(tmp_path).echo_passed == passed_after
+            passage = server.tts.rendered
+            if cancelled is None:
+                assert not any_of(seen, echo("cancelled"))
+            else:
+                assert passage and passage[:len(passage) // 2] == passage[len(passage) // 2:]
+            await wait_for(lambda: server.state == "idle")
+            assert server.link.sent == [] and server.stt.received == []
+    run(go())
+
+
+async def during_a_call(server, c, ws):
+    await start_call(server, ws)
+
+
+async def while_enrolling(server, c, ws):
+    await c.post("/enroll", params={"token": TOKEN}, json={})
+
+
+async def with_nothing_in_the_way(server, c, ws):
+    pass
+
+
+@pytest.mark.parametrize("arrange, pair, says", [
+    pytest.param(during_a_call, MIC_PAIR, "call", id="during-a-call"),
+    pytest.param(while_enrolling, MIC_PAIR, "enroll", id="while-enrolling"),
+    pytest.param(with_nothing_in_the_way, Pair("", "Speakers"), "label", id="no-input-label"),
+    pytest.param(with_nothing_in_the_way, Pair("Mic", ""), "label", id="no-output-label"),
+])
+def test_an_echo_test_that_cannot_prove_anything_is_refused_saying_why(tmp_path, arrange, pair, says):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await arrange(server, c, ws)
+            rendered = list(server.tts.rendered)
+
+            await ask_for_an_echo_test(ws, pair)
+            seen = []
+            result = await result_of(ws, seen)
+
+            assert says in result.lower()
+            assert not any_of(seen, echo("uncancelled")) and server.tts.rendered == rendered
+            assert record_of(tmp_path).echo_passed == ()
+    run(go())
+
+
+async def the_settings_page_closes(server, ws, other):
+    await ws.send_json({"type": "echo_test_end"})
+    await gather(ws, [], message("speak_stop"))
+    return ws
+
+
+async def the_window_of_the_test_closes(server, ws, other):
+    await ws.close()
+    await gather(other, [], message("speak_stop"))
+    return other
+
+
+@pytest.mark.parametrize("leave", [the_settings_page_closes, the_window_of_the_test_closes],
+                         ids=["settings-closed", "window-or-socket-lost"])
+def test_an_echo_test_left_part_way_stops_and_saves_nothing_and_another_can_be_run(tmp_path, leave):
+    configure(tmp_path, pairs=(OTHER_PAIR,))
+
+    async def go():
+        server = server_for(tmp_path)
+        server.tts.seconds_per_word = 2.0
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await passage_heard_as(server, ws, "uncancelled", 10)
+            await gather(ws, [], echo("cancelled"))
+            await ws.send_json({"type": "echo_test_ready", "phase": "cancelled"})
+            await gather(ws, [], message("speak_end"))
+
+            ws = await leave(server, ws, other)
+
+            await wait_for(lambda: server.state == "idle")
+            await round_trip(server, ws)
+            assert record_of(tmp_path).echo_passed == (OTHER_PAIR,)
+            result, _ = await echo_test_run(server, ws, 10, 0)
+            assert result == "passed" and record_of(tmp_path).echo_passed == (OTHER_PAIR, MIC_PAIR)
+    run(go())
+
+
+class TtsFailingOnTheParser(FakeTts):
+    def __init__(self):
+        super().__init__()
+        self.reached, self.fail = threading.Event(), threading.Event()
+
+    def render(self, text):
+        if "parser" not in text:
+            return super().render(text)
+        self.reached.set()
+        assert self.fail.wait(ENGINE_WAIT_S)
+        raise SilentRender("the speech engine gave no audio")
+
+
+async def its_window_closes(server, ws):
+    await ws.close()
+
+
+async def the_devices_change_to_an_untested_pair(server, ws):
+    await ws.send_json({"type": "call_devices", "input": "Mic", "output": "Headphones"})
+
+
+async def the_voice_detector_fails(server, ws):
+    server.call.vad.process.close()
+    await ws.send_bytes(SILENCE)
+
+
+async def the_orbs_voice_is_turned_off(server, ws):
+    await ws.send_json({"type": "voice", "on": False})
+
+
+async def the_speech_engine_fails(server, ws):
+    server.tts.fail.set()
+
+
+@pytest.mark.parametrize("happens, outcome", [
+    pytest.param(its_window_closes, "speak_resume", id="window-closes"),
+    pytest.param(the_devices_change_to_an_untested_pair, "speak_resume", id="untested-devices"),
+    pytest.param(the_voice_detector_fails, "speak_resume", id="detector-fails"),
+    pytest.param(the_orbs_voice_is_turned_off, "speak_stop", id="voice-off"),
+    pytest.param(the_speech_engine_fails, "speak_stop", id="speech-engine-fails"),
+])
+def test_nothing_that_happens_while_a_reply_is_paused_leaves_it_paused(tmp_path, happens, outcome):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.tts = TtsFailingOnTheParser()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+            await wait_for(lambda: server.link.sent)
+            await c.post("/reply", params={"token": TOKEN},
+                         json={"req": server.link.sent[-1][1], "text": "The build passed. Check the parser."})
+            await wait_for(server.tts.reached.is_set)
+            await talk_over(server, ws)
+            await gather(other, [], PAUSE)
+
+            await happens(server, ws)
+
+            seen = await gather(other, [], message(outcome))
+            assert not any_of(seen, RESUME if outcome == "speak_stop" else SPEAK_STOP)
+            server.tts.fail.set()
+    run(go())
+
+
+class SlowFirstHearing(FakeStt):
+    def __init__(self):
+        super().__init__("run the tests instead")
+        self.let_go = threading.Event()
+
+    def transcribe(self, samples):
+        text = super().transcribe(samples)
+        if len(self.received) > 1:
+            return text
+        assert self.let_go.wait(ENGINE_WAIT_S)
+        return ""
+
+
+def test_a_second_clip_begun_while_the_first_is_still_being_judged_takes_over_the_pause(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.stt = SlowFirstHearing()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await talk_over(server, ws)
+            seen = await quiet(server, ws, clock, 1.2)
+            await wait_for(lambda: server.stt.received)
+            seen += await speak_up(server, ws)
+
+            server.stt.let_go.set()
+            await wait_for(lambda: not server.hearing)
+            seen += await round_trip(server, ws)
+
+            assert not any_of(seen, RESUME) and not any_of(seen, PAUSE) and server.state == "listening"
+            await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
+            await gather(ws, seen, SPEAK_STOP)
+            assert server.link.sent[1][0] == "run the tests instead"
     run(go())

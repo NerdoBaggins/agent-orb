@@ -5,8 +5,10 @@ import numpy as np
 import pytest
 
 from orb.calling import read_record
+from orb.config import load_for
 from orb.server import audio_frame
 from orb.state import config_root
+from orb.test_menu_page import open_menu, open_settings
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, run_page
 from orb.test_server import wait_for, waker_for
 from orb.test_server_call import configure, server_for
@@ -53,8 +55,8 @@ DEFAULT_LABELS = """async () => {
 }"""
 
 
-def call_server(tmp_path, call=None, record_auth=False, **kw):
-    configure(tmp_path, call=call, record_auth=record_auth)
+def call_server(tmp_path, call=None, record_auth=False, wake=None, **kw):
+    configure(tmp_path, call=call, record_auth=record_auth, **(wake or {}))
     path = config_root(tmp_path / "home") / "config.json"
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "call_key": CALL_KEY}), encoding="utf-8")
     server = server_for(tmp_path, **kw)
@@ -634,5 +636,128 @@ def test_losing_the_socket_while_the_offer_is_up_takes_it_away_and_saves_nothing
         await gone(page, "call-offer")
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
         assert server.call is None and read_record(tmp_path / "home").voice_auth is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+def setting(element):
+    return f"#builtin-settings #{element}"
+
+
+@pytest.mark.timeout(60)
+def test_the_settings_page_shows_each_call_setting_saves_a_change_and_gives_back_a_refused_one(tmp_path):
+    server = call_server(tmp_path)
+
+    def saved():
+        return load_for(server.repo_root, tmp_path / "home")["call"]
+
+    async def act(page):
+        await open_settings(page)
+        assert await page.is_checked(setting("call-mode")) and await page.is_checked(setting("call-sounds"))
+        assert await page.input_value(setting("call-idle")) == "300"
+        assert not await page.is_checked(setting("call-voice-auth"))
+
+        await page.click(setting("call-mode"))
+        await wait_for(lambda: saved()["on"] is False)
+        await gone(page, "call")
+        await page.click(setting("call-mode"))
+        await shown(page, "call")
+
+        await page.fill(setting("call-idle"), "45")
+        await page.press(setting("call-idle"), "Tab")
+        await wait_for(lambda: saved()["idle_s"] == 45)
+        await page.click(setting("call-sounds"))
+        await wait_for(lambda: saved()["sounds"] is False)
+
+        await page.click(setting("call-voice-auth"))
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes('orb voice enroll')",
+                                     timeout=5000)
+        await page.wait_for_function("() => !document.getElementById('call-voice-auth').checked", timeout=5000)
+        assert read_record(tmp_path / "home").voice_auth is False
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_voice_authentication_set_in_the_wake_settings_is_shown_on_and_fixed_saying_where(tmp_path):
+    server = call_server(tmp_path, wake={"voice_auth": True})
+
+    async def act(page):
+        await open_settings(page)
+        assert await page.is_checked(setting("call-voice-auth"))
+        assert await page.is_disabled(setting("call-voice-auth"))
+        assert "wake.voice_auth" in await page.text_content(setting("call-voice-auth-note"))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+def echo_messages_to(server):
+    received = []
+    handle, handle_call = server.on_message, server.call_message
+
+    async def on_message(message):
+        if message["type"].startswith("echo_"):
+            received.append(message)
+        else:
+            await handle(message)
+
+    async def call_message(window, message):
+        if message["type"].startswith("echo_"):
+            received.append(message)
+        else:
+            await handle_call(window, message)
+
+    server.on_message, server.call_message = on_message, call_message
+    return received
+
+
+async def the_result_arrives(page, server, received):
+    await server.broadcast({"type": "echo_test", "phase": "done", "result": "passed"})
+    await page.wait_for_function("() => document.getElementById('echo-test-status').textContent.includes('passed')",
+                                 timeout=5000)
+
+
+async def the_settings_are_closed(page, server, received):
+    await open_menu(page)
+    await page.click("#settings-toggle")
+    await wait_for(lambda: of_type(received, "echo_test_end"), ENGINE_WAIT_S)
+
+
+async def the_connection_is_lost(page, server, received):
+    await the_socket_closes(page, server)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("ending", [the_result_arrives, the_settings_are_closed, the_connection_is_lost],
+                         ids=["result", "settings-closed", "socket-lost"])
+def test_the_echo_test_button_opens_the_mic_as_each_pass_needs_and_gives_it_back_however_it_ends(tmp_path, ending):
+    server = call_server(tmp_path)
+    received = echo_messages_to(server)
+    sizes = frames_to(server)
+
+    async def mic_for(page, phase):
+        await server.broadcast({"type": "echo_test", "phase": phase})
+        await wait_for(lambda: {"type": "echo_test_ready", "phase": phase} in received, ENGINE_WAIT_S)
+        sizes.clear()
+        await wait_for(lambda: len(sizes) >= 5, ENGINE_WAIT_S)
+        assert set(sizes) == {480}
+        return await page.evaluate("window.mics.at(-1).audio")
+
+    async def act(page):
+        await watched(page)
+        await open_settings(page)
+        await page.click(setting("echo-test"))
+        await wait_for(lambda: of_type(received, "echo_test"), ENGINE_WAIT_S)
+        (asked,) = of_type(received, "echo_test")
+        labels = await page.evaluate(DEFAULT_LABELS)
+        assert labels["input"] and {"input": asked["input"], "output": asked["output"]} == labels
+
+        call_mic = {**TODAYS_MIC, "autoGainControl": False}
+        assert await mic_for(page, "uncancelled") == {**call_mic, "echoCancellation": False}
+        assert await mic_for(page, "cancelled") == call_mic
+
+        await ending(page, server, received)
+
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
 
     asyncio.run(run_page(tmp_path, [], act, server))
