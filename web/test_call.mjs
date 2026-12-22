@@ -49,6 +49,17 @@ test("the start sound rises, the end sound falls, and the send tick is higher th
   assert.ok(send[0] > interrupt[0]);
 });
 
+test("Stop is on screen while a reply is held, and not otherwise while the orb only listens or speaks", () => {
+  const orb = {
+    voice: true, loading: {}, speechOff: null, wake: null, enrolling: null, attached: true, waiting: null,
+    stopping: false, pttKey: "Space", session: { busy: false, doing: null }, call: ON,
+  };
+  for (const state of ["listening", "transcribing", "speaking"]) {
+    assert.equal(micView({ ...orb, state, paused: true }).stopHidden, false, state);
+    assert.equal(micView({ ...orb, state, paused: false }).stopHidden, true, state);
+  }
+});
+
 test("during a call the mic button is Stop in every state and offers no holding", () => {
   const orb = {
     voice: true, loading: {}, speechOff: null, wake: null, enrolling: null, attached: true, waiting: null,
