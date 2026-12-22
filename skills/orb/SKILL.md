@@ -160,7 +160,7 @@ needs nothing more than the orb already shows. A "play" button over text the pag
 Never disable a panel's controls because the orb is busy. Tabs, a detail view and its way back, filters, scrolling,
 and every button that only changes the page work whatever the orb is doing; the user reads and moves around while
 the agent talks. A button that sends stays enabled too, since its request waits its turn. The one lock is a choice
-panel's Send while its own send is out (below). `localStorage` and
+panel's Send until its update arrives (below). `localStorage` and
 `sessionStorage` work but last only as long as the panel.
 Put an "Explain" button on anything worth explaining:
 `<button class="orb-speaker" onclick="orb.send('Explain the revenue chart to me')">explain</button>`.
@@ -178,7 +178,7 @@ is clicked, since each send is a full agent turn the user waits on:
   question and the option chosen. Explain buttons still send at once, since they ask a question rather than record a
   choice.
 - Pressing Send locks picking until the panel's update reloads it, which may be after the turn running now; the reply
-  resolving `orb.send` does not lift it, since a saved panel's reload can land seconds later. If `orb.send` is
+  resolving `orb.send` does not lift it. If `orb.send` is
   rejected with an error (Stop drops a send still waiting), the lock lifts and the picks stay; after an `interrupted` rejection the agent may still have the picks, so the panel waits for its update.
 - Answer every Send by updating the panel in one write of its file, in the turn that processes it, even when the
   reply only asks a question back: each decided item marked in `--orb-ok`
