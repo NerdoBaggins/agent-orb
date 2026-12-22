@@ -2004,7 +2004,7 @@
   new ResizeObserver(() => { paneResized = true; }).observe(canvas.parentElement);
   resize();
 
-  const STAND_IN = { wake_word: "listening", working: "thinking", waiting: "idle" };
+  const STAND_IN = { wake_word: "listening", working: "thinking", waiting: "idle", call: "idle" };
   const COLORS = { idle: "#5ad1ff", listening: "#7ee787", transcribing: "#c9a8ff", thinking: "#ffb454", speaking: "#ff7ab6" };
   const skin = {
     draw: null,

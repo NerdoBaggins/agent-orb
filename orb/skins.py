@@ -12,9 +12,9 @@ from orb.state import config_root
 DEFAULT = "pulse"
 BUILTIN_DIR = PLUGIN_ROOT / "skins"
 CANVASES = ("2d", "webgl")
-STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "working", "waiting", "speaking")
+STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "working", "waiting", "speaking", "call")
 ORIGINAL_STATES = ("idle", "listening", "transcribing", "thinking", "speaking")  # what a skin with no `states` draws
-STAND_IN = {"wake_word": "listening", "working": "thinking", "waiting": "idle"}
+STAND_IN = {"wake_word": "listening", "working": "thinking", "waiting": "idle", "call": "idle"}
 
 
 @dataclass(frozen=True)
