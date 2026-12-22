@@ -498,3 +498,28 @@ def test_a_tab_order_that_holds_anything_but_panel_names_is_refused(tmp_path):
     user_config_path(tmp_path).write_text(json.dumps({"tab_order": ["chart", 7]}), encoding="utf-8")
     with pytest.raises(ConfigError, match="tab_order holds panel names"):
         load_for(tmp_path / "repo", tmp_path)
+
+
+def test_call_settings_start_off_merge_per_key_across_the_users_files_and_are_not_a_repos_to_set(tmp_path):
+    unset = load_layers(tmp_path)
+    assert (unset["call"], unset["call_key"]) == ({"on": False, "idle_s": 300, "sounds": True}, None)
+    cfg = load_layers(tmp_path, user={"call": {"on": True}}, repo={"call": {"on": False, "sounds": False}},
+                      private={"call": {"idle_s": 45}, "call_key": "KeyC"})
+    assert (cfg["call"], cfg["call_key"]) == ({"on": True, "idle_s": 45, "sounds": True}, "KeyC")
+    assert [w for w in cfg.warnings if "repo config" in w and "call ignored" in w]
+
+
+@pytest.mark.parametrize("data, named", [
+    ({"call": "on"}, "call must be"),
+    ({"call": {"on": "yes"}}, "call.on"),
+    ({"call": {"sounds": 0}}, "call.sounds"),
+    ({"call": {"idle_s": 0}}, "call.idle_s"),
+    ({"call": {"idle_s": -1}}, "call.idle_s"),
+    ({"call": {"idle_s": "300"}}, "call.idle_s"),
+    ({"call": {"idle_s": True}}, "call.idle_s"),
+    ({"call": {"idle_s": float("inf")}}, "call.idle_s"),
+    ({"call_key": 7}, "call_key must be"),
+])
+def test_a_call_setting_of_the_wrong_kind_is_refused_naming_it(tmp_path, data, named):
+    with pytest.raises(ConfigError, match="private config: " + re.escape(named)):
+        load_layers(tmp_path, private=data)
