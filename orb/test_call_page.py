@@ -826,9 +826,11 @@ async def escape_while_paused(page, server):
     await page.keyboard.press("Escape")
 
 
-async def the_stop_button_over_speech(page, server):
+async def the_stop_button_over_a_paused_reply(page, server):
     await speech_under_way(page, server)
     the_agent_gets_busy(server)
+    await server.broadcast({"type": "speak_pause"})
+    await page.wait_for_function(HELD, timeout=5000)
     await page.click("#stop", timeout=5000)
 
 
@@ -852,7 +854,7 @@ async def space_over_speech(page, server):
     pytest.param(stop_explaining, 0, id="stop-explaining"),
     pytest.param(escape_while_speaking, 0, id="escape-speaking"),
     pytest.param(escape_while_paused, 0, id="escape-paused"),
-    pytest.param(the_stop_button_over_speech, 1, id="stop-button"),
+    pytest.param(the_stop_button_over_a_paused_reply, 1, id="stop-button"),
     pytest.param(the_mic_button_over_speech, 1, id="mic-button"),
     pytest.param(space_over_speech, 1, id="space"),
 ])
