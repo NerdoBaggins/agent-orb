@@ -1644,13 +1644,14 @@ class TtsFailingOnTheParser(FakeTts):
     def __init__(self):
         super().__init__()
         self.reached, self.fail = threading.Event(), threading.Event()
+        self.error = SilentRender("the speech engine gave no audio")
 
     def render(self, text):
         if "parser" not in text:
             return super().render(text)
         self.reached.set()
         assert self.fail.wait(ENGINE_WAIT_S)
-        raise SilentRender("the speech engine gave no audio")
+        raise self.error
 
 
 async def its_window_closes(server, ws):
@@ -1674,14 +1675,32 @@ async def the_speech_engine_fails(server, ws):
     server.tts.fail.set()
 
 
-@pytest.mark.parametrize("happens, outcome", [
-    pytest.param(its_window_closes, "speak_resume", id="window-closes"),
-    pytest.param(the_devices_change_to_an_untested_pair, "speak_resume", id="untested-devices"),
-    pytest.param(the_voice_detector_fails, "speak_resume", id="detector-fails"),
-    pytest.param(the_orbs_voice_is_turned_off, "speak_stop", id="voice-off"),
-    pytest.param(the_speech_engine_fails, "speak_stop", id="speech-engine-fails"),
+async def the_speech_engine_raises(server, ws):
+    server.tts.error = engines.EngineError("the speech engine broke")
+    server.tts.fail.set()
+
+
+async def nothing_more(server, ws, other, clock):
+    pass
+
+
+async def the_clip_ends_with_the_failure_shown(server, ws, other, clock):
+    await gather(other, [], lambda m: message("notice", level="error")(m) and "the speech engine broke" in m["text"])
+    await quiet(server, ws, clock, 1.2)
+    await wait_for(lambda: server.state == "idle")
+    later = await round_trip(server, other)
+    assert not any_of(later, RESUME) and not any_of(later, SPEAK_STOP)
+
+
+@pytest.mark.parametrize("happens, outcome, afterwards", [
+    pytest.param(its_window_closes, "speak_resume", nothing_more, id="window-closes"),
+    pytest.param(the_devices_change_to_an_untested_pair, "speak_resume", nothing_more, id="untested-devices"),
+    pytest.param(the_voice_detector_fails, "speak_resume", nothing_more, id="detector-fails"),
+    pytest.param(the_orbs_voice_is_turned_off, "speak_stop", nothing_more, id="voice-off"),
+    pytest.param(the_speech_engine_fails, "speak_stop", nothing_more, id="speech-engine-silent"),
+    pytest.param(the_speech_engine_raises, "speak_stop", the_clip_ends_with_the_failure_shown, id="speech-engine-raises"),
 ])
-def test_nothing_that_happens_while_a_reply_is_paused_leaves_it_paused(tmp_path, happens, outcome):
+def test_nothing_that_happens_while_a_reply_is_paused_leaves_it_paused(tmp_path, clock, happens, outcome, afterwards):
     passed_device(tmp_path)
 
     async def go():
@@ -1703,6 +1722,7 @@ def test_nothing_that_happens_while_a_reply_is_paused_leaves_it_paused(tmp_path,
 
             seen = await gather(other, [], message(outcome))
             assert not any_of(seen, RESUME if outcome == "speak_stop" else SPEAK_STOP)
+            await afterwards(server, ws, other, clock)
             server.tts.fail.set()
     run(go())
 
