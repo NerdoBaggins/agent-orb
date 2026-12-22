@@ -143,6 +143,16 @@ body.typing iframe { pointer-events: none; }
 #stop:hover { opacity: 1; }
 #stop svg { width: 12px; height: 12px; }
 #stop[hidden] { display: none; }
+#call {
+  width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border-radius: 50%; cursor: pointer;
+  background: color-mix(in srgb, var(--orb-surface) 35%, transparent); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--orb-fg); opacity: 0.55;
+}
+#call:hover { opacity: 1; }
+#call.on { border-color: var(--orb-accent); color: var(--orb-accent); opacity: 1; }
+#call svg { width: 16px; height: 16px; display: block; }
+#call[hidden], #call-indicator[hidden], #call-muted[hidden] { display: none; }
+#call-indicator { color: var(--orb-accent); font-size: 11px; letter-spacing: 0.04em; }
+#call-muted { color: var(--orb-warn); }
 body[data-state="listening"] #mic { border-color: var(--orb-ok); color: var(--orb-ok); box-shadow: 0 0 14px color-mix(in srgb, var(--orb-ok) 45%, transparent); }
 body.orb-hidden #notice { display: none; }
 #notice.error { color: var(--orb-err); }

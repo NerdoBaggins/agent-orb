@@ -20,6 +20,7 @@
     wake: null,
     enrolling: null,
     serverCapture: false,
+    call: null,
     ws: null,
     transcript: [],
     session: { busy: false, doing: null, feed: [], unread: 0 },
@@ -235,6 +236,7 @@
     orb.ws = ws;
     ws.onmessage = (ev) => (ev.data instanceof ArrayBuffer ? onAudio(ev.data) : onMessage(JSON.parse(ev.data)));
     ws.onclose = () => {
+      callUi.lost();
       if (orb.closing) return;
       setAttached(false, "orb server gone; close this window and run orb open again");
       setTimeout(connect, 2000);
@@ -256,6 +258,7 @@
     (m) => captureUi.apply(m.capture),
     (m) => wakeUi.apply(m.wake),
     (m) => enrollUi.apply(m.enrolling),
+    (m) => callUi.apply(m.call),
     (m) => { orb.waiting = m.waiting || null; },
     (m) => showSpeed(m.speed ?? 1),
     function engines(m) {
@@ -310,6 +313,9 @@
     speed: (m) => showSpeed(m.value),
     skin_size: (m) => { if (!sizeDragging) showSize(m.value); },
     voice: (m) => showVoice(m.on),
+    call: (m) => callUi.apply(m),
+    call_requested: () => callUi.start(),
+    sound: (m) => callUi.play(m.name),
     wake: (m) => wakeUi.apply(m.wake),
     capture: (m) => {
       captureUi.apply(m.capture);
@@ -484,16 +490,17 @@
         if (stream) stream.getTracks().forEach((t) => t.stop());
         if (ctx) ctx.close().catch(() => {});
       };
+      const { audio, chunkSize } = callUi.micSettings();
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: "default" }, channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        stream = await navigator.mediaDevices.getUserMedia({ audio });
         if (superseded()) { drop(); return this.ensure(); }
         ctx = new AudioContext({ sampleRate: 16000 });
         await ctx.audioWorklet.addModule(`/static/ptt-worklet.js?token=${encodeURIComponent(token)}`);
         if (superseded()) { drop(); return this.ensure(); }
         const source = ctx.createMediaStreamSource(stream);
-        node = new AudioWorkletNode(ctx, "ptt");
+        node = new AudioWorkletNode(ctx, "ptt", { processorOptions: { chunkSize } });
         node.port.onmessage = (ev) => {
-          if (!this.holding && !orb.wake) return;
+          if (callUi.owns() ? !callUi.sendsFrames() : !this.holding && !orb.wake) return;
           this.micLevel = ev.data.level;
           if (orb.ws && orb.ws.readyState === WebSocket.OPEN) orb.ws.send(ev.data.frame.buffer);
         };
@@ -508,6 +515,9 @@
       this.stream = stream;
       this.ctx = ctx;
       this.node = node;
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener("ended", () => { if (this.stream === stream) callUi.micEnded(); });
+      }
       return true;
     },
     refusal() {
@@ -536,16 +546,22 @@
     },
   };
 
-  // A device change drops the stream; with the wake word on the mic is wanted back at once, and a stream that
-  // dies for any other reason is reopened on the next check.
-  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", () => { ptt.release_mic(); if (orb.wake) ptt.ensure(); });
+  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => updateMic() });
+
+  function reopenMicOnNewDevice() {
+    if (callUi.owns()) { callUi.devicesChanged(); return; }
+    ptt.release_mic();
+    if (orb.wake) ptt.ensure();
+  }
+  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", reopenMicOnNewDevice);
   setInterval(() => { if (orb.wake && !ptt.live()) ptt.ensure(); }, 3000);
 
   const mic = $("mic");
   let pressing = false;
   function micPress(ev) {
     ev.preventDefault();
-    if (orb.state === "idle" || orb.state === "thinking") {
+    if (orb.call?.on) stopNow();
+    else if (orb.state === "idle" || orb.state === "thinking") {
       if (ptt.keyDown && ptt.opening) return;
       pressing = true;
       if (ev.pointerId !== undefined) mic.setPointerCapture(ev.pointerId);
@@ -592,7 +608,8 @@
     if (ev.code !== orb.pttKey || ev.repeat || inTextField(ev.target)) return;
     ev.preventDefault();
     ptt.keyDown = true;
-    if (orb.state === "idle" || orb.state === "thinking") ptt.hold();
+    if (orb.call?.on) stopNow();
+    else if (orb.state === "idle" || orb.state === "thinking") ptt.hold();
     else if (orb.state !== "listening") stopNow();
   });
   addEventListener("keyup", (ev) => {
@@ -1657,7 +1674,7 @@
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.muteKey || !isShortcut(ev)) return;
     ev.preventDefault();
-    send({ type: "voice", on: !orb.speak });
+    send(muteKeyMessage(orb.call, orb.speak));
   });
   const TAB_GRANT_MS = 500;
   const frameFocus = {
@@ -2139,7 +2156,7 @@
     lastLevelTime = t;
     orb.level = levelAgainstPeak(level, levelPeak);
     const dpr = canvasDpr;
-    const f = { state: skin.shown(shownState()), level: orb.level, time: t, width: canvas.width / dpr, height: canvas.height / dpr, dpr, scale: orb.size, options: skin.values };
+    const f = { state: skin.shown(callSkinState(shownState(), orb.call)), level: orb.level, time: t, width: canvas.width / dpr, height: canvas.height / dpr, dpr, scale: orb.size, options: skin.values };
     try {
       paintFrame(ctx, { skin, dpr, frame: f });
     } catch (err) {

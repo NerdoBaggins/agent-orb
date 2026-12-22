@@ -1,11 +1,11 @@
 // Forwards mono microphone audio to the page as 16 kHz float32 chunks. The context is created at 16 kHz, so this
 // is normally a straight copy; if the browser refused that rate the worklet resamples linearly.
 class PttProcessor extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
     this.target = 16000;
     this.chunk = [];
-    this.chunkSize = 1280; // 80 ms at 16 kHz
+    this.chunkSize = options.processorOptions?.chunkSize ?? 1280;
   }
   process(inputs) {
     const input = inputs[0];
