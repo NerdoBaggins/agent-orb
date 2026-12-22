@@ -124,6 +124,10 @@ def prompts_while_silent(judged: Verdict, since_reply_s: float) -> bool:
     return judged in (Verdict.ACKNOWLEDGEMENT, Verdict.SPEECH)
 
 
+def reply_carries_on(judged: Verdict) -> bool:
+    return judged in (Verdict.NO_WORDS, Verdict.ECHO, Verdict.ACKNOWLEDGEMENT)
+
+
 def words_in_order(heard: list[str], run: list[str]) -> int:
     longest = [0] * (len(run) + 1)
     for word in heard:
@@ -153,7 +157,7 @@ class Probe:
     def due(self, quiet_s: float, now: float) -> bool:
         quiet = quiet_s >= PROBE_QUIET_S
         self.quiet_probed = self.quiet_probed and quiet
-        overdue = not self.probed and now - self.paused_at >= PROBE_AFTER_S
+        overdue = not self.probed and round(now - self.paused_at, 6) >= PROBE_AFTER_S
         if not (overdue or quiet and not self.quiet_probed):
             return False
         self.probed, self.quiet_probed = True, quiet
