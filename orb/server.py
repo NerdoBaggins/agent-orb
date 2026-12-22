@@ -6,6 +6,7 @@ writes server.<agent>.json."""
 import argparse
 import asyncio
 import base64
+import bisect
 import contextlib
 import hashlib
 import hmac
@@ -39,7 +40,7 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         overlay, save_for_repo, save_label_place, save_skin_size, save_tab_order, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_widget_entry, wants_stream,
                         widgets_on)
 from orb import calling, waking
-from orb.call import Pair, Verdict, asks_for_a_call, prompts_while_silent, start_notice, verdict
+from orb.call import Pair, Verdict, asks_for_a_call, prompts_while_silent, reply_carries_on, start_notice, verdict
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -61,6 +62,7 @@ WAKE_RETRY_S = 60.0
 RECAPTURE_FIRST_S = 5.0
 RECAPTURE_MAX_S = 30.0
 INTERRUPT_SETTLE_S = 3.0
+CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "speak_paused")
 PREROLL_FRAMES = 4
 BASE64_BLOCK = 3
 JSON_CHAR_MAX_BYTES = len(json.dumps("\U0010ffff")) - len(json.dumps(""))
@@ -306,6 +308,11 @@ class OrbServer:
         self.speech_held = False
         self.reply_sentences: list[str] = []
         self.reply_ended_at = -math.inf
+        self.sentence_ends: list[float] = []
+        self.speech_said: str | None = None
+        self.paused_by: object | None = None
+        self.paused_since = self.paused_total = 0.0
+        self.paused_at_s: float | None = None
         self.wake_lock = asyncio.Lock()  # two windows may both stream frames; the waker takes them one at a time
         self.wake_restarted_at: float | None = None
         self.interrupted_at: float | None = None
@@ -1929,7 +1936,11 @@ class OrbServer:
         the user's config for this repo."""
         log.info("voice %s", "on" if on else "muted")
         self.voice = on
-        if not on and self.state == "speaking":
+        if not on and self.call is not None and (self.state == "speaking" or self.paused_by is not None):
+            await self.drop_speech()
+            if self.state == "speaking":
+                await self.set_state(self.resume_state())
+        elif not on and self.state == "speaking":
             await self.stop()
 
         def update(data: dict) -> None:
@@ -2013,6 +2024,7 @@ class OrbServer:
             await self.set_state(self.resume_state())
             return
         self.played.clear()
+        self.reply_sentences, self.sentence_ends, self.speech_said = sentences, [], said
         await self.set_state("speaking", said)
         seconds, rendered, started, first, streamed = 0.0, None, time.monotonic(), None, self.streaming
         lead = StreamLead(streamed)
@@ -2035,6 +2047,7 @@ class OrbServer:
                                 continue
                             seconds += samples.size / rate
                             await send(lead.push(audio_frame(samples, rate), samples.size / rate))
+                    self.sentence_ends.append(seconds)
                     await self.report_tts_failure()
                 await send(lead.release())
             rendered = time.monotonic() - started
@@ -2042,26 +2055,85 @@ class OrbServer:
             log.info("speaking %d sentences with %s%s: %.1fs of audio, first after %.2fs, all rendered in %.2fs, %s",
                      len(sentences), self.tts.name, " streaming" if streamed else "", seconds, first or 0.0, rendered,
                      render_factor_text(rendered, seconds))
-            try:
-                await asyncio.wait_for(self.played.wait(), seconds + PLAYBACK_GRACE_S)
-            except asyncio.TimeoutError:
+            if not await self.played_within(seconds + PLAYBACK_GRACE_S):
                 log.warning("page did not report playback done within %.0fs", seconds + PLAYBACK_GRACE_S)
         except SilentRender as e:
+            self.end_pause()
             await self.broadcast({"type": "speak_stop"})
             await self.notify("error", f"speech: {e}")
         except asyncio.CancelledError:
             rendered = rendered if rendered is not None else time.monotonic() - started
             log.info("speech stopped: %.1fs of audio from %s%s rendered in %.2fs, %s", seconds, self.tts.name,
                      " streaming" if streamed else "", rendered, render_factor_text(rendered, seconds))
+            self.end_pause()
             await self.broadcast({"type": "speak_stop"})
             raise
         finally:
-            self.reply_sentences, self.reply_ended_at = sentences, calling.clock()
+            self.reply_ended_at = calling.clock()
+            if self.paused_by is not None:
+                self.end_pause()
+                await self.broadcast({"type": "speak_resume"})
             if self.state == "speaking":
                 if follow_up and self.call is None and self.waker is not None and self.resume_state() == "idle" and not any(r.from_user for r in self.queue):
                     self.waker.follow_up.open(time.monotonic())
                     self.spawn(self.send_queued_after(self.waker.follow_up.seconds))
                 await self.set_state(self.resume_state())
+
+    async def played_within(self, allowed_s: float) -> bool:
+        started, paused_before = calling.clock(), self.paused_seconds()
+        while (left_s := allowed_s - (calling.clock() - started - (self.paused_seconds() - paused_before))) > 0:
+            try:
+                await asyncio.wait_for(self.played.wait(), min(left_s, calling.TICK_S))
+                return True
+            except asyncio.TimeoutError:
+                pass
+        return False
+
+    def paused_seconds(self) -> float:
+        return self.paused_total + (calling.clock() - self.paused_since if self.paused_by is not None else 0.0)
+
+    async def pause_reply(self, call: calling.Call, began: calling.Began) -> None:
+        if self.paused_by is not None:
+            self.paused_by = began.recording
+            return
+        self.paused_by, self.paused_since, self.paused_at_s = began.recording, calling.clock(), None
+        log.info("reply paused %.2fs after the first speech window", self.paused_since - began.first_speech_at)
+        await self.broadcast({"type": "speak_pause"})
+        if self.config["call"]["sounds"]:
+            await self.send_to(call.owner, {"type": "sound", "name": "interrupt"})
+
+    def end_pause(self) -> None:
+        self.paused_total = self.paused_seconds()
+        self.paused_by = None
+
+    async def resume_reply(self) -> None:
+        if self.paused_by is None:
+            return
+        log.info("reply resumed %.2fs after it was paused", calling.clock() - self.paused_since)
+        self.end_pause()
+        await self.set_state("speaking", self.speech_said)
+        await self.broadcast({"type": "speak_resume"})
+
+    async def carry_on_without(self, call: calling.Call) -> None:
+        call.drop_clip()
+        if self.paused_by is not None:
+            await self.resume_reply()
+        elif self.state == "listening":
+            await self.set_state(self.resume_state())
+
+    async def drop_speech(self) -> None:
+        if self.speaking and not self.speaking.done():
+            await self.stop_speaking()
+            self.heard.update(item["id"] for item in self.session.get("feed", ()) if undelivered_final(item))
+
+    async def drop_paused_speech(self) -> None:
+        if self.paused_by is not None:
+            await self.drop_speech()
+
+    def playing_sentence(self) -> int:
+        if self.paused_at_s is None:
+            return len(self.reply_sentences)
+        return bisect.bisect_right(self.sentence_ends, self.paused_at_s)
 
     async def let_the_clip_end(self) -> bool:
         waited = False
@@ -2140,6 +2212,9 @@ class OrbServer:
         """Speech first, whatever the state says: a reply still playing is what the user hears and wants stopped. The
         session replies queued behind it are stopped too, so the next one does not start the moment this one ends."""
         log.info("stop pressed while %s", self.state)
+        if self.call is not None:
+            await self.stop_in_call(self.call)
+            return
         dropped_clips = bool(self.hearing)
         self.hearing.clear()
         if self.speaking and not self.speaking.done():
@@ -2149,8 +2224,6 @@ class OrbServer:
                 await self.set_state(self.resume_state())
         elif self.state in ("listening", "wake_word"):
             self.recording = None
-            if self.call is not None:
-                self.call.drop_clip()
             if self.waker is not None:
                 self.waker.cancel()
             await self.set_state(self.resume_state())
@@ -2160,6 +2233,20 @@ class OrbServer:
             # A second Escape into a session that has just stopped would open its rewind menu.
             log.info("stop ignored: an interrupt went out %.1fs ago", time.monotonic() - self.interrupted_at)
         elif self.state == "thinking":
+            self.interrupted_at = time.monotonic()
+            await self.interrupt()
+        elif self.session.get("busy"):
+            self.interrupted_at = time.monotonic()
+            await self.interrupt_session()
+
+    async def stop_in_call(self, call: calling.Call) -> None:
+        self.hearing.clear()
+        call.drop_clip()
+        await self.drop_speech()
+        await self.set_state(self.resume_state())
+        if self.interrupted_at is not None and time.monotonic() - self.interrupted_at < INTERRUPT_SETTLE_S:
+            log.info("stop: no second interrupt, one went out %.1fs ago", time.monotonic() - self.interrupted_at)
+        elif self.pending:
             self.interrupted_at = time.monotonic()
             await self.interrupt()
         elif self.session.get("busy"):
@@ -2221,22 +2308,55 @@ class OrbServer:
         return "a call is already on in another window" if self.call is not None else None
 
     async def call_message(self, window: web.WebSocketResponse, message: dict) -> None:
-        if message["type"] == "call_start":
-            if self.call is None or window is not self.call.owner:
-                await self.start_call(window, Pair(str(message.get("input", "")), str(message.get("output", ""))))
+        kind, call = message["type"], self.call
+        owns = call is not None and window is call.owner
+        pair = Pair(str(message.get("input", "")), str(message.get("output", "")))
+        if kind == "call_start" and not owns:
+            await self.start_call(window, pair)
+        elif call is None:
             return
-        if message["type"] == "call_mute":
-            await self.mute_call(message.get("on") is True)
-            return
-        cause = message.get("cause")
-        if self.call is not None and (window is self.call.owner or cause == "control"):
-            await self.end_call(self.call, "the call's microphone stopped" if cause == "mic" else None)
+        elif kind == "call_mute":
+            await self.mute_call(call, message.get("on") is True)
+        elif kind == "call_setting" and message.get("name") == "voice_auth":
+            await self.set_call_voice_auth(call, message.get("value") is True)
+        elif kind == "call_devices" and owns:
+            await self.use_call_devices(call, pair)
+        elif kind == "speak_paused" and owns and isinstance(message.get("at_s"), (int, float)):
+            self.paused_at_s = message["at_s"]
+        elif kind == "call_end" and (owns or message.get("cause") == "control"):
+            await self.end_call(call, "the call's microphone stopped" if message.get("cause") == "mic" else None)
 
-    async def mute_call(self, on: bool) -> None:
-        if self.call is None:
-            return
-        if self.call.mute(on) and self.state == "listening":
+    async def mute_call(self, call: calling.Call, on: bool) -> None:
+        held_the_pause = self.paused_by is not None and self.paused_by is call.recording
+        dropped = call.mute(on)
+        if held_the_pause:
+            await self.resume_reply()
+        elif dropped and self.state == "listening":
             await self.set_state(self.resume_state())
+        await self.broadcast({"type": "call", **self.call_snapshot()})
+
+    async def use_call_devices(self, call: calling.Call, pair: Pair) -> None:
+        held_the_pause = self.paused_by is not None and self.paused_by is call.recording
+        call.pair = pair
+        log.info("call devices are now %r and %r, %s", pair.input, pair.output,
+                 "talk-over on" if call.talk_over else "listening between replies")
+        if held_the_pause and not call.talk_over:
+            await self.carry_on_without(call)
+        await self.broadcast({"type": "call", **self.call_snapshot()})
+
+    async def set_call_voice_auth(self, call: calling.Call, on: bool) -> None:
+        if on and not call.voice_auth:
+            try:
+                voiceprint, enrolled = await asyncio.to_thread(calling.load_voice_check, call.settings, self.home)
+            except calling.Refused as e:
+                await self.notify("error", f"voice authentication stays off: {e}")
+                return
+            if self.call is not call:
+                await asyncio.to_thread(voiceprint.close)
+                return
+            call.require_voice(voiceprint, enrolled)
+        elif not on and not call.settings.voice_auth:
+            await call.stop_requiring_voice()
         await self.broadcast({"type": "call", **self.call_snapshot()})
 
     async def request_call(self, window: web.WebSocketResponse | None) -> None:
@@ -2291,41 +2411,89 @@ class OrbServer:
             self.speaking = asyncio.create_task(self.speak(text))
 
     async def call_frame(self, call: calling.Call, samples: np.ndarray) -> None:
-        if self.state == "speaking":
+        if self.state == "speaking" and not call.talk_over:
             call.ignore_audio()
             return
         for event in await call.hear_chunk(samples):
             if self.call is not call:
                 return
             if isinstance(event, calling.Began):
+                playing = self.state == "speaking" and self.speaking is not None and not self.speaking.done()
+                if playing or self.paused_by is not None:
+                    call.probe_the_pause()
+                    await self.pause_reply(call, event)
                 await self.set_state("listening")
+            elif isinstance(event, calling.Probing):
+                self.spawn(self.probe_call_clip(call, event))
+            elif isinstance(event, calling.Noise):
+                await self.carry_on_without(call)
             elif isinstance(event, calling.Clip):
                 await self.set_state("transcribing")
                 self.spawn(self.heard_call_clip(call, event))
             else:
                 await self.end_call(call, event.why)
 
+    def still_worth_probing(self, call: calling.Call, probing: calling.Probing) -> bool:
+        return self.call is call and self.paused_by is probing.recording and call.nothing_said_since(probing)
+
+    async def probe_call_clip(self, call: calling.Call, probing: calling.Probing) -> None:
+        try:
+            async with self.stt_in_use:
+                if not self.still_worth_probing(call, probing):
+                    return
+                text = await asyncio.to_thread(self.stt.transcribe, probing.samples)
+        except EngineError as e:
+            if self.still_worth_probing(call, probing):
+                await self.notify("error", f"transcription: {e}")
+                await self.carry_on_without(call)
+            return
+        if not self.still_worth_probing(call, probing):
+            return
+        judged = verdict(text, self.reply_sentences, self.playing_sentence())
+        if judged is Verdict.STOP:
+            await self.stop_in_call(call)
+        elif judged is Verdict.END_CALL:
+            await self.end_call_by_voice(call)
+        elif reply_carries_on(judged) and call.judged_noise(probing):
+            await self.carry_on_without(call)
+
+    async def end_call_by_voice(self, call: calling.Call) -> None:
+        call.drop_clip()
+        await self.drop_paused_speech()
+        await self.end_call(call)
+
     async def heard_call_clip(self, call: calling.Call, clip: calling.Clip) -> None:
         token = object()
         self.hearing.add(token)
+        judged_in_full = False
         try:
             text, judged, trouble = await self.judge_call_clip(call, clip)
+            judged_in_full = True
         finally:
             stopped = token not in self.hearing
             self.hearing.discard(token)
             call.clip_judged()
+            if not judged_in_full and self.paused_by is clip.recording:
+                await self.resume_reply()
         if self.call is not call:
             return
         if self.state == "transcribing" and not call.holding_clip:
             self.state = self.resume_state()
         if trouble:
             await self.end_call(call, trouble)
-        elif not stopped and judged is Verdict.END_CALL:
-            await self.end_call(call)
-        elif stopped or text is None:
+        elif stopped:
+            await self.set_state(self.state, self.said)
+        elif judged is Verdict.END_CALL:
+            await self.end_call_by_voice(call)
+        elif judged is Verdict.STOP:
+            await self.stop_in_call(call)
+        elif text is None and self.paused_by is clip.recording:
+            await self.resume_reply()
+        elif text is None:
             await self.set_state(self.state, self.said)
         else:
             log.info("heard %.1fs in the call: %r", clip.samples.size / SAMPLE_RATE, text[:200])
+            await self.drop_paused_speech()
             if self.config["call"]["sounds"]:
                 await self.send_to(call.owner, {"type": "sound", "name": "send"})
             await self.act_on_words(text)
@@ -2338,8 +2506,13 @@ class OrbServer:
         except EngineError as e:
             await self.notify("error", f"transcription: {e}")
             return None, None, None
-        judged = verdict(text, self.reply_sentences, len(self.reply_sentences))
-        if not prompts_while_silent(judged, clip.began_at - self.reply_ended_at):
+        if clip.over_reply:
+            judged = verdict(text, self.reply_sentences, self.playing_sentence())
+            wanted = judged is Verdict.SPEECH
+        else:
+            judged = verdict(text, self.reply_sentences, len(self.reply_sentences))
+            wanted = prompts_while_silent(judged, clip.recording.started_at - self.reply_ended_at)
+        if not wanted:
             return None, judged, None
         accepted, trouble = await call.check_voice(clip.samples)
         return text if accepted else None, judged, trouble
@@ -2364,6 +2537,7 @@ class OrbServer:
     async def release_call(self, call: calling.Call, why: str | None) -> None:
         log.info("call ended%s", f": {why}" if why else "")
         call.release_clips()
+        await self.resume_reply()
         await self.restart_wake_word()
         if self.state in ("listening", "transcribing"):
             await self.set_state(self.resume_state())
@@ -2402,7 +2576,7 @@ class OrbServer:
                 if msg.type == WSMsgType.TEXT:
                     message = json.loads(msg.data)
                     with self.handling_from(ws):
-                        if message.get("type") in ("call_start", "call_end", "call_mute"):
+                        if message.get("type") in CALL_MESSAGES:
                             await self.call_message(ws, message)
                         else:
                             await self.on_message(message)

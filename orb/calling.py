@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from orb import wake
-from orb.call import IdleClock, Onset, Pair, Record, Windows, engine_trouble, record_data, record_from, talks_over
+from orb.call import (IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble, quiet_enough_to_resume, record_data,
+                      record_from, talks_over)
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
@@ -19,6 +20,10 @@ MIC_SILENCE_S = 3.0
 TICK_S = 0.25
 clock = time.monotonic
 log = logging.getLogger("orb")
+
+
+def seconds_between(then: float, now: float) -> float:
+    return round(now - then, 6)
 
 
 def record_path(home: Path) -> Path:
@@ -55,13 +60,27 @@ class Refused(Exception):
 
 @dataclass
 class Began:
-    pass
+    recording: wake.Recording
+    first_speech_at: float
+
+
+@dataclass
+class Probing:
+    samples: np.ndarray
+    recording: wake.Recording
+    speech_windows: int
+
+
+@dataclass
+class Noise:
+    recording: wake.Recording
 
 
 @dataclass
 class Clip:
     samples: np.ndarray
-    began_at: float
+    recording: wake.Recording
+    over_reply: bool
 
 
 @dataclass
@@ -71,13 +90,15 @@ class Trouble:
 
 class Call:
     def __init__(self, owner, settings: wake.Settings, vad: Vad, voiceprint: Voiceprint | None,
-                 enrolled: list[float] | None, talk_over: bool, idle_s: float):
-        self.owner, self.settings, self.talk_over, self.enrolled = owner, settings, talk_over, enrolled
-        self.vad, self.voiceprint = vad, voiceprint
-        self.vad_process = vad.process
-        self.voiceprint_process = voiceprint.process if voiceprint else None
+                 enrolled: list[float] | None, record: Record, pair: Pair, idle_s: float):
+        self.owner, self.settings, self.record, self.pair = owner, settings, record, pair
+        self.vad, self.vad_process = vad, vad.process
+        self.require_voice(voiceprint, enrolled)
         self.windows, self.onset, self.prebuffer = Windows(), Onset(), wake.Prebuffer()
         self.recording: wake.Recording | None = None
+        self.probe: Probe | None = None
+        self.speech_windows, self.noise_after_windows = 0, None
+        self.first_speech_at = clock()
         self.clips_being_judged = 0
         self.no_clip_pending = asyncio.Event()
         self.no_clip_pending.set()
@@ -87,6 +108,10 @@ class Call:
         self.handling_message = self.muted = self.closed = False
 
     @property
+    def talk_over(self) -> bool:
+        return talks_over(self.record, self.pair)
+
+    @property
     def voice_auth(self) -> bool:
         return self.voiceprint is not None
 
@@ -94,7 +119,18 @@ class Call:
     def holding_clip(self) -> bool:
         return not self.no_clip_pending.is_set()
 
-    async def hear_chunk(self, chunk: np.ndarray) -> list[Began | Clip | Trouble]:
+    def require_voice(self, voiceprint: Voiceprint | None, enrolled: list[float] | None) -> None:
+        self.voiceprint, self.enrolled = voiceprint, enrolled
+        self.voiceprint_process = voiceprint.process if voiceprint else None
+
+    async def stop_requiring_voice(self) -> None:
+        async with self.using_engines:
+            voiceprint = self.voiceprint
+            self.require_voice(None, None)
+            if voiceprint is not None:
+                await asyncio.to_thread(voiceprint.close)
+
+    async def hear_chunk(self, chunk: np.ndarray) -> list[Began | Probing | Noise | Clip | Trouble]:
         self.mic_at = clock()
         heard = []
         async with self.using_engines:
@@ -113,29 +149,56 @@ class Call:
                 heard += self.take_in(window, speech_p)
         return heard
 
-    def take_in(self, window: np.ndarray, speech_p: float) -> list[Began | Clip]:
+    def take_in(self, window: np.ndarray, speech_p: float) -> list[Began | Probing | Noise | Clip]:
         now = clock()
         if self.recording is None:
-            self.prebuffer.push(window)
-            if not self.onset.fed(speech_p):
-                return []
-            self.idle.active(now)
-            self.recording = wake.Recording(now, self.settings.silence_s, self.settings.prespeech_s,
-                                            self.prebuffer.take(), speech_started=True, last_speech_at=now)
-            self.no_clip_pending.clear()
-            return [Began()]
+            return self.listen_for_onset(window, speech_p, now)
         if speech_p >= wake.SPEECH_P:
             self.idle.active(now)
-        if self.recording.fed(window, speech_p, now) is None:
+            self.speech_windows += 1
+        if self.recording.fed(window, speech_p, now) is not None:
+            clip = Clip(self.recording.samples(), self.recording, over_reply=self.probe is not None)
+            self.forget_recording()
+            self.clips_being_judged += 1
+            return [clip]
+        if self.probe is None:
             return []
-        clip = Clip(self.recording.samples(), self.recording.started_at)
-        self.recording, self.onset = None, Onset()
-        self.clips_being_judged += 1
-        return [clip]
+        quiet_s = seconds_between(self.recording.last_speech_at, now)
+        if self.noise_after_windows == self.speech_windows and quiet_enough_to_resume(quiet_s):
+            return [Noise(self.recording)]
+        if self.probe.due(quiet_s, now):
+            return [Probing(self.recording.samples(), self.recording, self.speech_windows)]
+        return []
+
+    def listen_for_onset(self, window: np.ndarray, speech_p: float, now: float) -> list[Began]:
+        self.prebuffer.push(window)
+        began = self.onset.fed(speech_p)
+        if self.onset.run == 1:
+            self.first_speech_at = now
+        if not began:
+            return []
+        self.idle.active(now)
+        self.recording = wake.Recording(now, self.settings.silence_s, self.settings.prespeech_s,
+                                        self.prebuffer.take(), speech_started=True, last_speech_at=now)
+        self.no_clip_pending.clear()
+        return [Began(self.recording, self.first_speech_at)]
+
+    def probe_the_pause(self) -> None:
+        self.probe, self.noise_after_windows = Probe(clock()), None
+
+    def nothing_said_since(self, probing: Probing) -> bool:
+        return self.recording is probing.recording and self.speech_windows == probing.speech_windows
+
+    def judged_noise(self, probing: Probing) -> bool:
+        self.noise_after_windows = probing.speech_windows
+        return quiet_enough_to_resume(seconds_between(probing.recording.last_speech_at, clock()))
+
+    def forget_recording(self) -> None:
+        self.recording, self.probe, self.onset = None, None, Onset()
 
     def drop_clip(self) -> bool:
         dropped = self.recording is not None
-        self.recording, self.onset = None, Onset()
+        self.forget_recording()
         self.prebuffer.take()
         self.settle()
         return dropped
@@ -161,19 +224,19 @@ class Call:
         self.drop_clip()
 
     async def check_voice(self, samples: np.ndarray) -> tuple[bool, str | None]:
-        if self.voiceprint is None:
-            return True, None
         async with self.using_engines:
             if self.closed:
                 return False, None
+            if self.voiceprint is None:
+                return True, None
             try:
                 vector = await asyncio.to_thread(self.voiceprint.embed, samples)
             except EngineError as e:
                 return False, str(e)
             trouble = engine_trouble(self.voiceprint, self.voiceprint_process)
-        if trouble:
-            return False, trouble
-        similarity = wake.cosine(vector, self.enrolled)
+            if trouble:
+                return False, trouble
+            similarity = wake.cosine(vector, self.enrolled)
         accepted = similarity >= self.settings.voice_auth_threshold
         log.info("voice auth: similarity %.2f, %s", similarity, "accepted" if accepted else "refused")
         return accepted, None
@@ -199,6 +262,21 @@ class Call:
                     await asyncio.to_thread(engine.close)
 
 
+def load_voice_check(settings: wake.Settings, home: Path) -> tuple[Voiceprint, list[float]]:
+    enrolled = load_voiceprint(home, settings.voiceprint)
+    if enrolled is None:
+        raise Refused(f"voice authentication is on but no voiceprint is enrolled for {settings.voiceprint}; "
+                      "run `orb voice enroll`")
+    try:
+        voiceprint = Voiceprint(lambda name: {"engine": name or settings.voiceprint}, home)
+    except EngineError as e:
+        raise Refused(f"the voiceprint engine did not load: {e}")
+    if voiceprint.fallback_reason:
+        voiceprint.close()
+        raise Refused(f"the voiceprint engine did not load: {voiceprint.fallback_reason}")
+    return voiceprint, enrolled
+
+
 def load(section: dict | None, idle_s: float, home: Path, owner, pair: Pair) -> Call:
     try:
         record = read_record(home)
@@ -206,23 +284,11 @@ def load(section: dict | None, idle_s: float, home: Path, owner, pair: Pair) -> 
     except (ConfigError, wake.WakeConfigError) as e:
         raise Refused(str(e))
     voice_auth = settings.voice_auth or record.voice_auth is True
-    enrolled = load_voiceprint(home, settings.voiceprint) if voice_auth else None
-    if voice_auth and enrolled is None:
-        raise Refused(f"voice authentication is on but no voiceprint is enrolled for {settings.voiceprint}; "
-                      "run `orb voice enroll`")
+    voiceprint, enrolled = load_voice_check(settings, home) if voice_auth else (None, None)
     try:
         vad = Vad(lambda name: {"engine": name or settings.vad}, home)
     except EngineError as e:
-        raise Refused(f"the vad engine did not load: {e}")
-    voiceprint = None
-    if voice_auth:
-        try:
-            voiceprint = Voiceprint(lambda name: {"engine": name or settings.voiceprint}, home)
-        except EngineError as e:
-            vad.close()
-            raise Refused(f"the voiceprint engine did not load: {e}")
-        if voiceprint.fallback_reason:
-            vad.close()
+        if voiceprint is not None:
             voiceprint.close()
-            raise Refused(f"the voiceprint engine did not load: {voiceprint.fallback_reason}")
-    return Call(owner, settings, vad, voiceprint, enrolled, talks_over(record, pair), idle_s)
+        raise Refused(f"the vad engine did not load: {e}")
+    return Call(owner, settings, vad, voiceprint, enrolled, record, pair, idle_s)
