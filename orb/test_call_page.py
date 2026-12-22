@@ -658,16 +658,19 @@ def test_the_settings_page_shows_each_call_setting_saves_a_change_and_gives_back
         assert not await page.is_checked(setting("call-voice-auth"))
 
         await page.click(setting("call-mode"))
-        await wait_for(lambda: saved()["on"] is False)
+        await wait_for(lambda: server.config["call"]["on"] is False)
+        assert saved()["on"] is False
         await gone(page, "call")
         await page.click(setting("call-mode"))
         await shown(page, "call")
 
         await page.fill(setting("call-idle"), "45")
         await page.press(setting("call-idle"), "Tab")
-        await wait_for(lambda: saved()["idle_s"] == 45)
+        await wait_for(lambda: server.config["call"]["idle_s"] == 45)
+        assert saved()["idle_s"] == 45
         await page.click(setting("call-sounds"))
-        await wait_for(lambda: saved()["sounds"] is False)
+        await wait_for(lambda: server.config["call"]["sounds"] is False)
+        assert saved()["sounds"] is False
 
         await page.click(setting("call-voice-auth"))
         await page.wait_for_function("() => document.getElementById('notice').textContent.includes('orb voice enroll')",
