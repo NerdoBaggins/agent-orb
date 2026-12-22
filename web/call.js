@@ -3,6 +3,7 @@ const CALL_USUAL_CHUNK = 1280;
 const CALL_CHUNK = 480;
 const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25], interrupt: [330], send: [1046.5] };
 const CALL_TONE_S = 0.09;
+const CALL_DEVICE_CHANGE_WAIT_MS = 300;
 
 function callMic(call) {
   return call?.on
@@ -37,6 +38,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
   const button = $("call");
   let own = null;
   let tones = null;
+  let lostMic = null;
 
   function show() {
     const view = callView(orb.call);
@@ -66,6 +68,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
 
   function giveBackMic() {
     if (!own) return;
+    clearTimeout(lostMic);
     own = null;
     ptt.micLevel = 0;
     ptt.release_mic();
@@ -105,9 +108,12 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
       show();
     },
     micEnded() {
-      if (own === "asked") send({ type: "call_end", cause: "mic" });
+      if (own !== "asked") return;
+      clearTimeout(lostMic);
+      lostMic = setTimeout(() => send({ type: "call_end", cause: "mic" }), CALL_DEVICE_CHANGE_WAIT_MS);
     },
     async devicesChanged() {
+      clearTimeout(lostMic);
       ptt.release_mic();
       const opened = await ptt.ensure();
       if (own !== "asked") return;
