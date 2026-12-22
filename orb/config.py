@@ -35,16 +35,19 @@ DEFAULTS = {
     "render": {"max_dpr": 1.5, "max_megapixels": 1.5, "fps": 30, "idle_fps": 10},
     "label_place": "top",
     "tab_order": [],
+    "call": {"on": False, "idle_s": 300, "sounds": True},
+    "call_key": None,
 }
 LABEL_PLACES = ("top", "under-orb", "top-left", "bottom-left", "bottom-right")
 TYPES = {"ptt_key": str, "skin": str, "skin_options": dict, "skin_sizes": dict, "speak": bool, "mute_key": str, "skin_key": str, "panels_key": str, "theme": str, "stt": dict, "tts": dict,
          "wake": dict, "capture": dict, "panel_dirs": list,
-         "theme_dirs": list, "skin_dirs": list, "widget_dirs": list, "widgets": dict, "commands": list, "render": dict, "label_place": str, "tab_order": list}
+         "theme_dirs": list, "skin_dirs": list, "widget_dirs": list, "widgets": dict, "commands": list, "render": dict, "label_place": str, "tab_order": list,
+         "call": dict, "call_key": str}
 FOLDER_KEYS = ("panel_dirs", "theme_dirs", "skin_dirs", "widget_dirs")
-REPO_KEYS = ("ptt_key", "mute_key", "skin_key", "panels_key", "speak")
+REPO_KEYS = ("ptt_key", "mute_key", "skin_key", "panels_key", "call_key", "speak")
 # How far a layer's value overlays the one beneath: a section merges per key, its blocks (one per engine, skin
 # or widget) merge per key, and anything inside a block replaces. A voice blend is one value, not a merge.
-MERGE_DEPTH = {"stt": 2, "tts": 2, "skin_options": 2, "skin_sizes": 1, "wake": 1, "capture": 1, "widgets": 2, "render": 1}
+MERGE_DEPTH = {"stt": 2, "tts": 2, "skin_options": 2, "skin_sizes": 1, "wake": 1, "capture": 1, "widgets": 2, "render": 1, "call": 1}
 WIDGET_PLACE_KEYS = ("x", "y", "width", "height")
 WIDGET_PANE_KEYS = ("pane_width", "pane_height")  # the orb pane's size when the widget was placed; its size scales from it
 
@@ -150,6 +153,14 @@ def validate_types(data: dict, label: str) -> None:
             raise ConfigError(f"{label} config: render.{name} is not a render setting; they are {', '.join(DEFAULTS['render'])}")
         if not (is_finite(value) and value > 0):
             raise ConfigError(f"{label} config: render.{name} must be a positive number")
+    for name, value in data.get("call", {}).items():
+        if name not in DEFAULTS["call"]:
+            raise ConfigError(f"{label} config: call.{name} is not a call setting; they are {', '.join(DEFAULTS['call'])}")
+        if name == "idle_s":
+            if not (is_finite(value) and value > 0):
+                raise ConfigError(f"{label} config: call.idle_s must be a positive number")
+        elif not isinstance(value, bool):
+            raise ConfigError(f"{label} config: call.{name} must be true or false")
     if data.get("label_place", "top") not in LABEL_PLACES:
         raise ConfigError(f"{label} config: label_place is one of {', '.join(LABEL_PLACES)}, got {data['label_place']!r}")
     if not all(isinstance(name, str) for name in data.get("tab_order", [])):
