@@ -15,6 +15,8 @@ that has one adds it under Unreleased.
 
 - A panel that asks you to choose now says when each choice was processed, and keeps its explain button on items
   already decided ([#723](https://github.com/NerdoBaggins/agent-orb/issues/723)).
+- A panel that asks you to choose keeps your picks locked until its update arrives, so a pick made just after Send is
+  no longer lost when the panel reloads ([#726](https://github.com/NerdoBaggins/agent-orb/issues/726)).
 - A new skin or theme reloads the orb, which now comes back on the panel tab that was open instead of the first one
   ([#714](https://github.com/NerdoBaggins/agent-orb/issues/714)).
 - On Windows, `orb engines stop` waits for an engine that was still loading to be gone before it returns, as it

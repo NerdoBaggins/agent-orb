@@ -177,9 +177,11 @@ is clicked, since each send is a full agent turn the user waits on:
 - One **Send** button, enabled once something is picked, submits every pick so far in one `orb.send`, naming each
   question and the option chosen. Explain buttons still send at once, since they ask a question rather than record a
   choice.
-- Pressing Send locks picking until the answer comes, which may be after the turn running now. If `orb.send` is
+- Pressing Send locks picking until the panel's update reloads it, which may be after the turn running now; the reply
+  resolving `orb.send` does not lift it, since a saved panel's reload can land seconds later. If `orb.send` is
   rejected with an error (Stop drops a send still waiting), the lock lifts and the picks stay; after an `interrupted` rejection the agent may still have the picks, so the panel waits for its update.
-- Answer every Send by updating the panel in one write of its file: each decided item marked in `--orb-ok`
+- Answer every Send by updating the panel in one write of its file, in the turn that processes it, even when the
+  reply only asks a question back: each decided item marked in `--orb-ok`
   (`--orb-warn` for a choice against your recommendation), with a line saying what was chosen and when, its choice
   controls hidden while its explain button stays, and undecided items left as they were. That reload ends the lock; a one-off panel is shown again under the same
   name, a saved one reloads by itself.
