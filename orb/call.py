@@ -1,4 +1,25 @@
+import re
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from enum import Enum, auto
+
+import numpy as np
+
+from orb.engines import Engine
+from orb.wake import SPEECH_P
+
+WINDOW_SAMPLES = 480
+ONSET_WINDOWS = 8
+PROBE_QUIET_S = 0.3
+PROBE_AFTER_S = 0.8
+RESUME_QUIET_S = 0.15
+ECHO_MIN_WORDS = 3
+ECHO_MATCH_PERCENT = 70
+NOT_WORDS = frozenset({"uh", "um", "hum", "hmm"})
+ACKNOWLEDGEMENTS = re.compile(r"okay|ok|yeah|right|m+h+m+|u+hh+u+h+")
+STOP_COMMANDS = frozenset({"stop", "stopstop", "cancel"})
+END_COMMANDS = frozenset({"endcall", "endthecall", "hangup", "andcall", "andthecall", "endcoal", "andcoal", "andcool",
+                          "endcool"})
 
 
 @dataclass(frozen=True)
@@ -37,3 +58,116 @@ def record_from(data) -> Record:
 def record_data(record: Record) -> dict:
     answered = {} if record.voice_auth is None else {"voice_auth": record.voice_auth}
     return {**answered, "echo_passed": [asdict(pair) for pair in record.echo_passed]}
+
+
+def talks_over(record: Record, pair: Pair) -> bool:
+    return pair in record.echo_passed
+
+
+class Windows:
+    def __init__(self):
+        self.rest = np.zeros(0, dtype=np.float32)
+
+    def cut(self, chunk: np.ndarray) -> list[np.ndarray]:
+        audio = np.concatenate([self.rest, chunk])
+        whole = audio.size - audio.size % WINDOW_SAMPLES
+        self.rest = audio[whole:]
+        return [audio[start:start + WINDOW_SAMPLES] for start in range(0, whole, WINDOW_SAMPLES)]
+
+
+class Onset:
+    def __init__(self):
+        self.run = 0
+
+    def fed(self, speech_p: float) -> bool:
+        self.run = self.run + 1 if speech_p >= SPEECH_P else 0
+        return self.run == ONSET_WINDOWS
+
+
+class Verdict(Enum):
+    NO_WORDS = auto()
+    ECHO = auto()
+    ACKNOWLEDGEMENT = auto()
+    STOP = auto()
+    END_CALL = auto()
+    SPEECH = auto()
+
+
+def words_of(text: str) -> list[str]:
+    return re.findall(r"\w+", re.sub(r"['’]", "", text.casefold()))
+
+
+def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
+    words = words_of(text)
+    if NOT_WORDS.issuperset(words):
+        return Verdict.NO_WORDS
+    utterance = "".join(words)
+    if utterance in STOP_COMMANDS:
+        return Verdict.STOP
+    if utterance in END_COMMANDS:
+        return Verdict.END_CALL
+    if is_echo(text, sentences, playing):
+        return Verdict.ECHO
+    if ACKNOWLEDGEMENTS.fullmatch(utterance):
+        return Verdict.ACKNOWLEDGEMENT
+    return Verdict.SPEECH
+
+
+def words_in_order(heard: list[str], run: list[str]) -> int:
+    longest = [0] * (len(run) + 1)
+    for word in heard:
+        diagonal = 0
+        for at, other in enumerate(run, 1):
+            diagonal, longest[at] = longest[at], diagonal + 1 if word == other else max(longest[at], longest[at - 1])
+    return longest[-1]
+
+
+def is_echo(text: str, sentences: Sequence[str], playing: int) -> bool:
+    heard = words_of(text)
+    if heard in [words_of(sentence) for sentence in sentences]:
+        return True
+    if len(heard) < ECHO_MIN_WORDS:
+        return False
+    played = words_of(" ".join(sentences[:playing + 1]))
+    return any(100 * words_in_order(heard, played[start:start + len(heard)]) >= ECHO_MATCH_PERCENT * len(heard)
+               for start in range(len(played)))
+
+
+class Probe:
+    def __init__(self, paused_at: float):
+        self.paused_at = paused_at
+        self.probed = False
+        self.quiet_probed = False
+
+    def due(self, quiet_s: float, now: float) -> bool:
+        quiet = quiet_s >= PROBE_QUIET_S
+        self.quiet_probed = self.quiet_probed and quiet
+        overdue = not self.probed and now - self.paused_at >= PROBE_AFTER_S
+        if not (overdue or quiet and not self.quiet_probed):
+            return False
+        self.probed, self.quiet_probed = True, quiet
+        return True
+
+
+def quiet_enough_to_resume(quiet_s: float) -> bool:
+    return quiet_s >= RESUME_QUIET_S
+
+
+class IdleClock:
+    def __init__(self, idle_s: float, now: float):
+        self.idle_s = idle_s
+        self.last_active = now
+
+    def active(self, now: float) -> None:
+        self.last_active = now
+
+    def expired(self, now: float) -> bool:
+        return now - self.last_active >= self.idle_s
+
+
+def engine_trouble(engine: Engine, started) -> str | None:
+    if engine.failure:
+        return engine.failure
+    if engine.process is not started:
+        return f"the {engine.kind} engine restarted"
+    return engine.fallback_reason if engine.kind == "voiceprint" else None
