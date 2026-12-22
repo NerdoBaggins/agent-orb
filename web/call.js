@@ -88,6 +88,19 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
     send({ type: "call_start", ...labels });
   }
 
+  function offer({ enroll }) {
+    giveBackMic();
+    $("call-offer-enroll").hidden = !enroll;
+    $("call-offer").hidden = false;
+  }
+
+  function answer(accept) {
+    $("call-offer").hidden = true;
+    send({ type: "call_offer", accept });
+  }
+
+  $("call-offer-accept").addEventListener("click", () => answer(true));
+  $("call-offer-decline").addEventListener("click", () => answer(false));
   button.addEventListener("click", () => (orb.call?.on ? send({ type: "call_end", cause: "control" }) : start()));
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.call?.key || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -98,6 +111,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
 
   return {
     start,
+    offer,
     play,
     micSettings: () => callMic(own ? { on: true } : null),
     owns: () => own !== null,
@@ -122,6 +136,7 @@ function callPart({ $, orb, send, connected, ptt, changed }) {
     lost() {
       if (orb.call?.on && own) play("end");
       if (orb.call) orb.call = { ...orb.call, on: false, muted: false };
+      $("call-offer").hidden = true;
       giveBackMic();
       show();
     },

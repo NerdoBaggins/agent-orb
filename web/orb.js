@@ -317,6 +317,7 @@
     voice: (m) => showVoice(m.on),
     call: (m) => callUi.apply(m),
     call_requested: () => callUi.start(),
+    call_offer: (m) => callUi.offer(m),
     sound: (m) => callUi.play(m.name),
     wake: (m) => wakeUi.apply(m.wake),
     capture: (m) => {

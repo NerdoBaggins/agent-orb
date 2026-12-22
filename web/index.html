@@ -83,6 +83,14 @@
       <div id="caption"></div>
       <textarea id="typed" rows="1" aria-label="Type to the agent" placeholder="Type to the agent" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" hidden></textarea>
       <div id="call-indicator" role="status" hidden>in a call<span id="call-muted" hidden> · mic muted</span></div>
+      <div id="call-offer" role="group" aria-labelledby="call-offer-question" hidden>
+        <p id="call-offer-question">Anyone in the room can give the agent prompts during a call. Should it answer only to your voice?</p>
+        <p id="call-offer-enroll" hidden>A yes means reading five phrases aloud first.</p>
+        <div class="row">
+          <button id="call-offer-accept" type="button">Only my voice</button>
+          <button id="call-offer-decline" type="button">Anyone</button>
+        </div>
+      </div>
       <div class="row">
         <button id="call" type="button" aria-label="Start a call" title="Start a call" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></button>
         <button id="mic" type="button" disabled aria-label="Hold to talk" title="Hold to talk"></button>
