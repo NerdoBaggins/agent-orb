@@ -13,6 +13,8 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- A panel that asks you to choose now says when each choice was processed, and keeps its explain button on items
+  already decided ([#723](https://github.com/NerdoBaggins/agent-orb/issues/723)).
 - A new skin or theme reloads the orb, which now comes back on the panel tab that was open instead of the first one
   ([#714](https://github.com/NerdoBaggins/agent-orb/issues/714)).
 - On Windows, `orb engines stop` waits for an engine that was still loading to be gone before it returns, as it
