@@ -28,12 +28,14 @@ function micView(o) {
   const outside = outsideTurn(o);
   const doing = (working || outside) && o.session.doing;
   const pending = speechPending(o);
-  const how = o.enrolling ? `enrolling ${o.enrolling.index + 1} of ${o.enrolling.total}: hold and read — “${o.enrolling.phrase}”`
+  const calling = !!o.call?.on;
+  const how = calling ? `${o.pttKey} or this button stops the agent`
+    : o.enrolling ? `enrolling ${o.enrolling.index + 1} of ${o.enrolling.total}: hold and read — “${o.enrolling.phrase}”`
     : o.voice ? holdHint(o) : speechHint(o);
   return {
-    disabled: working ? !o.voice : !busy && !((o.attached || o.enrolling) && o.voice),
-    label: working ? "hold to ask" : busy ? (o.state === "listening" ? "release to send" : "stop") : "hold to talk",
-    stopIcon: busy && !working && o.state !== "listening",
+    disabled: !calling && (working ? !o.voice : !busy && !((o.attached || o.enrolling) && o.voice)),
+    label: calling ? "stop" : working ? "hold to ask" : busy ? (o.state === "listening" ? "release to send" : "stop") : "hold to talk",
+    stopIcon: calling || (busy && !working && o.state !== "listening"),
     active: busy,
     caption: o.stopping ? "stopping…" : (STATE_WORDS[o.state] || (outside ? "working…" : "")),
     stopHidden: !working && !outside,
