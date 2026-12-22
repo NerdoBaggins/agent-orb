@@ -3,15 +3,16 @@ import json
 
 import numpy as np
 import pytest
+from aiohttp import ClientSession
 
 from orb.calling import read_record
 from orb.config import load_for
 from orb.server import audio_frame
 from orb.state import config_root
 from orb.test_menu_page import open_menu, open_settings
-from orb.test_panel_bridge import SNAPSHOT_APPLIED, run_page
-from orb.test_server import wait_for, waker_for
-from orb.test_server_call import configure, server_for
+from orb.test_panel_bridge import SNAPSHOT_APPLIED, everything_sent_is_handled, frame_named, run_page
+from orb.test_server import TOKEN, InterruptibleLink, wait_for, waker_for
+from orb.test_server_call import call_load_held_back, configure, server_for
 
 pytestmark = pytest.mark.browser
 
@@ -762,5 +763,261 @@ def test_the_echo_test_button_opens_the_mic_as_each_pass_needs_and_gives_it_back
         await ending(page, server, received)
 
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+LONG_SPEECH = "one two three four five six seven eight nine ten"
+STOPPER = ("stopper", "<button id='stop-speech' onclick='orb.stop()'>Stop speaking</button>")
+
+
+async def page_is_speaking(page):
+    await page.wait_for_function("() => window.orbPage.orb.state === 'speaking'", timeout=10000)
+
+
+async def speech_under_way(page, server):
+    await server.speak_text(LONG_SPEECH)
+    await page_is_speaking(page)
+
+
+def the_agent_gets_busy(server):
+    server.session = {**server.session, "busy": True}
+
+
+async def the_transcripts_stop(page, server):
+    async with ClientSession() as s:
+        await s.post(f"http://127.0.0.1:{server.port}/panel", params={"token": TOKEN},
+                     json={"name": "transcript", "title": "Transcript"})
+    await page.click("#builtin-transcript .tr-say", timeout=10000)
+    await page_is_speaking(page)
+    the_agent_gets_busy(server)
+    await page.click("#builtin-transcript .tr-say.stop", timeout=5000)
+
+
+async def a_panels_stop(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await frame_named(page, "/stopper/").click("#stop-speech", timeout=5000)
+
+
+async def stop_explaining(page, server):
+    await open_settings(page)
+    await page.locator("#builtin-settings .rn-explain").first.click(timeout=5000)
+    await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+    async with ClientSession() as s:
+        await s.post(f"http://127.0.0.1:{server.port}/reply", params={"token": TOKEN},
+                     json={"req": server.link.sent[-1][1], "text": LONG_SPEECH})
+    await page_is_speaking(page)
+    the_agent_gets_busy(server)
+    await page.click("#builtin-settings .rn-explain.stop", timeout=5000)
+
+
+async def escape_while_speaking(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await page.keyboard.press("Escape")
+
+
+async def escape_while_paused(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await server.broadcast({"type": "speak_pause"})
+    await page.wait_for_function(HELD, timeout=5000)
+    await page.keyboard.press("Escape")
+
+
+async def the_stop_button_over_speech(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await page.click("#stop", timeout=5000)
+
+
+async def the_mic_button_over_speech(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await page.click("#mic", timeout=5000)
+
+
+async def space_over_speech(page, server):
+    await speech_under_way(page, server)
+    the_agent_gets_busy(server)
+    await page.keyboard.down("Space")
+    await page.keyboard.up("Space")
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("control, interrupts", [
+    pytest.param(the_transcripts_stop, 0, id="transcript-stop"),
+    pytest.param(a_panels_stop, 0, id="panel-stop"),
+    pytest.param(stop_explaining, 0, id="stop-explaining"),
+    pytest.param(escape_while_speaking, 0, id="escape-speaking"),
+    pytest.param(escape_while_paused, 0, id="escape-paused"),
+    pytest.param(the_stop_button_over_speech, 1, id="stop-button"),
+    pytest.param(the_mic_button_over_speech, 1, id="mic-button"),
+    pytest.param(space_over_speech, 1, id="space"),
+])
+def test_during_a_call_a_control_that_only_ends_speech_never_interrupts_the_agent_and_stop_does(
+        tmp_path, control, interrupts):
+    server = call_server(tmp_path)
+    server.link = InterruptibleLink()
+    server.transcript.append({"req": "a", "request": "first", "reply": LONG_SPEECH, "status": "answered"})
+
+    async def act(page):
+        await start_call(page, server)
+        server.call.mute(True)
+        server.tts.seconds_per_word = 2.0
+
+        await control(page, server)
+
+        await wait_for(lambda: server.speaking.done(), ENGINE_WAIT_S)
+        await everything_sent_is_handled(page, server)
+        assert server.link.interrupts == interrupts
+        assert server.call is not None
+
+    asyncio.run(run_page(tmp_path, [STOPPER] if control is a_panels_stop else [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_call_setting_changed_elsewhere_while_this_windows_call_loads_leaves_its_mic_open(tmp_path, monkeypatch):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def act(page):
+        await watched(page)
+        await page.click("#call", timeout=5000)
+        await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+        await server.set_call_setting("sounds", False)
+        await page.wait_for_function("() => window.orbPage.orb.call.sounds === false", timeout=5000)
+        state = await page.evaluate("window.mics.at(-1).stream.getTracks()[0].readyState")
+        release.set()
+
+        assert state == "live"
+        await call_is_on(page, server)
+        sizes.clear()
+        await wait_for(lambda: len(sizes) >= 5, ENGINE_WAIT_S)
+        assert set(sizes) == {480}
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_refusal_of_this_windows_own_call_closes_the_mic_it_opened_for_it(tmp_path, monkeypatch):
+    server = call_server(tmp_path, wake={"vad": "missing"})
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def act(page):
+        await watched(page)
+        await page.click("#call", timeout=5000)
+        await wait_for(entered.is_set, ENGINE_WAIT_S)
+        assert await page.evaluate("window.mics.at(-1).stream.getTracks()[0].readyState") == "live"
+
+        release.set()
+
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes('vad')", timeout=10000)
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+HOLD_MICS_BACK = """() => {
+  const devices = navigator.mediaDevices, open = devices.getUserMedia;
+  let letThrough;
+  const gate = new Promise((resolve) => { letThrough = resolve; });
+  window.letMicsOpen = () => { devices.getUserMedia = open; letThrough(); };
+  devices.getUserMedia = async (constraints) => { const stream = await open(constraints); await gate; return stream; };
+}"""
+MICS_OPENED = "(count) => window.mics.length === count && window.mics.every((m) => m.stream)"
+LIVE_MICS = "() => window.mics.map((m) => m.stream.getTracks().some((t) => t.readyState === 'live'))"
+
+
+async def settings_closed_while_opening(page, server):
+    await open_settings(page)
+    await page.evaluate(HOLD_MICS_BACK)
+    await page.click(setting("echo-test"))
+    await page.wait_for_function(MICS_OPENED, arg=1, timeout=5000)
+    await open_menu(page)
+    await page.click("#settings-toggle")
+    await page.wait_for_selector("#builtin-settings", state="hidden", timeout=5000)
+
+
+async def server_lost_while_opening(page, server):
+    await page.evaluate(HOLD_MICS_BACK)
+    await page.click("#call", timeout=5000)
+    await page.wait_for_function(MICS_OPENED, arg=1, timeout=5000)
+    await the_socket_closes(page, server)
+
+
+async def call_dropped_while_opening(page, server):
+    await start_call(page, server)
+    await page.evaluate(HOLD_MICS_BACK)
+    await the_default_device_changes(page, server)
+    await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+    await server.end_call(server.call)
+    await gone(page, "call-indicator")
+
+
+async def settle_after_letting_mics_open(page):
+    await page.evaluate("window.letMicsOpen()")
+    await outlast(page, 1.0)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("given_up", [settings_closed_while_opening, server_lost_while_opening, call_dropped_while_opening])
+def test_a_mic_opening_that_is_given_up_with_the_wake_word_off_leaves_no_mic_open(tmp_path, given_up):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await given_up(page, server)
+
+        await settle_after_letting_mics_open(page)
+
+        await page.wait_for_function("() => window.mics.every((m) => m.stream)", timeout=5000)
+        assert not any(await page.evaluate(LIVE_MICS))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_wake_word_gets_the_newest_mic_after_an_opening_is_given_up(tmp_path):
+    server = call_server(tmp_path, waker=waker_for())
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await wait_for(lambda: sizes, ENGINE_WAIT_S)
+        await page.evaluate(HOLD_MICS_BACK)
+        await page.click("#call", timeout=5000)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await the_socket_closes(page, server)
+
+        await settle_after_letting_mics_open(page)
+
+        live = await page.evaluate(LIVE_MICS)
+        assert live[-1] and sum(live) == 1
+        sizes.clear()
+        await wait_for(lambda: len(sizes) >= 5, ENGINE_WAIT_S)
+        assert set(sizes) == {1280}
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_push_to_talk_pressed_after_an_opening_is_given_up_records_from_the_newest_mic(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await settings_closed_while_opening(page, server)
+        await page.keyboard.down("Space")
+
+        await settle_after_letting_mics_open(page)
+
+        await wait_for(lambda: server.recording, ENGINE_WAIT_S)
+        live = await page.evaluate(LIVE_MICS)
+        assert live[-1] and sum(live) == 1
+        await page.keyboard.up("Space")
 
     asyncio.run(run_page(tmp_path, [], act, server))
