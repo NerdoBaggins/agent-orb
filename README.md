@@ -14,7 +14,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - [What you get](#what-you-get)
 - [Install](#install)
 - [First run](#first-run)
-- [Everyday use](#everyday-use)
+- [Everyday use](#everyday-use), [Call mode](#call-mode)
 - [Where your things live](#where-your-things-live)
 - [Config](#config)
 - [Panels](#panels), [Widgets](#widgets), [Skins](#skins), [Themes](#themes)
@@ -26,6 +26,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - **Push to talk**: hold the button, or Space with the window focused, and speak; the reply is read aloud.
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
 - **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
+- **Call mode**: optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
 - **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn (with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
@@ -160,7 +161,10 @@ What you set once is under `Look and speech` in the settings panel:
 | Theme | every installed theme |
 | Voice | the current engine's voices, when it offers them; each engine keeps its own choice |
 
-Everything you change in either place is saved for this repo only.
+The settings panel also has a `Calls` group, described in [Call mode](#call-mode).
+
+Everything you change in either place is saved for this repo only, except `answer only to my voice` and the echo test's
+result, which hold for every repo on this machine.
 
 ### Keyboard shortcuts
 
@@ -168,8 +172,9 @@ They work while the orb window has focus and you are not typing in a text field.
 
 | Key | What it does | Config key |
 |---|---|---|
-| `Space` (hold) | push to talk | `ptt_key` |
-| `M` | mute or unmute | `mute_key` |
+| `Space` (hold) | push to talk; during a call, stop | `ptt_key` |
+| `M` | mute or unmute; during a call, the microphone | `mute_key` |
+| none until you set one | start or end a call, with call mode on | `call_key` |
 | `T` | show or hide the transcript | — |
 | `R` | show or hide the release notes | — |
 | `Enter` | open the box to type a request in, unless a control, panel or widget has focus | — |
@@ -260,6 +265,50 @@ the way Stop sends Escape, and then watches the session's transcript for the com
 Where it types: iTerm2 writes into the session's pty and leaves the windows alone; Terminal brings the session's tab
 to the front and types through System Events; Windows writes key events into the session's console.
 
+## Call mode
+
+In a call the microphone stays open and you speak without holding anything: a pause of 1.5 seconds (`wake.silence_s`)
+sends what you said. It is off until you turn it on, with `call mode` under `Calls` in the settings panel or in your config:
+
+```json
+"call": { "on": true, "idle_s": 300, "sounds": true }, "call_key": "KeyC"
+```
+
+| Setting in the panel | Config | Default |
+|---|---|---|
+| call mode | `call.on` | `false` |
+| call sounds: tones when a call starts and ends, when you interrupt and when your words are sent | `call.sounds` | `true` |
+| end a call after … quiet seconds | `call.idle_s` | `300` |
+| answer only to my voice | see below | off |
+
+**Start and end.** With call mode on, a phone button appears beside the talk button: press it to start a call and
+again to end it. You can also say "start a call" after the wake word, and during a call "end call", "end the call" or
+"hang up". No key does it until you set `call_key`. A call also ends after `idle_s` seconds in which nobody speaks and
+the agent is neither working nor being read aloud, when its window closes or reloads, and when the microphone stops.
+A call needs the speech engines loaded and the browser's microphone, so it is refused while
+[server capture](#server-capture) is on. The wake word does not listen during a call.
+
+**During a call.** What you say while the agent works is sent when its turn ends. Saying only "stop" or "cancel" stops
+the speech and the agent's turn, as do the round button, Space and `Escape`. `M` mutes and unmutes the microphone,
+and the window says `mic muted`; `Mute` in the menu still silences the orb.
+
+**Talking over a reply.** On a microphone and speaker that have passed the echo test, start talking and the reply
+pauses. A cough, or only "okay", "yeah", "right", "mm-hm" or "uh-huh", lets it carry on from where it was. Anything
+else drops the rest of the reply and is sent. A voice or a television nearby can hold a reply paused.
+
+**The echo test** checks that the microphone does not hear the orb. Choose the microphone and speaker you will use as
+the system's defaults, open the settings panel, press `Run the echo test` and stay quiet while it reads a short
+passage twice. It passes, or says the speaker was too quiet to tell (turn it up and run it again), or that the
+microphone still heard the orb (headphones usually fix this). The result is kept for that microphone and speaker
+pair. Without a pass, a call still works but listens only between replies: what you say while the orb speaks is not
+heard, and the call says so when it starts. Run the test again after changing what is plugged in or how loud it is.
+
+**Who it answers.** Anyone in the room can give the agent prompts during a call unless `answer only to my voice` is
+on. The first call asks: `Only my voice` or `Anyone`. Your voice has to be enrolled first: the first call's question
+takes you through five phrases, and later `orb voice enroll` does, after which you tick the box. `wake.voice_auth`
+(see [Wake word](#wake-word)) turns it on as well, and then the box cannot be unticked. "Stop", "cancel" and "end
+call" work from any voice either way.
+
 ## Where your things live
 
 Everything works with no setup: the default folders below are found automatically. The `*_dirs` settings are
@@ -279,6 +328,7 @@ optional extra folders you name in your config, for example a synced folder shar
 | Speech engines | — | `~/.config/voice-engines/<kind>/<name>/`, shared with other tools | — | `moonshine`, `kokoro`, `silero`, `resemblyzer` |
 | Settings | `~/.config/orb/repos/<repo id>/config.json` | `~/.config/orb/config.json` | — | the defaults in [Config](#config) |
 | Voiceprint | — | `~/.config/orb/voiceprint/<engine>.json`, readable by you only | — | — |
+| Calls: whether to answer only your voice, and which mic and speaker pairs passed the echo test | — | `~/.config/orb/call.json` | — | — |
 
 When the same name exists in more than one place, the first found wins:
 
@@ -320,7 +370,7 @@ Four layers, weakest first; each overlays the one before it per key. `config.exa
 **Never put credentials in any of them.** Startup refuses a key that looks like one; credentials come from the
 environment.
 
-A repo's own file (layer 3) may set only `ptt_key`, `mute_key`, `skin_key`, `panels_key` and `speak`. Everything
+A repo's own file (layer 3) may set only `ptt_key`, `mute_key`, `skin_key`, `panels_key`, `call_key` and `speak`. Everything
 else (engines and their settings, the skin, the theme, the wake word, widgets, folders) is yours
 alone, so cloning a repo cannot change what runs on your machine, where requests go or what shows over the orb. A
 repo file that sets one is read without it, and the orb says which key it ignored. A repo file that is not valid
@@ -346,6 +396,8 @@ a choice made in one repo stays there.
 | `stt` | `{"engine": "moonshine", "moonshine": {}}` |
 | `tts` | `{"engine": "kokoro", "speed": 1.18, "stream": false, "kokoro": {"voice": "default", "lang": "en-gb"}}` — `speed` is one number or per agent, `{"claude": 1.1, "copilot": 1.3}`; `stream` is `true` or `false`, see [Streaming speech](#streaming-speech) |
 | `wake` | absent (push-to-talk only); see [Wake word](#wake-word) |
+| `call` | `{"on": false, "idle_s": 300, "sounds": true}` — see [Call mode](#call-mode); only your own files may set it |
+| `call_key` | absent (no key); a `KeyboardEvent.code` that starts or ends a call |
 | `capture` | absent (the browser records the microphone); `{"engine": "livekit"}` turns it on; see [Server capture](#server-capture) |
 | `panel_dirs` | `[]` — extra folders for saved panels, absolute or `~/…`; only your own two files may set it |
 | `theme_dirs` | `[]` — extra folders for themes, absolute or `~/…`, searched first; only your own two files may set it |

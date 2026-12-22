@@ -23,8 +23,10 @@ skin.js     sets window.orbSkin = { init?(canvas, ctx, env), draw(ctx, frame) }
 - `canvas`: `"2d"` (the default) gets a 2D context with the device pixel ratio already applied; `"webgl"` gets a
   WebGL2 context and handles size and pixel ratio itself.
 - `states`: the states the skin draws, out of `idle`, `wake_word`, `listening`, `transcribing`, `thinking`,
-  `working`, `waiting`, `speaking`. Left out, it is the first five. A state the skin does not list is drawn as its
-  stand-in: `wake_word` as `listening`, `working` as `thinking`, `waiting` as `idle`.
+  `working`, `waiting`, `speaking`, `call`. Left out, it is the first five. A state the skin does not list is drawn as
+  its stand-in: `wake_word` as `listening`, `working` as `thinking`, `waiting` and `call` as `idle`. `call` is a call
+  in which nothing else is happening; listening, thinking and speaking during a call keep their own states. A skin
+  without it looks as it does when idle, and the window's `in a call` line still shows.
 - `options`: choices the user makes in the orb's settings panel or by the option's key while the window has focus.
   A choice is kept in the user's config for that repo. Left out, there are none.
 
@@ -33,7 +35,7 @@ size.
 
 ```js
 frame = {
-  state:   "idle" | "wake_word" | "listening" | "transcribing" | "thinking" | "working" | "waiting" | "speaking",
+  state:   "idle" | "wake_word" | "listening" | "transcribing" | "thinking" | "working" | "waiting" | "speaking" | "call",
   level:   0..1     // mic level while listening, playback level while speaking, else 0
   time:    ms       // monotonic, from performance.now()
   width:   px       // canvas size in CSS pixels
