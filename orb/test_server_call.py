@@ -3403,3 +3403,106 @@ def test_enrolling_with_voice_auth_not_set_says_the_voice_is_used_once_ticked_an
             assert "answer only to my voice" in said and "wake word does not use it" in said
             assert "reopen" not in said
     run(go())
+
+
+def held_transcription(server):
+    held, entered, release = held_back(server.stt.transcribe)
+    server.stt.transcribe = held
+    return entered, release
+
+
+@pytest.mark.parametrize("queued", [False, True], ids=["nothing-waiting", "a-request-waiting"])
+def test_after_a_spoken_end_call_the_page_is_told_the_servers_state_and_a_waiting_request_goes_out(
+        tmp_path, clock, queued):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="End call.")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            seen = []
+            if queued:
+                for text in ("first", "second"):
+                    await ws.send_json({"type": "ask", "active": True, "text": text})
+                    await wait_for(lambda: server.link.sent)
+                    seen += await round_trip(server, ws)
+            entered, release = held_transcription(server)
+            seen += await utter(server, ws, clock)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            if queued:
+                await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": ""})
+
+            release.set()
+            await gather(ws, seen, CALL_OFF)
+            if queued:
+                await wait_for(lambda: len(server.link.sent) == 2, ENGINE_WAIT_S)
+                assert server.link.sent[1][0].endswith("second")
+            seen += await round_trip(server, ws)
+
+            assert states(seen)[-1] == server.state == ("thinking" if queued else "idle")
+    run(go())
+
+
+def test_after_the_voice_check_fails_and_ends_the_call_the_page_is_told_the_orb_is_idle(tmp_path, clock):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    def broken(samples):
+        raise engines.EngineError("the voiceprint engine broke")
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            server.call.voiceprint.embed = broken
+
+            seen = await utter(server, ws, clock, mark=ENROLLED)
+            await gather(ws, seen, CALL_OFF, message("notice", level="error"))
+            seen += await round_trip(server, ws)
+
+            assert states(seen)[-1] == server.state == "idle"
+    run(go())
+
+
+def test_what_did_i_miss_with_the_voice_off_leaves_the_next_sentence_listening(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="What did I miss?")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await ws.send_json({"type": "voice", "on": False})
+            entered, release = held_transcription(server)
+            await utter(server, ws, clock)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            await speak_up(server, ws)
+
+            release.set()
+            await gather(ws, [], message("side"))
+            await round_trip(server, ws)
+
+            assert server.call.holding_clip and server.state == "listening"
+    run(go())
+
+
+def test_a_turn_that_ends_while_a_finished_sentence_is_being_judged_leaves_the_orb_transcribing(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+            await wait_for(lambda: server.link.sent)
+            entered, release = held_transcription(server)
+            seen = await utter(server, ws, clock)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await c.post("/ended", params={"token": TOKEN}, json={"req": server.link.sent[0][1]})
+            seen += await round_trip(server, ws)
+            try:
+                assert states(seen)[-1] == server.state == "transcribing"
+            finally:
+                release.set()
+            await wait_for(lambda: len(server.link.sent) == 2, ENGINE_WAIT_S)
+    run(go())
