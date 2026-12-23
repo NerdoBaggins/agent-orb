@@ -128,7 +128,7 @@ user picks. It also gets these functions:
 orb.send(text, {speak = true})   // sends text into this session as a request, marked as this page's;
                                  // resolves with the reply. speak:false returns the reply unspoken.
 orb.speak(text)                  // reads text aloud in the orb's voice, no agent turn (a click, while idle)
-orb.stop()                       // stops the orb: speech, or the turn in flight
+orb.stop()                       // stops the orb: speech, or the turn in flight (in a call, only the speech)
 orb.action(name, args)           // runs the user's action for this panel; resolves with its JSON answer
 orb.command(name)                // from a click: runs a built-in agent command (below); resolves once it ran
 orb.popout(file, data, {width})  // from a click: shows this page's own file in a modal over the orb (below)
