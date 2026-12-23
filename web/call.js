@@ -299,16 +299,16 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     devicesChanging() {
       deviceChanges += 1;
       clearTimeout(namingAgain);
-      if (closeQuestion("The audio devices changed; run the test again.")) send({ type: "echo_test_end" });
+      cancelEcho("The audio devices changed; run the test again.");
       if (own === "asked" && (told.input || told.output)) tellDevices("call_devices", NO_DEVICES);
     },
     async devicesChanged() {
-      if (echo) { cancelEcho("The audio devices changed; run the test again."); return; }
+      const change = deviceChanges;
       clearTimeout(lostMic);
       ptt.release_mic();
       const opened = await ptt.ensure();
-      if (own !== "asked") return;
-      if (!opened) { send({ type: "call_end", cause: "mic" }); return; }
+      if (!own || change !== deviceChanges) return;
+      if (own === "asked" && !opened) { send({ type: "call_end", cause: "mic" }); return; }
       await nameDevices();
       clearTimeout(namingAgain);
       namingAgain = setTimeout(nameDevicesAgain, CALL_NAMES_AGAIN_MS);
