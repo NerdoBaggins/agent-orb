@@ -249,7 +249,11 @@ def test_another_sessions_message_after_the_orbs_turn_ended_opens_a_turn_that_is
 def test_another_sessions_message_mid_turn_leaves_the_turn_to_the_orb():
     queued = {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "isMeta": True,
                                                    "origin": PEER, "prompt": PEER_TEXT}}
-    assert answered([channel_turn(), assistant(), tool_result(), queued, ended("All done.")], PENDING) == "r7"
+    calling = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t1"}], "stop_reason": "tool_use"}}
+    for running in ([channel_turn(), calling, peer_turn(), tool_result()],
+                    [channel_turn(), peer_turn()],
+                    [channel_turn(), assistant(), tool_result(), queued]):
+        assert answered(running + [ended("All done.")], PENDING) == "r7", running
 
 
 def test_delivered_names_the_channel_requests_the_session_was_handed_not_ones_only_enqueued():
