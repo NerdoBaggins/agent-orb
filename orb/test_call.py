@@ -87,6 +87,17 @@ def test_speech_is_taken_to_have_begun_at_the_eighth_consecutive_speech_window_a
     assert [onset.fed(0.5) for _ in range(8)] == [False] * 7 + [True]
 
 
+@pytest.mark.parametrize("window, scored", [
+    pytest.param(np.zeros(480, dtype=np.float32), 0.0, id="digital-silence"),
+    pytest.param(np.full(480, 10 ** (-78 / 20), dtype=np.float32), 0.0, id="far-below"),
+    pytest.param(np.full(480, 10 ** (-70.1 / 20), dtype=np.float32), 0.0, id="just-below"),
+    pytest.param(np.full(480, 10 ** (-69.9 / 20), dtype=np.float32), 0.9, id="just-above"),
+    pytest.param(np.full(480, -(10 ** (-39 / 20)), dtype=np.float32), 0.9, id="a-quiet-voice"),
+])
+def test_a_window_quieter_than_the_floor_is_never_speech_whatever_the_detector_scored(window, scored):
+    assert call.speech_score(window, 0.9) == scored
+
+
 REPLY = ("All done.",
          "The build finished without any errors.",
          "All forty tests passed on the first try.",
