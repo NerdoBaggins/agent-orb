@@ -216,4 +216,4 @@ def engine_trouble(engine: Engine, started) -> str | None:
         return engine.failure
     if engine.process is not started:
         return f"the {engine.kind} engine restarted"
-    return engine.fallback_reason if engine.kind == "voiceprint" else None
+    return None
