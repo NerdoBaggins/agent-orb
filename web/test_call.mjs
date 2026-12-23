@@ -21,13 +21,19 @@ test("the echo test opens the call's mic, with echo cancellation off only for it
 });
 
 test("the call button shows only with call mode on, and the indicators only during a call and a mute", () => {
-  const nothing = { buttonHidden: true, buttonActive: false, indicatorHidden: true, mutedHidden: true };
+  const nothing = { buttonHidden: true, buttonActive: false, starting: false, indicatorHidden: true, mutedHidden: true };
   assert.deepEqual(callView(null), nothing);
   assert.deepEqual(callView(DISABLED), nothing);
   assert.deepEqual(callView(OFF), { ...nothing, buttonHidden: false });
-  const calling = { buttonHidden: false, buttonActive: true, indicatorHidden: false, mutedHidden: true };
+  const calling = { buttonHidden: false, buttonActive: true, starting: false, indicatorHidden: false, mutedHidden: true };
   assert.deepEqual(callView(ON), calling);
   assert.deepEqual(callView({ ...ON, muted: true }), { ...calling, mutedHidden: false });
+});
+
+test("a call that has been asked for and not answered shows as starting, and no longer once it is on", () => {
+  const asked = callView(OFF, true);
+  assert.deepEqual([asked.starting, asked.indicatorHidden, asked.buttonActive], [true, false, false]);
+  assert.equal(callView(ON, true).starting, false);
 });
 
 test("the skin is in its call state only for an idle orb during a call", () => {

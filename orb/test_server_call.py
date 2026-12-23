@@ -1983,6 +1983,290 @@ def test_closing_the_only_window_ends_only_an_enrollment_that_the_first_call_off
     run(go())
 
 
+ENROLL_LOADING, FIRST_PHRASE = message("enroll", loading=True), message("enroll", index=0)
+
+
+def engine_load_held_back(monkeypatch):
+    loaded = []
+    load = server_module.Voiceprint
+
+    def kept(*args):
+        loaded.append(load(*args))
+        return loaded[-1]
+
+    held, entered, release = held_back(kept)
+    monkeypatch.setattr(server_module, "Voiceprint", held)
+    return loaded, entered, release
+
+
+async def start_enrolling(server, c, ws, by_the_offer):
+    if by_the_offer:
+        await offered(server, ws)
+        await answer(ws, True)
+        return None
+    return asyncio.create_task(c.post("/enroll", params={"token": TOKEN}, json={}))
+
+
+async def cancel(ws):
+    await ws.send_json({"type": "enroll_cancel"})
+
+
+BOTH_WAYS_IN = pytest.mark.parametrize("by_the_offer", [False, True], ids=["orb-voice-enroll", "first-call-offer"])
+
+
+@BOTH_WAYS_IN
+def test_a_window_that_opens_during_an_enrollment_is_told_it_is_loading_and_then_which_phrase_to_read(
+        tmp_path, monkeypatch, by_the_offer):
+    configure(tmp_path, record_auth=None if by_the_offer else False)
+    _, entered, release = engine_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer)
+            await gather(ws, [], ENROLL_LOADING)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            _, during_the_load = await window(c)
+            release.set()
+            await gather(ws, [], FIRST_PHRASE)
+            _, while_reading = await window(c)
+
+            assert during_the_load["enrolling"] == {"loading": True}
+            assert while_reading["enrolling"]["index"] == 0 and while_reading["enrolling"]["phrase"]
+    run(go())
+
+
+def test_the_talk_button_records_nothing_while_the_enrollment_is_still_loading(tmp_path, monkeypatch):
+    configure(tmp_path)
+    _, _, release = engine_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            enrolling = await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], ENROLL_LOADING)
+
+            await ws.send_json({"type": "ptt_start"})
+            await round_trip(server, ws)
+
+            assert server.recording is None
+            release.set()
+            await enrolling
+    run(go())
+
+
+def test_a_recording_released_while_the_enrollment_is_still_loading_is_heard_as_usual(tmp_path, monkeypatch):
+    configure(tmp_path)
+    _, _, release = engine_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await a_push_to_talk_recording(server, ws)
+            for _ in range(5):
+                await ws.send_bytes(wake_frame(third=0.6))
+            enrolling = await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], ENROLL_LOADING)
+
+            await ws.send_json({"type": "ptt_stop"})
+
+            await wait_for(lambda: server.stt.received, ENGINE_WAIT_S)
+            release.set()
+            await enrolling
+    run(go())
+
+
+@BOTH_WAYS_IN
+def test_cancelling_an_enrollment_saves_nothing_says_so_and_starts_no_call(tmp_path, by_the_offer):
+    unchanged = None if by_the_offer else False
+    configure(tmp_path, record_auth=unchanged)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer)
+            await gather(ws, [], FIRST_PHRASE)
+            await enrolled_one_phrase(server, ws)
+
+            await cancel(ws)
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment)
+            seen += await round_trip(server, ws)
+
+            assert "cancelled" in notices(seen) and not any_of(seen, CALL_REQUESTED) and server.call is None
+            assert server.enrolling is None and load_voiceprint(tmp_path / "home", "fake") is None
+            assert record_of(tmp_path).voice_auth is unchanged
+            if by_the_offer:
+                await offered(server, ws)
+    run(go())
+
+
+@BOTH_WAYS_IN
+def test_cancelling_while_the_engine_loads_closes_the_box_at_once_and_the_late_engine_is_closed(
+        tmp_path, monkeypatch, by_the_offer):
+    configure(tmp_path, record_auth=None if by_the_offer else False)
+    loaded, entered, release = engine_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            enrolling = await start_enrolling(server, c, ws, by_the_offer)
+            await gather(ws, [], ENROLL_LOADING)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await cancel(ws)
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment)
+            release.set()
+            if enrolling:
+                await enrolling
+            await wait_for(lambda: not loaded[0].process.alive, ENGINE_WAIT_S)
+            seen += await round_trip(server, ws)
+
+            assert not any_of(seen, FIRST_PHRASE) and server.enrolling is None and server.enroll_engine is None
+            assert server.tts.rendered == []
+    run(go())
+
+
+def test_a_clip_being_judged_when_cancel_is_pressed_is_neither_counted_nor_saved(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], FIRST_PHRASE)
+            for read in range(1, 5):
+                await read_phrase(server, ws)
+                await gather(ws, [], message("enroll", index=read), message("state", state="idle"))
+            engine = server.enroll_engine
+            engine.embed, entered, release = held_back(engine.embed)
+            await read_phrase(server, ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await cancel(ws)
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment)
+            release.set()
+            await wait_for(lambda: not server.tasks, ENGINE_WAIT_S)
+            seen += await round_trip(server, ws)
+
+            assert "voiceprint enrolled" not in notices(seen)
+            assert load_voiceprint(tmp_path / "home", "fake") is None
+    run(go())
+
+
+def test_cancel_pressed_once_the_voiceprint_is_being_saved_does_not_claim_nothing_was_saved(tmp_path, monkeypatch):
+    configure(tmp_path)
+    held, entered, release = held_back(server_module.waking.save_voiceprint)
+    monkeypatch.setattr(server_module.waking, "save_voiceprint", held)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], FIRST_PHRASE)
+            for read in range(1, 5):
+                await read_phrase(server, ws)
+                await gather(ws, [], message("enroll", index=read), message("state", state="idle"))
+            await read_phrase(server, ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await cancel(ws)
+            seen = await round_trip(server, ws)
+            release.set()
+            seen += await gather(ws, [], ENROLL_DONE, about_enrollment)
+
+            assert "cancelled" not in notices(seen) and "voiceprint enrolled" in notices(seen)
+    run(go())
+
+
+@pytest.mark.parametrize("engine, status", [
+    pytest.param("missing", 400, id="engine-does-not-load"),
+    pytest.param("flaky", 200, id="engine-fails-part-way"),
+])
+def test_an_enrollment_that_fails_closes_the_box_and_says_why(tmp_path, engine, status):
+    configure(tmp_path, voiceprint=engine)
+    voiceprint_engine_that_fails_to_embed(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            r = await c.post("/enroll", params={"token": TOKEN}, json={})
+            assert r.status == status
+            if status == 200:
+                await read_phrase(server, ws)
+
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment)
+
+            assert "enrollment" in notices(seen)
+    run(go())
+
+
+def test_closing_the_window_that_was_offered_closes_the_box_in_the_others(tmp_path):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=True)
+            await gather(ws, [], FIRST_PHRASE)
+
+            await ws.close()
+
+            await gather(other, [], ENROLL_DONE)
+    run(go())
+
+
+@pytest.mark.parametrize("voice", [True, False], ids=["voice-on", "muted"])
+def test_the_orb_says_how_to_enroll_once_at_the_start_and_only_with_its_voice_on(tmp_path, voice):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.voice = voice
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], FIRST_PHRASE)
+            if voice:
+                await wait_for(lambda: server.tts.rendered, ENGINE_WAIT_S)
+
+            await enrolled_one_phrase(server, ws)
+
+            assert server.tts.rendered == ([server_module.ENROLL_SPOKEN] if voice else [])
+    run(go())
+
+
+def test_holding_the_talk_button_while_the_orb_says_how_to_enroll_stops_it_and_records(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.tts.seconds_per_word = 2.0
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], message("speak_end"))
+
+            await ws.send_json({"type": "ptt_start"})
+            await gather(ws, [], message("speak_stop"), message("state", state="listening"))
+            for _ in range(5):
+                await ws.send_bytes(wake_frame(third=0.6))
+            await ws.send_json({"type": "ptt_stop"})
+
+            await gather(ws, [], message("enroll", index=1))
+    run(go())
+
+
 async def the_start_notice_waits(server, c, ws, clock):
     await reply_playing(server, c, ws)
     await join(server, ws)
