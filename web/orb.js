@@ -492,6 +492,7 @@
     wanted: false,
     keyDown: false,
     micLevel: 0,
+    heardAt: 0,
     live() {
       const track = this.stream && this.stream.getAudioTracks()[0];
       return !!track && track.readyState === "live" && !track.muted;
@@ -539,6 +540,7 @@
         const source = ctx.createMediaStreamSource(stream);
         node = new AudioWorkletNode(ctx, "ptt", { processorOptions: { chunkSize } });
         node.port.onmessage = (ev) => {
+          this.heardAt = performance.now();
           if (callUi.owns() ? !callUi.sendsFrames() : !this.holding && !orb.wake) return;
           this.micLevel = ev.data.level;
           if (orb.ws && orb.ws.readyState === WebSocket.OPEN) orb.ws.send(ev.data.frame.buffer);
@@ -554,6 +556,7 @@
       this.stream = stream;
       this.ctx = ctx;
       this.node = node;
+      this.heardAt = performance.now();
       for (const track of stream.getAudioTracks()) {
         track.addEventListener("ended", () => { if (this.stream === stream) callUi.micEnded(); });
       }
@@ -587,14 +590,21 @@
     },
   };
 
-  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => { updateMic(); showVoice(orb.speak); }, isShortcut });
+  const callUi = callPart({ $, orb, send, connected, ptt, notice, changed: () => { updateMic(); showVoice(orb.speak); }, isShortcut });
 
   function reopenMicOnNewDevice() {
     if (callUi.owns()) { callUi.devicesChanged(); return; }
     ptt.release_mic();
     if (orb.wake) ptt.ensure();
   }
-  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", reopenMicOnNewDevice);
+  let devicesSettling = null;
+  function deviceChanged() {
+    callUi.devicesChanging();
+    clearTimeout(devicesSettling);
+    if (callUi.owns()) devicesSettling = setTimeout(reopenMicOnNewDevice, DEVICE_SETTLE_MS);
+    else reopenMicOnNewDevice();
+  }
+  if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", deviceChanged);
   setInterval(() => { if (orb.wake && !ptt.live()) ptt.ensure(); }, 3000);
 
   function holdable() {
