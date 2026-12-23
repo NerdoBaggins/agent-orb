@@ -2165,15 +2165,13 @@ class OrbServer:
     def paused_seconds(self) -> float:
         return self.paused_total + (calling.clock() - self.paused_since if self.paused_by is not None else 0.0)
 
-    async def pause_reply(self, call: calling.Call, began: calling.Began) -> None:
+    async def pause_reply(self, began: calling.Began) -> None:
         if self.paused_by is not None:
             self.paused_by = began.recording
             return
         self.paused_by, self.paused_since, self.paused_at_s = began.recording, calling.clock(), None
         log.info("reply paused %.2fs after the first speech window", self.paused_since - began.first_speech_at)
         await self.broadcast({"type": "speak_pause"})
-        if self.config["call"]["sounds"]:
-            await self.send_to(call.owner, {"type": "sound", "name": "interrupt"})
 
     def end_pause(self) -> None:
         self.paused_total = self.paused_seconds()
@@ -2378,7 +2376,7 @@ class OrbServer:
         call, settings = self.call, self.config["call"]
         fixed = {"voice_auth_fixed_by": "wake.voice_auth in the orb's config"} if self.voice_auth_fixed() else {}
         return {"enabled": settings["on"], "on": call is not None, "muted": call is not None and call.muted,
-                "talk_over": call is not None and call.talk_over, "idle_s": settings["idle_s"], "sounds": settings["sounds"],
+                "talk_over": call is not None and call.talk_over, "idle_s": settings["idle_s"],
                 "voice_auth": call.voice_auth if call else calling.voice_auth_shown(self.config["wake"], self.home),
                 "key": self.config["call_key"], **fixed}
 
@@ -2389,7 +2387,7 @@ class OrbServer:
         try:
             if name == "voice_auth":
                 await self.save_voice_auth(value is True)
-            elif name in ("on", "idle_s", "sounds"):
+            elif name in ("on", "idle_s"):
                 await self.save_call_option(name, value)
             else:
                 return
@@ -2771,7 +2769,7 @@ class OrbServer:
                 playing = self.state == "speaking" and self.speaking is not None and not self.speaking.done()
                 if playing or self.paused_by is not None:
                     call.probe_the_pause()
-                    await self.pause_reply(call, event)
+                    await self.pause_reply(event)
                 await self.set_state("listening")
             elif isinstance(event, calling.Probing):
                 self.spawn(self.probe_call_clip(call, event))
@@ -2840,8 +2838,6 @@ class OrbServer:
         else:
             log.info("heard %.1fs in the call: %r", clip.samples.size / SAMPLE_RATE, text[:200])
             await self.drop_paused_speech()
-            if self.config["call"]["sounds"]:
-                await self.send_to(call.owner, {"type": "sound", "name": "send"})
             self.state = self.state_after_a_clip(call)
             await self.act_on_words(text)
 

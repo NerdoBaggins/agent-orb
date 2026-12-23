@@ -35,7 +35,7 @@ DEFAULTS = {
     "render": {"max_dpr": 1.5, "max_megapixels": 1.5, "fps": 30, "idle_fps": 10},
     "label_place": "top",
     "tab_order": [],
-    "call": {"on": False, "idle_s": 300, "sounds": True},
+    "call": {"on": False, "idle_s": 300},
     "call_key": None,
 }
 LABEL_PLACES = ("top", "under-orb", "top-left", "bottom-left", "bottom-right")
