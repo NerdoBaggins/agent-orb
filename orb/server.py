@@ -2687,8 +2687,8 @@ class OrbServer:
             await self.use_call_devices(call, pair)
         elif kind == "speak_paused" and owns and isinstance(message.get("at_s"), (int, float)):
             self.paused_at_s = message["at_s"]
-        elif kind == "call_end" and (owns or message.get("cause") == "control"):
-            await self.end_call(call, "the call's microphone stopped" if message.get("cause") == "mic" else None)
+        elif kind == "call_end":
+            await self.end_call(call)
 
     async def offer_voice_auth(self, window: web.WebSocketResponse) -> None:
         self.offer = CallOffer(window)

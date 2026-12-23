@@ -493,6 +493,7 @@
     keyDown: false,
     micLevel: 0,
     heardAt: 0,
+    triedAt: 0,
     live() {
       const track = this.stream && this.stream.getAudioTracks()[0];
       return !!track && track.readyState === "live" && !track.muted;
@@ -512,6 +513,7 @@
       // One open at a time: the 3 s retry, a device change and a press can all call this while an open is still
       // awaiting the microphone, and each overlapping open left a stream behind that kept sending frames.
       if (!this.opening) {
+        this.triedAt = performance.now();
         const opening = this.open().finally(() => { if (this.opening === opening) this.opening = null; });
         this.opening = opening;
       }
@@ -550,13 +552,13 @@
         // Nothing is committed yet, so release_mic() would not reach these; left open, every retry leaked one.
         drop();
         if (superseded()) return this.reopen();
-        notice(`microphone not available: ${err.message}`, "error");
+        if (!callUi.retriesMic()) notice(`microphone not available: ${err.message}`, "error");
         return false;
       }
       this.stream = stream;
       this.ctx = ctx;
       this.node = node;
-      this.heardAt = performance.now();
+      this.triedAt = performance.now();
       for (const track of stream.getAudioTracks()) {
         track.addEventListener("ended", () => { if (this.stream === stream) callUi.micEnded(); });
       }
