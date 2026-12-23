@@ -13,7 +13,7 @@ from orb.test_menu_page import open_menu, open_settings
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, everything_sent_is_handled, frame_named, run_page
 from orb.test_popout_page import asked, is_open, orb_with_widget, pop_out, text_becomes
 from orb.test_server import TOKEN, InterruptibleLink, wait_for, waker_for
-from orb.test_server_call import call_load_held_back, configure, server_for
+from orb.test_server_call import call_load_held_back, chunk, configure, server_for
 
 pytestmark = pytest.mark.browser
 
@@ -348,6 +348,35 @@ def test_during_a_call_holding_the_talk_key_or_the_mic_button_stops_and_records_
         assert not {"ptt_start", "ptt_stop"} & set(kinds())
         assert server.recording is None and server.call is not None
         assert await page.evaluate("window.mics.length") == 1
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+def frames_heard_as_said(server):
+    speech_left = []
+    handle = server.audio_frame
+
+    async def audio_frame(data, window):
+        await handle(chunk(speech=1.0 if speech_left and speech_left.pop() else 0.0), window)
+
+    server.audio_frame = audio_frame
+    return speech_left
+
+
+@pytest.mark.timeout(60)
+def test_after_a_spoken_end_call_holding_the_talk_key_records(tmp_path):
+    server = call_server(tmp_path, stt_text="End call.")
+    speech_left = frames_heard_as_said(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        speech_left.extend([True] * 10)
+        await call_is_over(page, server)
+
+        await page.keyboard.down("Space")
+        await wait_for(lambda: server.state == "listening" and server.recording is not None, ENGINE_WAIT_S)
+        await page.keyboard.up("Space")
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
