@@ -502,12 +502,15 @@
       // A release also abandons an open still in flight: it notices on its next step and starts over.
       this.generation += 1;
       this.opening = null;
+      if (this.dropPending) this.dropPending();
+      this.dropPending = null;
       if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
       if (this.ctx) this.ctx.close().catch(() => {});
       this.stream = this.ctx = this.node = null;
     },
     generation: 0,
     opening: null,
+    dropPending: null,
     ensure() {
       if (orb.serverCapture || (this.node && this.live())) return Promise.resolve(true);
       // One open at a time: the 3 s retry, a device change and a press can all call this while an open is still
@@ -532,6 +535,7 @@
         if (stream) stream.getTracks().forEach((t) => t.stop());
         if (ctx) ctx.close().catch(() => {});
       };
+      this.dropPending = drop;
       const { audio, chunkSize } = callUi.micSettings();
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio });
@@ -549,12 +553,12 @@
         };
         source.connect(node);
       } catch (err) {
-        // Nothing is committed yet, so release_mic() would not reach these; left open, every retry leaked one.
         drop();
         if (superseded()) return this.reopen();
         if (!callUi.retriesMic()) notice(`microphone not available: ${err.message}`, "error");
         return false;
       }
+      this.dropPending = null;
       this.stream = stream;
       this.ctx = ctx;
       this.node = node;

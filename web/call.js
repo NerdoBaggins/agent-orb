@@ -8,6 +8,7 @@ const CALL_SETTLE_MS = 1000;
 const CALL_MIC_QUIET_MS = 1000;
 const CALL_MIC_SAID_MS = 2000;
 const CALL_MIC_HUNG_MS = 3000;
+const CALL_MIC_RECONNECTING = "The microphone stopped; reconnecting.";
 const CALL_MIC_CHECK_MS = 250;
 const CALL_NAMES_AGAIN_MS = 2000;
 const NO_DEVICES = { input: "", output: "" };
@@ -173,10 +174,14 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     if (own !== "asked" || !orb.call?.on) return;
     const now = performance.now();
     const quiet = now - ptt.heardAt;
-    if (quiet < CALL_MIC_QUIET_MS) { gapSaid = false; return; }
+    if (quiet < CALL_MIC_QUIET_MS) {
+      if (gapSaid && $("notice").textContent === CALL_MIC_RECONNECTING) notice("");
+      gapSaid = false;
+      return;
+    }
     if (quiet >= CALL_MIC_SAID_MS && !gapSaid) {
       gapSaid = true;
-      notice("The microphone stopped; reconnecting.", "error");
+      notice(CALL_MIC_RECONNECTING, "error");
     }
     if (now - ptt.triedAt < (ptt.opening ? CALL_MIC_HUNG_MS : CALL_MIC_QUIET_MS)) return;
     ptt.release_mic();
