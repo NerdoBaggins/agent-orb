@@ -15,7 +15,7 @@ from aiohttp import ClientConnectorError, ClientSession, WSMsgType
 from orb import agents, calling, engines
 from orb import capture as capture_module
 from orb import server as server_module
-from orb.call import Pair, Record
+from orb.call import ONSET_WINDOWS, Pair, Record
 from orb.calling import read_record, write_record
 from orb.config import load_for
 from orb.server import SilentRender
@@ -300,7 +300,7 @@ def test_every_way_a_call_ends_sounds_the_end_releases_its_detector_and_gives_ba
 
 
 async def the_user_speaking(server, c, ws, clock):
-    for _ in range(8):
+    for _ in range(ONSET_WINDOWS):
         await ws.send_bytes(SPEECH)
     await round_trip(server, ws)
 
@@ -838,7 +838,7 @@ async def say(server, ws, clock, mark=0.0):
     return seen + await quiet(server, ws, clock, 1.2)
 
 
-def test_speech_over_a_reply_pauses_it_at_the_eighth_window_and_listens(tmp_path):
+def test_speech_over_a_reply_pauses_it_once_it_has_lasted_long_enough_and_listens(tmp_path):
     passed_device(tmp_path)
 
     async def go():
@@ -848,7 +848,7 @@ def test_speech_over_a_reply_pauses_it_at_the_eighth_window_and_listens(tmp_path
             await start_call(server, ws)
             await reply_playing(server, c, ws)
 
-            early = await speak_up(server, ws, windows=7)
+            early = await speak_up(server, ws, windows=ONSET_WINDOWS - 1)
             assert not any_of(early, PAUSE) and server.state == "speaking"
 
             seen = await speak_up(server, ws, windows=1)
@@ -1280,13 +1280,116 @@ def test_an_unrecognized_voice_saying_anything_else_over_a_reply_lets_it_carry_o
 
 
 def test_an_echo_of_a_reply_that_says_stop_does_not_stop_it(tmp_path, clock):
-    reply = "Press the button to stop the music."
-
-    def carried_on_without_a_word(server, seen, sent):
-        assert len(sent) == 1 and not any_of(seen, SPEAK_STOP) and not any_of(seen, UNRECOGNIZED)
+    def judged_as_a_refused_voice_and_carried_on(server, seen, sent):
+        assert len(sent) == 1 and not any_of(seen, SPEAK_STOP)
+        assert any_of(seen, RESUME) and any_of(seen, UNRECOGNIZED)
 
     said_over_an_only_my_voice_reply(
-        tmp_path, clock, reply, STRANGER, lambda server, s: any_of(s, RESUME), carried_on_without_a_word, reply=reply)
+        tmp_path, clock, "to stop", STRANGER, lambda server, s: any_of(s, RESUME) or any_of(s, SPEAK_STOP),
+        judged_as_a_refused_voice_and_carried_on, reply="Press the button to stop the music.")
+
+
+def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock):
+    def ended(server, seen, sent):
+        assert any_of(seen, SPEAK_STOP) and not any_of(seen, RESUME) and len(sent) == 1
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, "Stop.", STRANGER, lambda server, s: any_of(s, SPEAK_STOP) and server.speaking.done(), ended,
+        reply="Press the button to stop the music.")
+
+
+def fell_short(caplog):
+    return [r.args for r in caplog.records if str(r.msg).startswith("speech over the reply fell short")]
+
+
+async def played_to_its_end(server, ws):
+    await ws.send_json({"type": "played"})
+    await wait_for(lambda: server.speaking.done())
+
+
+async def dropped_by_stop(server, ws):
+    await ws.send_json({"type": "stop"})
+    await wait_for(lambda: server.speaking.done())
+
+
+async def heard_at(server, ws, *levels):
+    for level in levels:
+        await ws.send_bytes(at_level(-90 if level is None else level))
+    await round_trip(server, ws)
+
+
+@pytest.mark.parametrize("ending", [played_to_its_end, dropped_by_stop])
+def test_a_reply_nobody_talked_over_logs_its_longest_short_run_of_speech_once(tmp_path, caplog, ending):
+    passed_device(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            server.call.vad.speech = lambda heard: 1.0
+            await reply_playing(server, c, ws)
+
+            longest = (-40, -30, *[-40] * (ONSET_WINDOWS - 3))
+            await heard_at(server, ws, -20, -20, None, *longest, None, -25, None)
+            await ending(server, ws)
+
+            ((length_ms, loudest),) = fell_short(caplog)
+            assert length_ms == 30 * (ONSET_WINDOWS - 1) and loudest == pytest.approx(-30, abs=0.1)
+
+            await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+            await wait_for(lambda: len(server.link.sent) == 2)
+            await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[-1][1], "text": "Done."})
+            await gather(ws, [], message("speak_end"))
+            await ending(server, ws)
+
+            assert len(fell_short(caplog)) == 1
+    run(go())
+
+
+def test_a_single_window_of_speech_over_a_reply_is_not_logged(tmp_path, caplog):
+    passed_device(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            server.call.vad.speech = lambda heard: 1.0
+            await reply_playing(server, c, ws)
+
+            await heard_at(server, ws, -20, None)
+            await played_to_its_end(server, ws)
+
+            assert fell_short(caplog) == []
+    run(go())
+
+
+def test_a_reply_that_was_talked_over_logs_no_short_run_from_before_or_after(tmp_path, clock, caplog):
+    passed_device(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path, stt_text="")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            short = [chunk(speech=1.0)] * (ONSET_WINDOWS - 1) + [SILENCE]
+            for window_heard in short:
+                await ws.send_bytes(window_heard)
+            seen = await talk_over(server, ws)
+            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME))
+
+            for window_heard in short:
+                await ws.send_bytes(window_heard)
+            await round_trip(server, ws)
+            await played_to_its_end(server, ws)
+
+            assert fell_short(caplog) == []
+    run(go())
 
 
 def test_an_accepted_voice_saying_stop_in_a_sentence_is_an_ordinary_prompt(tmp_path, clock):
@@ -1300,7 +1403,9 @@ def test_an_accepted_voice_saying_stop_in_a_sentence_is_an_ordinary_prompt(tmp_p
         tmp_path, clock, words, ENROLLED, lambda server, s: server.queue and any_of(s, SPEAK_STOP), queued_as_said)
 
 
-def test_a_refusal_outside_a_reply_shows_no_notice_and_logs_the_length_and_word_count_only(tmp_path, clock, caplog):
+@pytest.mark.parametrize("said", ["delete the release branch", "please stop the deploy"])
+def test_a_refusal_outside_a_reply_shows_no_notice_and_logs_the_length_and_word_count_only(
+        tmp_path, clock, caplog, said):
     configure(tmp_path, record_auth=True)
     enroll(tmp_path)
     caplog.set_level(logging.DEBUG)
@@ -1309,7 +1414,7 @@ def test_a_refusal_outside_a_reply_shows_no_notice_and_logs_the_length_and_word_
         return [r for r in caplog.records if str(r.msg).startswith("voice refused")]
 
     async def go():
-        server = server_for(tmp_path, stt_text="please stop the deploy")
+        server = server_for(tmp_path, stt_text=said)
         async with await client_for(server) as c:
             ws = await in_a_call(server, c)
 
@@ -1320,8 +1425,8 @@ def test_a_refusal_outside_a_reply_shows_no_notice_and_logs_the_length_and_word_
             (refusal,) = refusals()
             length_s, words = refusal.args
             assert length_s > 0 and words == 4
-            assert not any_of(seen, UNRECOGNIZED) and server.link.sent == []
-            assert "please stop the deploy" not in caplog.text
+            assert not any_of(seen, UNRECOGNIZED) and not any_of(seen, SPEAK_STOP) and server.link.sent == []
+            assert said not in caplog.text
     run(go())
 
 
@@ -1762,9 +1867,9 @@ MIC_PAIR = PASSED[0]
 
 
 @pytest.mark.parametrize("recorded, uncancelled, cancelled, says, passed_after", [
-    pytest.param((), 8, 7, "passed", (MIC_PAIR,), id="passed"),
+    pytest.param((), ONSET_WINDOWS, ONSET_WINDOWS - 1, "passed", (MIC_PAIR,), id="passed"),
     pytest.param((MIC_PAIR,), 10, 0, "passed", (MIC_PAIR,), id="passed-again-is-recorded-once"),
-    pytest.param((OTHER_PAIR,), 10, 8, "echo", (OTHER_PAIR,), id="leaked"),
+    pytest.param((OTHER_PAIR,), 10, ONSET_WINDOWS, "echo", (OTHER_PAIR,), id="leaked"),
     pytest.param((OTHER_PAIR, MIC_PAIR), 10, 8, "echo", (OTHER_PAIR,), id="leaked-on-a-recorded-pair-removes-it"),
 ])
 def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancellation_and_unheard_with_it(
@@ -1792,7 +1897,7 @@ def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancella
 
 async def unheard(server, ws, pair=MIC_PAIR):
     await ask_for_an_echo_test(ws, pair)
-    seen = await passage_heard_as(server, ws, "uncancelled", 7)
+    seen = await passage_heard_as(server, ws, "uncancelled", ONSET_WINDOWS - 1)
     return await gather(ws, seen, echo("unheard"))
 
 
@@ -1861,7 +1966,7 @@ def test_a_call_feeds_the_detector_every_window_and_takes_one_below_the_floor_as
             await round_trip(server, ws)
 
             assert len(fed) == 10 and server.call.recording is None
-            for _ in range(8):
+            for _ in range(ONSET_WINDOWS):
                 await ws.send_bytes(at_level(-50))
             await wait_for(lambda: server.call.recording is not None)
     run(go())
@@ -1896,7 +2001,7 @@ def test_a_second_passage_scored_only_below_the_floor_passes_the_echo_test(tmp_p
             await wait_for(lambda: server.echo_test is not None, ENGINE_WAIT_S)
             server.echo_test.vad.speech = lambda heard: 1.0
 
-            seen = await passage_filled_with(server, ws, "uncancelled", at_level(-50, 8))
+            seen = await passage_filled_with(server, ws, "uncancelled", at_level(-50, ONSET_WINDOWS))
             await gather(ws, seen, echo("cancelled"))
             await ws.send_json({"type": "echo_test_ready", "phase": "cancelled"})
             await gather(ws, seen, message("speak_end"))
@@ -1921,8 +2026,9 @@ def test_the_echo_tests_log_gives_each_passages_loudest_window_that_counted_as_s
             await wait_for(lambda: server.echo_test is not None, ENGINE_WAIT_S)
             server.echo_test.vad.speech = lambda heard: 0.0 if heard[0] > 0.05 else 1.0
 
-            await passage_filled_with(server, ws, "uncancelled", at_level(-50), at_level(-60, 8), at_level(-20))
-            await passage_filled_with(server, ws, "cancelled", at_level(-60, 8))
+            await passage_filled_with(server, ws, "uncancelled", at_level(-50), at_level(-60, ONSET_WINDOWS),
+                                      at_level(-20))
+            await passage_filled_with(server, ws, "cancelled", at_level(-60, ONSET_WINDOWS))
             await result_of(ws, [])
 
             assert "(loudest speech: uncancelled -50 dBFS, cancelled -60 dBFS)" in caplog.text
@@ -3419,7 +3525,7 @@ def test_speech_still_being_detected_when_the_call_is_muted_or_ends_starts_nothi
             await start_call(server, ws)
             held, entered, release = held_back(server.call.vad.speech)
             server.call.vad.speech = held
-            await ws.send_bytes(SPEECH * 8)
+            await ws.send_bytes(SPEECH * ONSET_WINDOWS)
             await wait_for(entered.is_set, ENGINE_WAIT_S)
 
             await gone(server, other)
