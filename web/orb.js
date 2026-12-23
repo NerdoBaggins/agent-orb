@@ -562,12 +562,13 @@
     refusal() {
       return !orb.voice ? "speech engines are not loaded"
         : !orb.attached && !orb.enrolling ? orb.attachMessage || "not attached to an agent session"
-        : orb.state !== "idle" && orb.state !== "thinking" ? `busy: ${orb.state}` : null;
+        : !holdable() ? `busy: ${orb.state}` : null;
     },
     async hold() {
       if (this.holding) return;
       const refuse = (refusal) => notice(`can't listen: ${refusal}`, "error");
       if (this.refusal()) { refuse(this.refusal()); return; }
+      if (orb.state === "speaking") player.stop();
       this.wanted = true;
       if (!(await this.ensure())) return;
       if (this.ctx && this.ctx.state === "suspended") await this.ctx.resume();
@@ -595,12 +596,16 @@
   if (navigator.mediaDevices) navigator.mediaDevices.addEventListener("devicechange", reopenMicOnNewDevice);
   setInterval(() => { if (orb.wake && !ptt.live()) ptt.ensure(); }, 3000);
 
+  function holdable() {
+    return orb.state === "idle" || orb.state === "thinking" || (orb.state === "speaking" && !!orb.enrolling);
+  }
+
   const mic = $("mic");
   let pressing = false;
   function micPress(ev) {
     ev.preventDefault();
     if (orb.call?.on) stopNow();
-    else if (orb.state === "idle" || orb.state === "thinking") {
+    else if (holdable()) {
       if (ptt.keyDown && ptt.opening) return;
       pressing = true;
       if (ev.pointerId !== undefined) mic.setPointerCapture(ev.pointerId);
@@ -652,7 +657,7 @@
     ev.preventDefault();
     ptt.keyDown = true;
     if (orb.call?.on) stopNow();
-    else if (orb.state === "idle" || orb.state === "thinking") ptt.hold();
+    else if (holdable()) ptt.hold();
     else if (orb.state !== "listening") stopNow();
   });
   addEventListener("keyup", (ev) => {
@@ -1700,10 +1705,16 @@
   const enrollUi = {
     apply(info) {
       orb.enrolling = info || null;
-      if (info) notice(`read aloud while holding: “${info.phrase}”`);
+      $("enroll-box").hidden = !info;
+      if (info) {
+        $("enroll-how").textContent = info.loading ? "Getting ready…" : `Hold the talk button or ${keyName(orb.pttKey)} and read this aloud.`;
+        $("enroll-phrase").textContent = info.loading ? "" : info.phrase;
+        $("enroll-count").textContent = info.loading ? "" : `${info.index + 1} of ${info.total}`;
+      }
       updateMic();
     },
   };
+  $("enroll-cancel").addEventListener("click", () => send({ type: "enroll_cancel" }));
 
   function keyName(code) {
     return code.replace(/^Key/, "");
