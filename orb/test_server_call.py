@@ -2186,6 +2186,127 @@ def test_cancel_pressed_once_the_voiceprint_is_being_saved_does_not_claim_nothin
     run(go())
 
 
+async def all_but_the_last_phrase(server, c, ws, by_the_offer):
+    await start_enrolling(server, c, ws, by_the_offer)
+    await gather(ws, [], FIRST_PHRASE)
+    for read in range(1, 5):
+        await read_phrase(server, ws)
+        await gather(ws, [], message("enroll", index=read), message("state", state="idle"))
+
+
+def test_a_yes_from_a_window_that_closes_at_once_abandons_the_enrollment(tmp_path):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await offered(server, ws)
+
+            await answer(ws, True)
+            await ws.close()
+
+            await gather(other, [], ENROLL_DONE, about_enrollment)
+            assert server.enrolling is None
+    run(go())
+
+
+def test_an_enrollment_waits_for_a_prompt_being_held_to_be_released_before_it_asks_for_a_phrase(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_enrolling(server, c, ws, by_the_offer=False)
+            await gather(ws, [], FIRST_PHRASE)
+            await cancel(ws)
+            await gather(ws, [], ENROLL_DONE, about_enrollment)
+            await a_push_to_talk_recording(server, ws)
+            for _ in range(5):
+                await ws.send_bytes(wake_frame(third=0.6))
+            enrolling = await start_enrolling(server, c, ws, by_the_offer=False)
+            seen = await gather(ws, [], ENROLL_LOADING)
+            seen += await round_trip(server, ws)
+
+            assert not any_of(seen, FIRST_PHRASE)
+            await ws.send_json({"type": "ptt_stop"})
+            await gather(ws, [], FIRST_PHRASE)
+            await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+            assert server.enrolling["embeddings"] == []
+            await enrolling
+    run(go())
+
+
+def test_a_voiceprint_that_cannot_be_saved_ends_the_enrollment_and_says_why(tmp_path, monkeypatch):
+    configure(tmp_path)
+
+    def full_disk(*args):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(server_module.waking, "save_voiceprint", full_disk)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await all_but_the_last_phrase(server, c, ws, by_the_offer=False)
+
+            await read_phrase(server, ws)
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment, message("state", state="idle"))
+
+            assert "no space left" in notices(seen) and server.enrolling is None
+            assert load_voiceprint(tmp_path / "home", "fake") is None
+    run(go())
+
+
+def test_a_second_enrollment_asked_for_while_the_voiceprint_is_being_saved_is_refused(tmp_path, monkeypatch):
+    configure(tmp_path)
+    held, entered, release = held_back(server_module.waking.save_voiceprint)
+    monkeypatch.setattr(server_module.waking, "save_voiceprint", held)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await all_but_the_last_phrase(server, c, ws, by_the_offer=False)
+            await read_phrase(server, ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            second = await c.post("/enroll", params={"token": TOKEN}, json={})
+            release.set()
+
+            assert second.status == 400
+            await gather(ws, [], ENROLL_DONE)
+    run(go())
+
+
+def test_closing_the_offered_window_while_the_voiceprint_is_being_saved_does_not_claim_nothing_was_saved(
+        tmp_path, monkeypatch):
+    configure(tmp_path, record_auth=None)
+    held, entered, release = held_back(server_module.waking.save_voiceprint)
+    monkeypatch.setattr(server_module.waking, "save_voiceprint", held)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await all_but_the_last_phrase(server, c, ws, by_the_offer=True)
+            await read_phrase(server, ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await ws.close()
+            await wait_for(lambda: len(server.sockets) == 1)
+            seen = await round_trip(server, other)
+            release.set()
+            seen += await gather(other, [], ENROLL_DONE, about_enrollment)
+
+            assert "nothing was saved" not in notices(seen) and "voiceprint enrolled" in notices(seen)
+    run(go())
+
+
 @pytest.mark.parametrize("engine, status", [
     pytest.param("missing", 400, id="engine-does-not-load"),
     pytest.param("flaky", 200, id="engine-fails-part-way"),
