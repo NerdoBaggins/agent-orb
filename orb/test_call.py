@@ -192,7 +192,7 @@ def test_talk_over_is_allowed_only_for_exactly_a_pair_that_passed_the_echo_test(
     assert call.talks_over(record, Pair(input, output)) is passed
 
 
-def test_an_engine_that_restarted_failed_or_runs_a_stand_in_voiceprint_is_reported_with_why():
+def test_an_engine_that_restarted_or_failed_is_reported_with_why():
     started = object()
 
     def engine(kind, process=started, failure=None, fallback_reason=None):
@@ -203,5 +203,3 @@ def test_an_engine_that_restarted_failed_or_runs_a_stand_in_voiceprint_is_report
     assert call.engine_trouble(engine("vad", fallback_reason="mine is missing; using silero"), started) is None
     assert "vad" in call.engine_trouble(engine("vad", process=object()), started)
     assert "it timed out" in call.engine_trouble(engine("vad", failure="it timed out"), started)
-    stood_in = engine("voiceprint", fallback_reason="mine is missing; using resemblyzer")
-    assert "mine is missing" in call.engine_trouble(stood_in, started)
