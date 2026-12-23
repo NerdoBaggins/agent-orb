@@ -120,6 +120,13 @@ def _joins_running_turn(entry: dict, reply_continues: bool, server: str) -> bool
     return _is_notification(entry) or typed_between_steps or (_is_queued(entry) and not _from_channel(entry, server))
 
 
+META_MESSAGE_ORIGINS = frozenset({"channel", "peer"})
+
+
+def is_meta_noise(entry: dict) -> bool:
+    return bool(entry.get("isMeta")) and (entry.get("origin") or {}).get("kind") not in META_MESSAGE_ORIGINS
+
+
 def _opens_turn(entry: dict) -> bool:
     """A `user` entry that is not a tool result, skill injection or local command echo, or a `queued_command`
     attachment (a message that arrived mid-turn)."""
@@ -127,8 +134,7 @@ def _opens_turn(entry: dict) -> bool:
         return (entry.get("attachment") or {}).get("type") == "queued_command"
     if entry.get("type") != "user" or _is_tool_result(entry):
         return False
-    # A channel message is written with isMeta true; every other meta entry is noise.
-    if (entry.get("isMeta") and (entry.get("origin") or {}).get("kind") != "channel") or entry.get("sourceToolAssistantUUID"):
+    if is_meta_noise(entry) or entry.get("sourceToolAssistantUUID"):
         return False
     text = _text_of(entry)
     return not text.startswith(("<local-command", "<command-name>", "Base directory for this skill:"))

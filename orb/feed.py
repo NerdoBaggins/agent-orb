@@ -4,7 +4,7 @@ visible as one the orb sent."""
 import re
 from datetime import datetime
 
-from orb.gate import CHANNEL_SERVER, openers, orb_request_id
+from orb.gate import CHANNEL_SERVER, is_meta_noise, openers, orb_request_id
 
 FEED_LIMIT = 80
 STEP_LIMIT = 100
@@ -201,7 +201,7 @@ def claude_busy(entries: list[dict] | None, *, now: datetime) -> bool:
                 if _age_s(entry, now) < NOTIFICATION_TURN_GRACE_S:
                     return True
                 continue
-            if text.startswith("<local-command") or (entry.get("isMeta") and origin != "channel"):
+            if text.startswith("<local-command") or is_meta_noise(entry):
                 continue
             if answered_locally and COMMAND_NAME.search(text):
                 answered_locally = False

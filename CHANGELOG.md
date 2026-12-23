@@ -13,6 +13,8 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
+  through the orb ([#741](https://github.com/NerdoBaggins/agent-orb/issues/741)).
 - A panel that asks you to choose now says when each choice was processed, and keeps its explain button on items
   already decided ([#723](https://github.com/NerdoBaggins/agent-orb/issues/723)).
 - A choice panel the agent writes keeps your picks locked until its update arrives, so a pick made just after Send is
