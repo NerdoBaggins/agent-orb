@@ -2825,12 +2825,10 @@ class OrbServer:
             if text is not None and not stopped:
                 await self.notify("info", "the call ended while your words were being transcribed, so they were not sent")
             return
-        if self.state == "transcribing" and not call.holding_clip:
-            self.state = self.resume_state()
         if trouble:
             await self.end_call(call, trouble)
         elif stopped:
-            await self.set_state(self.state, self.said)
+            await self.set_state(self.state_after_a_clip(call), self.said)
         elif judged is Verdict.END_CALL:
             await self.end_call_by_voice(call)
         elif judged is Verdict.STOP:
@@ -2838,13 +2836,19 @@ class OrbServer:
         elif text is None and self.paused_by is clip.recording:
             await self.resume_reply()
         elif text is None:
-            await self.set_state(self.state, self.said)
+            await self.set_state(self.state_after_a_clip(call), self.said)
         else:
             log.info("heard %.1fs in the call: %r", clip.samples.size / SAMPLE_RATE, text[:200])
             await self.drop_paused_speech()
             if self.config["call"]["sounds"]:
                 await self.send_to(call.owner, {"type": "sound", "name": "send"})
+            self.state = self.state_after_a_clip(call)
             await self.act_on_words(text)
+
+    def state_after_a_clip(self, call: calling.Call) -> str:
+        if self.state == "transcribing" and not call.holding_clip:
+            return self.resume_state()
+        return self.state
 
     async def judge_call_clip(self, call: calling.Call,
                               clip: calling.Clip) -> tuple[str | None, Verdict | None, str | None]:
