@@ -3,8 +3,13 @@ const CALL_USUAL_CHUNK = 1280;
 const CALL_CHUNK = 480;
 const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25] };
 const CALL_TONE_S = 0.09;
-const CALL_DEVICE_CHANGE_WAIT_MS = 300;
+const DEVICE_SETTLE_MS = 500;
+const CALL_DEVICE_CHANGE_WAIT_MS = DEVICE_SETTLE_MS + 300;
 const CALL_SETTLE_MS = 1000;
+const CALL_MIC_QUIET_MS = 1000;
+const CALL_MIC_CHECK_MS = 250;
+const CALL_NAMES_AGAIN_MS = 2000;
+const NO_DEVICES = { input: "", output: "" };
 
 function callMic(call) {
   return call?.on
@@ -44,12 +49,15 @@ async function defaultDeviceLabels() {
   return { input: label("audioinput"), output: label("audiooutput") };
 }
 
-function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
+function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut }) {
   const button = $("call");
   let own = null;
   let tones = null;
   let lostMic = null;
   let echo = null;
+  let told = NO_DEVICES;
+  let deviceChanges = 0;
+  let namingAgain = null;
 
   function showSettings() {
     const call = orb.call;
@@ -118,6 +126,32 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     else echoStatus(text);
   }
 
+  function tellDevices(type, labels) {
+    told = labels;
+    send({ type, ...labels });
+  }
+
+  async function nameDevices() {
+    const asOf = deviceChanges;
+    const labels = await defaultDeviceLabels();
+    if (own !== "asked" || asOf !== deviceChanges) return;
+    if (labels.input !== told.input || labels.output !== told.output) tellDevices("call_devices", labels);
+  }
+
+  async function nameDevicesAgain() {
+    await nameDevices();
+    if (own === "asked" && !(told.input && told.output)) {
+      notice("I can't tell which microphone and speaker are in use, so I listen only between replies.");
+    }
+  }
+
+  async function reopenQuietMic() {
+    if (own !== "asked" || !orb.call?.on || ptt.opening || performance.now() - ptt.heardAt < CALL_MIC_QUIET_MS) return;
+    ptt.release_mic();
+    ptt.heardAt = performance.now();
+    await ptt.ensure();
+  }
+
   function show() {
     const view = callView(orb.call, own !== null);
     button.hidden = view.buttonHidden;
@@ -179,7 +213,7 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     const labels = await defaultDeviceLabels();
     if (own !== "opening") return;
     own = "asked";
-    send({ type: "call_start", ...labels });
+    tellDevices("call_start", labels);
   }
 
   function offer({ enroll }) {
@@ -204,6 +238,7 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
   setting("call-voice-auth", "voice_auth", (input) => input.checked);
   setting("call-idle", "idle_s", (input) => Number(input.value));
   $("echo-test").addEventListener("click", startEcho);
+  setInterval(reopenQuietMic, CALL_MIC_CHECK_MS);
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.call?.key || !isShortcut(ev)) return;
     ev.preventDefault();
@@ -235,13 +270,21 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
       clearTimeout(lostMic);
       lostMic = setTimeout(() => send({ type: "call_end", cause: "mic" }), CALL_DEVICE_CHANGE_WAIT_MS);
     },
+    devicesChanging() {
+      deviceChanges += 1;
+      clearTimeout(namingAgain);
+      if (own === "asked" && (told.input || told.output)) tellDevices("call_devices", NO_DEVICES);
+    },
     async devicesChanged() {
       if (echo) { cancelEcho("The audio devices changed; run the test again."); return; }
       clearTimeout(lostMic);
       ptt.release_mic();
       const opened = await ptt.ensure();
       if (own !== "asked") return;
-      send(opened ? { type: "call_devices", ...(await defaultDeviceLabels()) } : { type: "call_end", cause: "mic" });
+      if (!opened) { send({ type: "call_end", cause: "mic" }); return; }
+      await nameDevices();
+      clearTimeout(namingAgain);
+      namingAgain = setTimeout(nameDevicesAgain, CALL_NAMES_AGAIN_MS);
     },
     lost() {
       if (orb.call?.on && own) play("end");
