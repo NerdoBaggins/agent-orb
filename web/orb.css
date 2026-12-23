@@ -148,7 +148,8 @@ body.typing iframe { pointer-events: none; }
   background: color-mix(in srgb, var(--orb-surface) 35%, transparent); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--orb-fg); opacity: 0.55;
 }
 #call:hover { opacity: 1; }
-#call.on { border-color: var(--orb-accent); color: var(--orb-accent); opacity: 1; }
+#call.on, #call.starting { border-color: var(--orb-accent); color: var(--orb-accent); opacity: 1; }
+#call.starting { border-style: dashed; }
 #call svg { width: 16px; height: 16px; display: block; }
 #call[hidden], #call-indicator[hidden], #call-muted[hidden] { display: none; }
 #call-indicator { color: var(--orb-accent); font-size: 11px; letter-spacing: 0.04em; }
