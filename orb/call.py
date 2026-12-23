@@ -27,6 +27,7 @@ ECHO_PASSAGE = ("The tide comes in slowly across the bay, and the small boats tu
                 "By noon the water is high, the gulls have settled, and the harbour is quiet again.")
 ECHO_TOO_QUIET = ("too quiet to tell: the microphone did not hear the passage even without echo cancellation. "
                   "Turn the speaker up and run the test again; nothing was changed.")
+ECHO_PAIR_CHANGED = "the microphone or the speaker changed, so nothing was recorded; run the test again."
 ECHO_HEARD = ("echo came through: the microphone still heard the orb with echo cancellation on, so on this microphone "
               "and speaker it listens only between replies. Headphones usually fix this.")
 
