@@ -1688,7 +1688,7 @@ def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancella
             with caplog.at_level("INFO", logger="orb"):
                 result, seen = await echo_test_run(server, ws, uncancelled, cancelled)
 
-            assert f"echo test with 'Mic' and 'Speakers': {result}" in caplog.messages
+            assert any(m.startswith(f"echo test with 'Mic' and 'Speakers': {result} (") for m in caplog.messages)
 
             assert result == "passed" if says == "passed" else says in result.lower() and "passed" not in result.lower()
             assert record_of(tmp_path).echo_passed == passed_after
@@ -1730,7 +1730,111 @@ def test_an_unheard_first_passage_is_asked_about_and_only_yes_on_the_tested_pair
                 result = await result_of(ws, [])
 
             assert says in result and record_of(tmp_path).echo_passed == passed_after
-            assert f"echo test with {MIC_PAIR.input!r} and {MIC_PAIR.output!r}: {result}" in caplog.messages
+            line = f"echo test with {MIC_PAIR.input!r} and {MIC_PAIR.output!r}: {result} ("
+            assert any(m.startswith(line) for m in caplog.messages)
+    run(go())
+
+
+def at_level(dbfs, windows=1) -> bytes:
+    return np.full(480 * windows, 10 ** (dbfs / 20), dtype=np.float32).tobytes()
+
+
+async def passage_filled_with(server, ws, phase, *audio):
+    seen = await gather(ws, [], echo(phase))
+    await ws.send_json({"type": "echo_test_ready", "phase": phase})
+    await gather(ws, seen, message("speak_end"))
+    for piece in audio:
+        await ws.send_bytes(piece)
+    seen += await round_trip(server, ws)
+    await ws.send_json({"type": "played"})
+    return seen
+
+
+def windows_in_the_passage(server):
+    return math.ceil(server.sentence_ends[-1] * 16000 / 480)
+
+
+def test_a_call_feeds_the_detector_every_window_and_takes_one_below_the_floor_as_no_speech(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            fed = []
+            server.call.vad.speech = lambda heard: fed.append(heard) or 1.0
+
+            for _ in range(10):
+                await ws.send_bytes(at_level(-90))
+            await round_trip(server, ws)
+
+            assert len(fed) == 10 and server.call.recording is None
+            for _ in range(8):
+                await ws.send_bytes(at_level(-50))
+            await wait_for(lambda: server.call.recording is not None)
+    run(go())
+
+
+def test_a_first_passage_scored_only_below_the_floor_is_unheard_and_asked_about(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await wait_for(lambda: server.echo_test is not None, ENGINE_WAIT_S)
+            server.echo_test.vad.speech = lambda heard: 1.0
+
+            await passage_filled_with(server, ws, "uncancelled", at_level(-90, 10))
+
+            await gather(ws, [], echo("unheard"))
+    run(go())
+
+
+def test_a_second_passage_scored_only_below_the_floor_passes_the_echo_test(tmp_path, caplog):
+    configure(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await wait_for(lambda: server.echo_test is not None, ENGINE_WAIT_S)
+            server.echo_test.vad.speech = lambda heard: 1.0
+
+            seen = await passage_filled_with(server, ws, "uncancelled", at_level(-50, 8))
+            await gather(ws, seen, echo("cancelled"))
+            await ws.send_json({"type": "echo_test_ready", "phase": "cancelled"})
+            await gather(ws, seen, message("speak_end"))
+            await ws.send_bytes(at_level(-90, windows_in_the_passage(server)))
+            await round_trip(server, ws)
+            await ws.send_json({"type": "played"})
+
+            assert await result_of(ws, []) == "passed"
+            assert "(loudest speech: uncancelled -50 dBFS, cancelled none)" in caplog.text
+    run(go())
+
+
+def test_the_echo_tests_log_gives_each_passages_loudest_window_that_counted_as_speech(tmp_path, caplog):
+    configure(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await wait_for(lambda: server.echo_test is not None, ENGINE_WAIT_S)
+            server.echo_test.vad.speech = lambda heard: 0.0 if heard[0] > 0.05 else 1.0
+
+            await passage_filled_with(server, ws, "uncancelled", at_level(-50), at_level(-60, 8), at_level(-20))
+            await passage_filled_with(server, ws, "cancelled", at_level(-60, 8))
+            await result_of(ws, [])
+
+            assert "(loudest speech: uncancelled -50 dBFS, cancelled -60 dBFS)" in caplog.text
     run(go())
 
 
