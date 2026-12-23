@@ -10,5 +10,5 @@
     "speed": 1.18,
     "kokoro": { "voice": "default", "lang": "en-gb" }
   },
-  "call": { "on": false, "idle_s": 300, "sounds": true }
+  "call": { "on": false, "idle_s": 300 }
 }

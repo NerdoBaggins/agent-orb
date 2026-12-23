@@ -1,7 +1,7 @@
 const CALL_USUAL_MIC = { deviceId: { exact: "default" }, channelCount: 1, echoCancellation: true, noiseSuppression: true };
 const CALL_USUAL_CHUNK = 1280;
 const CALL_CHUNK = 480;
-const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25], interrupt: [330], send: [1046.5] };
+const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25] };
 const CALL_TONE_S = 0.09;
 const CALL_DEVICE_CHANGE_WAIT_MS = 300;
 
@@ -50,7 +50,6 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     const call = orb.call;
     if (!call) return;
     $("call-mode").checked = call.enabled;
-    $("call-sounds").checked = call.sounds;
     $("call-idle").value = call.idle_s;
     $("call-voice-auth").checked = call.voice_auth;
     $("call-voice-auth").disabled = !!call.voice_auth_fixed_by;
@@ -183,7 +182,6 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     send({ type: "call_setting", name, value: value(ev.target) });
   });
   setting("call-mode", "on", (input) => input.checked);
-  setting("call-sounds", "sounds", (input) => input.checked);
   setting("call-voice-auth", "voice_auth", (input) => input.checked);
   setting("call-idle", "idle_s", (input) => Number(input.value));
   $("echo-test").addEventListener("click", startEcho);

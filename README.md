@@ -272,19 +272,19 @@ In a call the microphone stays open and you speak without holding anything: a pa
 sends what you said. It is off until you turn it on, with `call mode` under `Calls` in the settings panel or in your config:
 
 ```json
-"call": { "on": true, "idle_s": 300, "sounds": true }, "call_key": "KeyC"
+"call": { "on": true, "idle_s": 300 }, "call_key": "KeyC"
 ```
 
 | Setting in the panel | Config | Default |
 |---|---|---|
 | call mode | `call.on` | `false` |
-| interrupt and send tones (a call's start and end always sound) | `call.sounds` | `true` |
 | end a call after … quiet seconds | `call.idle_s` | `300` |
 | answer only to my voice | see below | off |
 
 **Start and end.** With call mode on, a phone button appears beside the talk button: press it to start a call and
 again to end it. You can also say "start a call" after the wake word, and during a call "end call", "end the call" or
-"hang up". No key does it until you set `call_key`. A call also ends after `idle_s` seconds in which nobody speaks and
+"hang up". A short rising sound marks the start and a falling one the end. No key does it until you set `call_key`.
+A call also ends after `idle_s` seconds in which nobody speaks and
 the agent is neither working nor being read aloud, when its window closes or reloads, and when the microphone stops.
 A call needs the speech engines loaded and the browser's microphone, so it is refused while
 [server capture](#server-capture) is on. The wake word does not listen during a call.
@@ -400,7 +400,7 @@ a choice made in one repo stays there.
 | `stt` | `{"engine": "moonshine", "moonshine": {}}` |
 | `tts` | `{"engine": "kokoro", "speed": 1.18, "stream": false, "kokoro": {"voice": "default", "lang": "en-gb"}}` — `speed` is one number or per agent, `{"claude": 1.1, "copilot": 1.3}`; `stream` is `true` or `false`, see [Streaming speech](#streaming-speech) |
 | `wake` | absent (push-to-talk only); see [Wake word](#wake-word) |
-| `call` | `{"on": false, "idle_s": 300, "sounds": true}` — see [Call mode](#call-mode); only your own files may set it |
+| `call` | `{"on": false, "idle_s": 300}` — see [Call mode](#call-mode); only your own files may set it |
 | `call_key` | absent (no key); a `KeyboardEvent.code` that starts or ends a call |
 | `capture` | absent (the browser records the microphone); `{"engine": "livekit"}` turns it on; see [Server capture](#server-capture) |
 | `panel_dirs` | `[]` — extra folders for saved panels, absolute or `~/…`; only your own two files may set it |
