@@ -502,17 +502,16 @@ def test_a_tab_order_that_holds_anything_but_panel_names_is_refused(tmp_path):
 
 def test_call_settings_start_off_merge_per_key_across_the_users_files_and_are_not_a_repos_to_set(tmp_path):
     unset = load_layers(tmp_path)
-    assert (unset["call"], unset["call_key"]) == ({"on": False, "idle_s": 300, "sounds": True}, None)
-    cfg = load_layers(tmp_path, user={"call": {"on": True}}, repo={"call": {"on": False, "sounds": False}},
+    assert (unset["call"], unset["call_key"]) == ({"on": False, "idle_s": 300}, None)
+    cfg = load_layers(tmp_path, user={"call": {"on": True}}, repo={"call": {"on": False}},
                       private={"call": {"idle_s": 45}, "call_key": "KeyC"})
-    assert (cfg["call"], cfg["call_key"]) == ({"on": True, "idle_s": 45, "sounds": True}, "KeyC")
+    assert (cfg["call"], cfg["call_key"]) == ({"on": True, "idle_s": 45}, "KeyC")
     assert [w for w in cfg.warnings if "repo config" in w and "call ignored" in w]
 
 
 @pytest.mark.parametrize("data, named", [
     ({"call": "on"}, "call must be"),
     ({"call": {"on": "yes"}}, "call.on"),
-    ({"call": {"sounds": 0}}, "call.sounds"),
     ({"call": {"idle_s": 0}}, "call.idle_s"),
     ({"call": {"idle_s": -1}}, "call.idle_s"),
     ({"call": {"idle_s": "300"}}, "call.idle_s"),

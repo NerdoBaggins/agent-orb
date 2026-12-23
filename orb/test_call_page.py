@@ -506,7 +506,7 @@ def test_stopping_a_held_reply_clears_the_hold_so_the_next_reply_plays(tmp_path,
 
 
 @pytest.mark.timeout(60)
-def test_each_of_the_four_call_sounds_plays_out_while_the_reply_is_held(tmp_path):
+def test_the_start_and_end_call_sounds_play_out_while_the_reply_is_held(tmp_path):
     server = call_server(tmp_path)
 
     async def act(page):
@@ -516,7 +516,7 @@ def test_each_of_the_four_call_sounds_plays_out_while_the_reply_is_held(tmp_path
         await whole_reply(server, 4.0)
         await hold_playback(page, server)
 
-        for name in ("end", "interrupt", "send", "start"):
+        for name in ("end", "start"):
             wanted = await tones_of(page, name)
             await page.evaluate("window.sounded = []")
             await server.broadcast({"type": "sound", "name": name})
@@ -717,7 +717,7 @@ def test_the_settings_page_shows_each_call_setting_saves_a_change_and_gives_back
 
     async def act(page):
         await open_settings(page)
-        assert await page.is_checked(setting("call-mode")) and await page.is_checked(setting("call-sounds"))
+        assert await page.is_checked(setting("call-mode"))
         assert await page.input_value(setting("call-idle")) == "300"
         assert not await page.is_checked(setting("call-voice-auth"))
 
@@ -732,9 +732,6 @@ def test_the_settings_page_shows_each_call_setting_saves_a_change_and_gives_back
         await page.press(setting("call-idle"), "Tab")
         await wait_for(lambda: server.config["call"]["idle_s"] == 45)
         assert saved()["idle_s"] == 45
-        await page.click(setting("call-sounds"))
-        await wait_for(lambda: server.config["call"]["sounds"] is False)
-        assert saved()["sounds"] is False
 
         await page.click(setting("call-voice-auth"))
         await page.wait_for_function("() => document.getElementById('notice').textContent.includes('orb voice enroll')",
@@ -953,8 +950,8 @@ def test_a_call_setting_changed_elsewhere_while_this_windows_call_loads_leaves_i
         await page.click("#call", timeout=5000)
         await wait_for(entered.is_set, ENGINE_WAIT_S)
 
-        await server.set_call_setting("sounds", False)
-        await page.wait_for_function("() => window.orbPage.orb.call.sounds === false", timeout=5000)
+        await server.set_call_setting("idle_s", 45)
+        await page.wait_for_function("() => window.orbPage.orb.call.idle_s === 45", timeout=5000)
         state = await page.evaluate("window.mics.at(-1).stream.getTracks()[0].readyState")
         release.set()
 

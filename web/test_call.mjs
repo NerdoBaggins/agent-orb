@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 const { callMic, callTones, callView, callSkinState, muteKeyMessage, echoMic } = require("./call.js");
 const { micView } = require("./mic.js");
 
-const OFF = { enabled: true, on: false, muted: false, talk_over: false, idle_s: 300, sounds: true, voice_auth: false, key: null };
+const OFF = { enabled: true, on: false, muted: false, talk_over: false, idle_s: 300, voice_auth: false, key: null };
 const ON = { ...OFF, on: true };
 const DISABLED = { ...OFF, enabled: false };
 const TODAYS_MIC = { deviceId: { exact: "default" }, channelCount: 1, echoCancellation: true, noiseSuppression: true };
@@ -46,12 +46,10 @@ test("the mute key mutes the mic during a call and the orb's voice at any other 
   assert.deepEqual(muteKeyMessage(null, false), { type: "voice", on: true });
 });
 
-test("the start sound rises, the end sound falls, and the send tick is higher than the interrupt tick", () => {
-  const [start, end, interrupt, send] = ["start", "end", "interrupt", "send"].map(callTones);
+test("the start sound rises and the end sound falls", () => {
+  const [start, end] = ["start", "end"].map(callTones);
   assert.ok(start.length > 1 && start.every((hz, i) => i === 0 || hz > start[i - 1]), `start ${start}`);
   assert.ok(end.length > 1 && end.every((hz, i) => i === 0 || hz < end[i - 1]), `end ${end}`);
-  assert.deepEqual([interrupt.length, send.length], [1, 1]);
-  assert.ok(send[0] > interrupt[0]);
 });
 
 test("Stop is on screen while a reply is held, and not otherwise while the orb only listens or speaks", () => {

@@ -149,7 +149,7 @@ async def mic_open_for(server, ws, clock, seconds):
 
 def test_a_call_starts_with_its_sound_and_state_while_the_reply_being_played_carries_on(tmp_path):
     configure(tmp_path)
-    off = {"enabled": True, "on": False, "muted": False, "talk_over": False, "idle_s": 300, "sounds": True,
+    off = {"enabled": True, "on": False, "muted": False, "talk_over": False, "idle_s": 300,
            "voice_auth": False, "key": None}
 
     async def go():
@@ -499,9 +499,8 @@ def states(seen):
     return [state for state, _ in itertools.groupby(m["state"] for m in seen if message("state")(m))]
 
 
-@pytest.mark.parametrize("sounds", [True, False], ids=["sounds-on", "sounds-off"])
-def test_what_is_said_in_a_call_is_sent_as_a_prompt_with_the_second_before_it_and_the_send_sound(tmp_path, clock, sounds):
-    configure(tmp_path, call={"sounds": sounds})
+def test_what_is_said_in_a_call_is_sent_as_a_prompt_with_the_second_before_it(tmp_path, clock):
+    configure(tmp_path)
 
     async def go():
         server = server_for(tmp_path, stt_text="run the tests")
@@ -516,7 +515,6 @@ def test_what_is_said_in_a_call_is_sent_as_a_prompt_with_the_second_before_it_an
             seen += await round_trip(server, ws)
             assert states(seen) == ["listening", "transcribing", "thinking"]
             assert server.link.sent[0][0] == "run the tests"
-            assert any(message("sound", name="send")(m) for m in seen) is sounds
             assert {0.3, 0.5} <= marks(server.stt.clips[0]) and 0.2 not in marks(server.stt.clips[0])
 
             await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "All passed."})
@@ -690,8 +688,7 @@ def test_what_is_said_while_the_agent_works_is_sent_when_its_turn_ends(tmp_path,
             ws = await in_a_call(server, c)
             await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
             await wait_for(lambda: server.link.sent)
-            seen = await utter(server, ws, clock)
-            await gather(ws, seen, message("sound", name="send"))
+            await utter(server, ws, clock)
             await wait_for(lambda: server.queue and server.state == "thinking")
             assert len(server.link.sent) == 1
             await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "Done."})
@@ -759,12 +756,11 @@ def test_a_reply_that_arrives_mid_sentence_is_spoken_only_once_the_sentence_has_
 
 PASSED = (Pair("Mic", "Speakers"),)
 PAUSE, RESUME, SPEAK_STOP = message("speak_pause"), message("speak_resume"), message("speak_stop")
-INTERRUPT_SOUND, SEND_SOUND = message("sound", name="interrupt"), message("sound", name="send")
 ENROLLED, STRANGER = 0.1, 0.6
 
 
-def passed_device(tmp_path, call=None, **kw):
-    configure(tmp_path, call=call, pairs=PASSED, silence_s=1.0, **kw)
+def passed_device(tmp_path, **kw):
+    configure(tmp_path, pairs=PASSED, silence_s=1.0, **kw)
 
 
 def any_of(seen, want):
@@ -811,9 +807,8 @@ async def say(server, ws, clock, mark=0.0):
     return seen + await quiet(server, ws, clock, 1.2)
 
 
-@pytest.mark.parametrize("sounds", [True, False], ids=["sounds-on", "sounds-off"])
-def test_speech_over_a_reply_pauses_it_at_the_eighth_window_with_the_interrupt_sound_and_listening(tmp_path, sounds):
-    passed_device(tmp_path, call={"sounds": sounds})
+def test_speech_over_a_reply_pauses_it_at_the_eighth_window_and_listens(tmp_path):
+    passed_device(tmp_path)
 
     async def go():
         server = server_for(tmp_path)
@@ -828,8 +823,33 @@ def test_speech_over_a_reply_pauses_it_at_the_eighth_window_with_the_interrupt_s
             seen = await speak_up(server, ws, windows=1)
             await gather(ws, seen, PAUSE, message("state", state="listening"))
             seen += await round_trip(server, ws)
-            assert any_of(seen, INTERRUPT_SOUND) is sounds
             assert not any_of(seen, SPEAK_STOP) and not server.speaking.done()
+    run(go())
+
+
+def test_talking_over_a_reply_and_sending_a_prompt_send_no_sound_while_a_calls_start_and_end_do(tmp_path, clock):
+    passed_device(tmp_path)
+
+    def sounds(seen):
+        return [m["name"] for m in seen if message("sound")(m)]
+
+    async def go():
+        server = server_for(tmp_path, stt_text="use the staging branch")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_to_start(ws)
+            started = await gather(ws, [], CALL_ON, message("speak_end"))
+            await ws.send_json({"type": "played"})
+            await wait_for(lambda: server.state == "idle")
+            await reply_playing(server, c, ws)
+
+            seen = await talk_over(server, ws)
+            await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
+            seen += await round_trip(server, ws)
+            await ws.send_json({"type": "call_end", "cause": "control"})
+            ended = await gather(ws, [], CALL_OFF)
+
+            assert (sounds(started), sounds(seen), sounds(ended)) == (["start"], [], ["end"])
     run(go())
 
 
@@ -990,7 +1010,7 @@ def test_other_speech_over_a_reply_becomes_the_next_prompt_drops_the_rest_and_in
             assert not any_of(seen, RESUME) and not any_of(seen, SPEAK_STOP)
 
             await quiet_until(server, ws, clock, seen, lambda s: len(server.link.sent) == 2)
-            await gather(ws, seen, SPEAK_STOP, SEND_SOUND)
+            await gather(ws, seen, SPEAK_STOP)
 
             assert server.link.sent[1][0] == "use the staging branch"
             assert server.link.interrupts == 0
@@ -1528,13 +1548,12 @@ def test_an_enrollment_that_fails_or_is_abandoned_starts_nothing_says_why_and_sa
     run(go())
 
 
-SHIPPED_CALL = {"on": True, "idle_s": 300, "sounds": True}
+SHIPPED_CALL = {"on": True, "idle_s": 300}
 
 
 @pytest.mark.parametrize("arrange, name, value, call_saved, voice_auth_saved, told", [
     pytest.param({}, "on", False, {"on": False}, False, None, id="call-mode-off"),
     pytest.param({}, "idle_s", 45, {"idle_s": 45}, False, None, id="idle-timeout"),
-    pytest.param({}, "sounds", False, {"sounds": False}, False, None, id="sounds-off"),
     pytest.param({"enrolled": True}, "voice_auth", True, {}, True, None, id="only-my-voice-on"),
     pytest.param({"record_auth": True}, "voice_auth", False, {}, False, None, id="only-my-voice-off"),
     pytest.param({}, "voice_auth", True, {}, False, "orb voice enroll", id="refused-with-no-voiceprint"),
@@ -1566,7 +1585,7 @@ def test_a_call_setting_is_saved_where_it_belongs_or_refused_saying_why(
                 return
             shown = server.snapshot()["call"]
             assert shown["enabled"] is call_saved.get("on", True)
-            assert (shown["idle_s"], shown["sounds"]) == (call_saved.get("idle_s", 300), call_saved.get("sounds", True))
+            assert shown["idle_s"] == call_saved.get("idle_s", 300)
             assert shown["voice_auth"] is voice_auth_saved
     run(go())
 
