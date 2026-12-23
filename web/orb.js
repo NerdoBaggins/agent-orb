@@ -253,7 +253,6 @@
       orb.pttKey = m.ptt_key || "Space";
       orb.muteKey = m.mute_key || "KeyM";
       orb.panelsKey = m.panels_key || "KeyP";
-      $("key-mute").textContent = keyName(orb.muteKey);
       $("key-panels").textContent = keyName(orb.panelsKey);
       showVoice(m.speak !== false);
     },
@@ -586,7 +585,7 @@
     },
   };
 
-  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => updateMic(), isShortcut });
+  const callUi = callPart({ $, orb, send, connected, ptt, changed: () => { updateMic(); showVoice(orb.speak); }, isShortcut });
 
   function reopenMicOnNewDevice() {
     if (callUi.owns()) { callUi.devicesChanged(); return; }
@@ -1714,7 +1713,10 @@
     const button = $("voice-toggle");
     button.classList.toggle("on", !on);
     $("voice-label").textContent = on ? "Mute" : "Unmute";
-    button.title = `${on ? "Mute" : "Unmute"} the orb's speech (${keyName(orb.muteKey)})`;
+    const key = keyName(orb.muteKey), inCall = !!orb.call?.on;
+    button.title = `${on ? "Mute" : "Unmute"} the orb's speech`
+      + (inCall ? `; ${key} mutes the microphone` : ` (${key})`);
+    $("key-mute").textContent = inCall ? `${key} mic` : key;
     menuUi.describe();
   }
   $("voice-toggle").addEventListener("click", () => send({ type: "voice", on: !orb.speak }));

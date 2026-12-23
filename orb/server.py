@@ -1385,7 +1385,7 @@ class OrbServer:
         entry["status"] = "interrupted"
         await self.broadcast({"type": "interrupted", "req": request_id, "ref": entry.get("ref")})
         await self.notify("info", reason, entry.get("ref"))
-        await self.set_state("idle")
+        await self.set_state_after_a_turn("idle")
 
     async def watch_wait(self, request_id: str) -> None:
         """While the request is out, says what the agent is in the middle of whenever that holds for a few polls."""
@@ -1501,8 +1501,13 @@ class OrbServer:
                 pass
         if self.tts and self.voice and entry.get("speak", True) and text.strip():
             self.speaking = asyncio.create_task(self.speak(text, follow_up=entry.get("woken", False)))
-        elif not (self.call is not None and self.call.holding_clip):
-            await self.set_state("idle")
+        else:
+            await self.set_state_after_a_turn("idle")
+
+    async def set_state_after_a_turn(self, state: str) -> None:
+        if self.call is not None and self.call.holding_clip:
+            state = "transcribing" if self.call.recording is None else "listening"
+        await self.set_state(state)
 
     def entry(self, request_id: str) -> dict:
         return next(e for e in self.transcript if e.get("req") == request_id)
@@ -1610,7 +1615,7 @@ class OrbServer:
                 self.entry(request_id)["status"] = "failed"
                 self.attached = False
                 await self.notify("error", str(e), ref)
-                await self.set_state("idle")
+                await self.set_state_after_a_turn("idle")
             return
         if reply is not None and request_id in self.pending:
             self.pending.pop(request_id)
@@ -1912,7 +1917,7 @@ class OrbServer:
             else:
                 self.speaking = asyncio.create_task(self.speak(answer))
         else:
-            await self.set_state(self.resume_state())
+            await self.set_state_after_a_turn(self.resume_state())
 
     async def drop_queue(self, why: str, level: str = "info", upto: int | None = None) -> None:
         """Nothing queued outlives the turn it waited on being stopped, the session it was meant for, or an agent
@@ -2047,7 +2052,12 @@ class OrbServer:
                                            voiceprint_from(self.enrolling["embeddings"]))
             self.enrolling = None
             offer = self.offer if self.offer is not None and self.offer.accepted else None
-            use = "the call will answer only to this voice" if offer else "reopen the orb for the wake word to use it"
+            if offer:
+                use = "the call will answer only to this voice"
+            elif self.voice_auth_fixed():
+                use = "reopen the orb for the wake word to use it"
+            else:
+                use = 'it is used once "answer only to my voice" is ticked under Calls; the wake word does not use it'
             await self.broadcast({"type": "enroll", "done": True})
             await self.notify("info", f"voiceprint enrolled ({path}); {use}")
             await self.set_state(self.resume_state())
@@ -2362,7 +2372,7 @@ class OrbServer:
             await self.notify("info", "nothing was aborted; the agent keeps going in its own window")
         else:
             await self.drop_queue("Stop ended the turn it was waiting on", upto=waiting)
-        await self.set_state("idle")
+        await self.set_state_after_a_turn("idle")
 
     def call_snapshot(self) -> dict:
         call, settings = self.call, self.config["call"]
@@ -2410,8 +2420,9 @@ class OrbServer:
             raise calling.Refused("voice authentication stays on: wake.voice_auth in the orb's config sets it; change it there")
         engine = self.voiceprint_engine_name()
         if on and await asyncio.to_thread(waking.load_voiceprint, self.home, engine) is None:
+            after = " after you end the call" if self.call is not None else ""
             raise calling.Refused(f"voice authentication stays off: no voiceprint is enrolled for {engine}; "
-                                  "run `orb voice enroll`")
+                                  f"run `orb voice enroll`{after}")
         call = self.call
         if call is not None:
             await self.set_call_voice_auth(call, on)
