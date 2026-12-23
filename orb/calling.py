@@ -16,7 +16,7 @@ from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
 from orb.waking import load_voiceprint
 
-MIC_SILENCE_S = 10.0
+MIC_SILENCE_S = 20.0
 MIC_GAP_LOGGED_S = 1.0
 TICK_S = 0.25
 clock = time.monotonic

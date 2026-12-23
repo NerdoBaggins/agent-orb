@@ -535,14 +535,24 @@
         if (stream) stream.getTracks().forEach((t) => t.stop());
         if (ctx) ctx.close().catch(() => {});
       };
-      this.dropPending = drop;
+      const began = performance.now(), ofACall = callUi.retriesMic();
+      const report = (what) => { if (ofACall) send({ type: "log", text: `call mic: ${what}` }); };
+      const took = () => `${Math.round(performance.now() - began)} ms`;
+      const opened = () => {
+        const [track] = stream.getAudioTracks();
+        return `opened in ${took()}, muted=${track.muted}, "${track.label}"`;
+      };
+      const failed = (err) => `failed in ${took()}, ${err.name}: ${err.message}`;
+      const late = () => { report(`late, ${opened()}`); drop(); return this.reopen(); };
+      report("started");
+      this.dropPending = () => { report(`abandoned after ${took()}`); drop(); };
       const { audio, chunkSize } = callUi.micSettings();
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio });
-        if (superseded()) { drop(); return this.reopen(); }
+        if (superseded()) return late();
         ctx = new AudioContext({ sampleRate: 16000 });
         await ctx.audioWorklet.addModule(`/static/ptt-worklet.js?token=${encodeURIComponent(token)}`);
-        if (superseded()) { drop(); return this.reopen(); }
+        if (superseded()) return late();
         const source = ctx.createMediaStreamSource(stream);
         node = new AudioWorkletNode(ctx, "ptt", { processorOptions: { chunkSize } });
         node.port.onmessage = (ev) => {
@@ -554,7 +564,9 @@
         source.connect(node);
       } catch (err) {
         drop();
-        if (superseded()) return this.reopen();
+        if (superseded()) { report(`late, ${failed(err)}`); return this.reopen(); }
+        this.dropPending = null;
+        report(failed(err));
         if (!callUi.retriesMic()) notice(`microphone not available: ${err.message}`, "error");
         return false;
       }
@@ -563,6 +575,7 @@
       this.ctx = ctx;
       this.node = node;
       this.triedAt = performance.now();
+      report(opened());
       for (const track of stream.getAudioTracks()) {
         track.addEventListener("ended", () => { if (this.stream === stream) callUi.micEnded(); });
       }
@@ -604,7 +617,11 @@
     if (orb.wake) ptt.ensure();
   }
   let devicesSettling = null;
+  let devicesChangedAt = -Infinity;
   function deviceChanged() {
+    const now = performance.now();
+    if (callUi.retriesMic() && now - devicesChangedAt >= DEVICE_SETTLE_MS) send({ type: "log", text: "call mic: devicechange" });
+    devicesChangedAt = now;
     callUi.devicesChanging();
     clearTimeout(devicesSettling);
     if (callUi.owns()) devicesSettling = setTimeout(reopenMicOnNewDevice, DEVICE_SETTLE_MS);

@@ -285,7 +285,7 @@ sends what you said. It is off until you turn it on, with `call mode` under `Cal
 again to end it. You can also say "start a call" after the wake word, and during a call "end call", "end the call" or
 "hang up". A short rising sound marks the start and a falling one the end. No key does it until you set `call_key`.
 A call also ends after `idle_s` seconds in which nobody speaks and
-the agent is neither working nor being read aloud, when its window closes or reloads, and after 10 seconds without
+the agent is neither working nor being read aloud, when its window closes or reloads, and after 20 seconds without
 audio from the microphone. Until then the window keeps trying to get one back, as after a headset is unplugged.
 A call needs the speech engines loaded and the browser's microphone, so it is refused while
 [server capture](#server-capture) is on. The wake word does not listen during a call.
