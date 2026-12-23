@@ -16,7 +16,8 @@ from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
 from orb.waking import load_voiceprint
 
-MIC_SILENCE_S = 3.0
+MIC_SILENCE_S = 10.0
+MIC_GAP_LOGGED_S = 1.0
 TICK_S = 0.25
 clock = time.monotonic
 log = logging.getLogger("orb")
@@ -150,8 +151,15 @@ class Call:
             if voiceprint is not None:
                 await asyncio.to_thread(voiceprint.close)
 
+    def audio_arrived(self) -> None:
+        now = clock()
+        gap = seconds_between(self.mic_at, now)
+        if gap > MIC_GAP_LOGGED_S:
+            log.info("call audio returned after %.1fs", gap)
+        self.mic_at = now
+
     async def hear_chunk(self, chunk: np.ndarray) -> list[Began | Probing | Noise | Clip | Trouble]:
-        self.mic_at = clock()
+        self.audio_arrived()
         heard = []
         async with self.using_vad:
             if self.muted:
@@ -240,7 +248,7 @@ class Call:
         return self.drop_clip()
 
     def ignore_audio(self) -> None:
-        self.mic_at = clock()
+        self.audio_arrived()
         self.drop_clip()
 
     async def check_voice(self, samples: np.ndarray) -> tuple[bool, str | None]:

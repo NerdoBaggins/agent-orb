@@ -4,9 +4,10 @@ const CALL_CHUNK = 480;
 const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25] };
 const CALL_TONE_S = 0.09;
 const DEVICE_SETTLE_MS = 500;
-const CALL_DEVICE_CHANGE_WAIT_MS = DEVICE_SETTLE_MS + 300;
 const CALL_SETTLE_MS = 1000;
 const CALL_MIC_QUIET_MS = 1000;
+const CALL_MIC_SAID_MS = 2000;
+const CALL_MIC_HUNG_MS = 3000;
 const CALL_MIC_CHECK_MS = 250;
 const CALL_NAMES_AGAIN_MS = 2000;
 const NO_DEVICES = { input: "", output: "" };
@@ -53,7 +54,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   const button = $("call");
   let own = null;
   let tones = null;
-  let lostMic = null;
+  let gapSaid = false;
   let echo = null;
   let told = NO_DEVICES;
   let deviceChanges = 0;
@@ -168,11 +169,18 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     }
   }
 
-  async function reopenQuietMic() {
-    if (own !== "asked" || !orb.call?.on || ptt.opening || performance.now() - ptt.heardAt < CALL_MIC_QUIET_MS) return;
+  function keepCallMic() {
+    if (own !== "asked" || !orb.call?.on) return;
+    const now = performance.now();
+    const quiet = now - ptt.heardAt;
+    if (quiet < CALL_MIC_QUIET_MS) { gapSaid = false; return; }
+    if (quiet >= CALL_MIC_SAID_MS && !gapSaid) {
+      gapSaid = true;
+      notice("The microphone stopped; reconnecting.", "error");
+    }
+    if (now - ptt.triedAt < (ptt.opening ? CALL_MIC_HUNG_MS : CALL_MIC_QUIET_MS)) return;
     ptt.release_mic();
-    ptt.heardAt = performance.now();
-    await ptt.ensure();
+    ptt.ensure();
   }
 
   function show() {
@@ -206,7 +214,6 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
 
   function giveBackMic() {
     if (!own) return;
-    clearTimeout(lostMic);
     own = null;
     ptt.micLevel = 0;
     ptt.release_mic();
@@ -221,7 +228,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
 
   function press() {
     if (!orb.call?.on) start();
-    else if (!button.classList.contains("settling")) send({ type: "call_end", cause: "control" });
+    else if (!button.classList.contains("settling")) send({ type: "call_end" });
   }
 
   async function start() {
@@ -263,7 +270,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   $("echo-test").addEventListener("click", startEcho);
   $("echo-headphones-yes").addEventListener("click", () => answerHeadphones(true));
   $("echo-headphones-no").addEventListener("click", () => answerHeadphones(false));
-  setInterval(reopenQuietMic, CALL_MIC_CHECK_MS);
+  setInterval(keepCallMic, CALL_MIC_CHECK_MS);
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.call?.key || !isShortcut(ev)) return;
     ev.preventDefault();
@@ -277,6 +284,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     micSettings: () => (echo?.phase ? echoMic(echo.phase) : callMic(own ? { on: true } : null)),
     owns: () => own !== null || echo !== null,
     sendsFrames: () => own === "asked" || !!echo?.sending,
+    retriesMic: () => own === "asked",
     echo(message) {
       if (message.phase === "done") echoDone(message.result);
       else if (message.phase === "unheard") askAboutHeadphones();
@@ -285,16 +293,17 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     settingsClosed: () => cancelEcho("The echo test stopped when the settings were closed."),
     apply(call) {
       const ended = orb.call?.on && !call?.on;
-      if (own === "asked" && !orb.call?.on && call?.on) settle();
+      if (own === "asked" && !orb.call?.on && call?.on) {
+        settle();
+        ptt.heardAt = performance.now();
+      }
       orb.call = call || null;
       if (own === "asked" && (ended || call?.refused)) giveBackMic();
       show();
     },
     micEnded() {
       cancelEcho("The microphone stopped; run the test again.");
-      if (own !== "asked") return;
-      clearTimeout(lostMic);
-      lostMic = setTimeout(() => send({ type: "call_end", cause: "mic" }), CALL_DEVICE_CHANGE_WAIT_MS);
+      if (own === "asked") ptt.release_mic();
     },
     devicesChanging() {
       deviceChanges += 1;
@@ -304,11 +313,9 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     },
     async devicesChanged() {
       const change = deviceChanges;
-      clearTimeout(lostMic);
       ptt.release_mic();
-      const opened = await ptt.ensure();
+      await Promise.race([ptt.ensure(), new Promise((resolve) => setTimeout(resolve, CALL_MIC_HUNG_MS))]);
       if (!own || change !== deviceChanges) return;
-      if (own === "asked" && !opened) { send({ type: "call_end", cause: "mic" }); return; }
       await nameDevices();
       clearTimeout(namingAgain);
       namingAgain = setTimeout(nameDevicesAgain, CALL_NAMES_AGAIN_MS);
