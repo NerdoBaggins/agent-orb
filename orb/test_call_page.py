@@ -218,6 +218,39 @@ def test_the_mute_key_mutes_and_unmutes_the_calls_mic_and_after_the_call_mutes_t
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
+MUTE_LABELS = """() => ({ title: document.getElementById("voice-toggle").title,
+  badge: document.getElementById("key-mute").textContent })"""
+
+
+@pytest.mark.timeout(60)
+def test_during_a_call_the_menus_mute_says_it_silences_the_orb_and_the_mute_keys_badge_says_it_mutes_the_mic(tmp_path):
+    server = call_server(tmp_path)
+
+    async def during_the_call(page, title_starts):
+        await page.wait_for_function("() => document.getElementById('voice-toggle').title.includes('microphone')",
+                                     timeout=5000)
+        labels = await page.evaluate(MUTE_LABELS)
+        assert labels["title"].startswith(title_starts) and "(M)" not in labels["title"]
+        assert "M" in labels["badge"] and "mic" in labels["badge"]
+
+    async def act(page):
+        assert await page.evaluate(MUTE_LABELS) == {"title": "Mute the orb's speech (M)", "badge": "M"}
+
+        await start_call(page, server)
+        await during_the_call(page, "Mute the orb's speech")
+
+        await server.set_voice(False)
+        await page.wait_for_function("() => document.getElementById('voice-label').textContent === 'Unmute'",
+                                     timeout=5000)
+        await during_the_call(page, "Unmute the orb's speech")
+
+        await page.click("#call", timeout=5000)
+        await call_is_over(page, server)
+        assert await page.evaluate(MUTE_LABELS) == {"title": "Unmute the orb's speech (M)", "badge": "M"}
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
 async def the_mic_ends(page, server):
     await page.evaluate("""() => {
       for (const track of window.mics.at(-1).stream.getAudioTracks()) { track.stop(); track.dispatchEvent(new Event("ended")); }

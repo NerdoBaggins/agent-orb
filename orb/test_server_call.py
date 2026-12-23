@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from aiohttp import ClientConnectorError, ClientSession, WSMsgType
 
-from orb import calling, engines
+from orb import agents, calling, engines
 from orb import capture as capture_module
 from orb import server as server_module
 from orb.call import Pair, Record
@@ -3248,4 +3248,158 @@ def test_a_finished_clip_with_no_words_is_not_checked_as_anyones_voice(tmp_path,
             await round_trip(server, ws)
 
             assert "similarity" not in caplog.text and server.link.sent == []
+    run(go())
+
+
+async def a_turn_ends_without_a_reply_mid_sentence(server, c, ws):
+    await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+    await wait_for(lambda: server.link.sent)
+    await speak_up(server, ws, mark=0.6)
+    await c.post("/ended", params={"token": TOKEN}, json={"req": server.link.sent[0][1]})
+
+
+async def a_request_fails_to_send_mid_sentence(server, c, ws):
+    send, release = server.link.send, threading.Event()
+
+    def unreachable(text, request_id):
+        assert release.wait(ENGINE_WAIT_S)
+        raise agents.LinkError("channel unreachable")
+
+    server.link.send = unreachable
+    await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+    await wait_for(lambda: server.state == "thinking")
+    await speak_up(server, ws, mark=0.6)
+    release.set()
+    await gather(ws, [], message("notice", level="error"))
+    server.link.send = send
+
+
+async def stop_from_another_window_ends_the_turn_mid_sentence(server, c, ws):
+    server.link = InterruptibleLink()
+    held, entered, release = held_back(server.link.interrupt)
+    server.link.interrupt = held
+    other, _ = await window(c)
+    await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+    await wait_for(lambda: server.link.sent)
+    await other.send_json({"type": "stop"})
+    await wait_for(entered.is_set, ENGINE_WAIT_S)
+    await speak_up(server, ws, mark=0.6)
+    release.set()
+    await gather(ws, [], message("interrupted"))
+    await round_trip(server, other)
+
+
+async def a_session_reply_is_due(server, ws):
+    await server.speak_session_reply(SESSION_REPLY)
+
+
+async def a_transcript_speaker_is_clicked(server, ws):
+    await ws.send_json({"type": "speak_text", "active": True, "text": SESSION_REPLY[0]["text"]})
+
+
+@pytest.mark.parametrize("speech", [a_session_reply_is_due, a_transcript_speaker_is_clicked])
+@pytest.mark.parametrize("turn_ends", [
+    a_turn_ends_without_a_reply_mid_sentence, a_request_fails_to_send_mid_sentence,
+    stop_from_another_window_ends_the_turn_mid_sentence,
+])
+def test_a_sentence_open_when_a_turn_ends_with_no_reply_is_heard_whole_and_sent_before_anything_is_spoken(
+        tmp_path, clock, turn_ends, speech):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await turn_ends(server, c, ws)
+            await round_trip(server, ws)
+            rendered, sent = list(server.tts.rendered), len(server.link.sent)
+
+            await speech(server, ws)
+            await round_trip(server, ws)
+            await speak_up(server, ws, mark=0.7)
+            assert server.call.holding_clip and server.tts.rendered == rendered
+
+            clock.advance(0.5)
+            await ws.send_bytes(SILENCE)
+            await wait_for(lambda: len(server.link.sent) == sent + 1, ENGINE_WAIT_S)
+            assert {0.6, 0.7} <= marks(server.stt.clips[-1])
+
+            if speech is a_session_reply_is_due:
+                await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[-1][1], "text": ""})
+                await wait_for(lambda: server.state == "idle")
+                await server.speak_session_reply(SESSION_REPLY)
+                await wait_for(lambda: SESSION_REPLY[0]["text"] in server.tts.rendered, ENGINE_WAIT_S)
+    run(go())
+
+
+def test_ticking_answer_only_to_my_voice_in_a_call_with_no_voiceprint_says_to_end_the_call_before_enrolling(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            await ws.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
+            said = notices(await gather(ws, [], message("notice", level="error")))
+
+            assert "end the call" in said and "orb voice enroll" in said
+    run(go())
+
+
+async def told_once_enrolled(server, ws):
+    for read in range(1, 5):
+        await read_phrase(server, ws)
+        await gather(ws, [], message("enroll", index=read), message("state", state="idle"))
+    await read_phrase(server, ws)
+    return notices(await gather(ws, [], lambda m: message("notice")(m) and "voiceprint enrolled" in m["text"]))
+
+
+def test_enrolling_from_the_first_call_offer_says_the_call_will_answer_only_to_that_voice(tmp_path):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await offered(server, ws)
+            await answer(ws, True)
+            await gather(ws, [], message("enroll", index=0))
+
+            assert "the call will answer only to this voice" in await told_once_enrolled(server, ws)
+    run(go())
+
+
+def test_enrolling_with_voice_auth_set_in_the_config_says_to_reopen_the_orb_for_the_wake_word(tmp_path):
+    configure(tmp_path, voice_auth=True)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            assert (await c.post("/enroll", params={"token": TOKEN}, json={})).status == 200
+
+            assert "reopen the orb for the wake word to use it" in await told_once_enrolled(server, ws)
+    run(go())
+
+
+@pytest.mark.parametrize("wake_section", [{"vad": "fake", "voiceprint": "fake", "voice_auth": False}, None],
+                         ids=["voice-auth-off", "no-wake-section"])
+def test_enrolling_with_voice_auth_not_set_says_the_voice_is_used_once_ticked_and_not_by_the_wake_word(
+        tmp_path, wake_section):
+    configure(tmp_path)
+    (config_root(tmp_path / "home") / "config.json").write_text(
+        json.dumps({"call": {"on": True}, **({"wake": wake_section} if wake_section else {})}), encoding="utf-8")
+
+    async def go():
+        server = server_for(tmp_path)
+        server.voiceprint_engine_name = lambda: "fake"
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            assert (await c.post("/enroll", params={"token": TOKEN}, json={})).status == 200
+
+            said = await told_once_enrolled(server, ws)
+
+            assert "answer only to my voice" in said and "wake word does not use it" in said
+            assert "reopen" not in said
     run(go())
