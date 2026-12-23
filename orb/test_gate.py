@@ -233,6 +233,25 @@ def test_a_queued_prompt_after_an_unclosed_orb_turn_is_not_the_orbs():
     assert answered([channel_turn(), refused, {"type": "file-history-snapshot"}, fresh, ended("An answer.")], PENDING) is None
 
 
+PEER_TEXT = 'Another Claude session sent a message:\n<cross-session-message from="s2">\nThe build passed.\n</cross-session-message>'
+PEER = {"kind": "peer", "from": "s2", "name": "builder"}
+
+
+def peer_turn():
+    return {"type": "user", "isMeta": True, "turnOrigin": "peer", "promptSource": "system", "origin": PEER,
+            "message": {"role": "user", "content": PEER_TEXT}}
+
+
+def test_another_sessions_message_after_the_orbs_turn_ended_opens_a_turn_that_is_not_the_orbs():
+    assert answered([channel_turn(), ended("Started it."), peer_turn(), ended("Noted.")], PENDING) is None
+
+
+def test_another_sessions_message_mid_turn_leaves_the_turn_to_the_orb():
+    queued = {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "isMeta": True,
+                                                   "origin": PEER, "prompt": PEER_TEXT}}
+    assert answered([channel_turn(), assistant(), tool_result(), queued, ended("All done.")], PENDING) == "r7"
+
+
 def test_delivered_names_the_channel_requests_the_session_was_handed_not_ones_only_enqueued():
     enqueued = {"type": "queue-operation", "operation": "enqueue", "content": f'<channel source="{CHANNEL_SERVER}" req="r9">soon</channel>'}
     mid_turn = {"type": "attachment", "attachment": {"type": "queued_command", "origin": {"kind": "channel", "server": CHANNEL_SERVER},
