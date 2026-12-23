@@ -42,7 +42,8 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         wants_stream, widgets_on)
 from orb import calling, waking
 from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call,
-                      heard_enough, loudest_speech, prompts_while_silent, reply_carries_on, start_notice, verdict)
+                      heard_enough, loudest_speech, prompts_while_silent, refused_over_a_reply, reply_carries_on,
+                      start_notice, verdict, words_of)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -2935,10 +2936,16 @@ class OrbServer:
             await self.end_call_by_voice(call)
         elif judged is Verdict.STOP:
             await self.stop_in_call(call)
-        elif text is None and self.paused_by is clip.recording:
-            await self.resume_reply()
-        elif text is None:
+        elif judged is Verdict.REFUSED_STOP:
+            await self.stop_speech()
             await self.set_state(self.state_after_a_clip(call), self.said)
+        elif text is None:
+            if judged is Verdict.REFUSED:
+                await self.notify("info", "I didn't recognize that voice, so I carried on.")
+            if self.paused_by is clip.recording:
+                await self.resume_reply()
+            else:
+                await self.set_state(self.state_after_a_clip(call), self.said)
         else:
             log.info("heard %.1fs in the call: %r", clip.samples.size / SAMPLE_RATE, text[:200])
             await self.drop_paused_speech()
@@ -2969,7 +2976,13 @@ class OrbServer:
         if self.call is call:
             accepted, trouble = await call.check_voice(clip.samples)
             if self.call is call:
-                return text if accepted else None, judged, trouble
+                if accepted:
+                    return text, judged, trouble
+                if not trouble:
+                    log.info("voice refused: %.1fs, %d words", clip.samples.size / SAMPLE_RATE, len(words_of(text)))
+                    if clip.over_reply:
+                        judged = refused_over_a_reply(text)
+                return None, judged, trouble
         return text, judged, None
 
     async def watch_call(self, call: calling.Call) -> None:
