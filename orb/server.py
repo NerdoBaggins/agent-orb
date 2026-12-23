@@ -2692,7 +2692,7 @@ class OrbServer:
                 self.calls_loading -= 1
         if why is not None:
             await self.notify("error", f"call not started: {why}")
-            await self.send_to(window, {"type": "call", **self.call_snapshot(), "on": False, "refused": True})
+            await self.send_to(window, {"type": "call", **self.call_snapshot(), "refused": True})
             return
         log.info("call started with %r and %r, %s", pair.input, pair.output,
                  "talk-over on" if call.talk_over else "listening between replies")
@@ -2851,10 +2851,11 @@ class OrbServer:
             wanted = prompts_while_silent(judged, clip.recording.started_at - self.reply_ended_at)
         if not wanted:
             return None, judged, None
-        if self.call is not call:
-            return text, judged, None
-        accepted, trouble = await call.check_voice(clip.samples)
-        return text if accepted else None, judged, trouble
+        if self.call is call:
+            accepted, trouble = await call.check_voice(clip.samples)
+            if self.call is call:
+                return text if accepted else None, judged, trouble
+        return text, judged, None
 
     async def watch_call(self, call: calling.Call) -> None:
         while self.call is call:

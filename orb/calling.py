@@ -154,7 +154,7 @@ class Call:
         self.mic_at = clock()
         heard = []
         async with self.using_vad:
-            if self.closed or self.muted:
+            if self.muted:
                 return heard
             for window in self.windows.cut(chunk):
                 try:
@@ -339,7 +339,6 @@ class EchoTest:
         self.onset: Onset | None = None
         self.windows_heard, self.speech, self.trouble = 0, False, None
         self.using_vad = asyncio.Lock()
-        self.closed = False
 
     def begin(self, phase: str) -> None:
         self.phase, self.onset = phase, None
@@ -355,7 +354,7 @@ class EchoTest:
     async def hear(self, chunk: np.ndarray) -> None:
         async with self.using_vad:
             onset = self.onset
-            if onset is None or self.closed:
+            if onset is None:
                 return
             for window in self.windows.cut(chunk):
                 try:
@@ -371,7 +370,6 @@ class EchoTest:
 
     async def close(self) -> None:
         async with self.using_vad:
-            self.closed = True
             await asyncio.to_thread(self.vad.close)
 
 
