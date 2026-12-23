@@ -218,16 +218,25 @@ def test_a_capture_message_with_a_reason_says_server_capture_is_off(tmp_path):
 
 
 @pytest.mark.timeout(60)
-def test_an_enroll_message_puts_the_phrase_to_read_in_the_hint(tmp_path):
+def test_the_enrollment_box_says_it_is_getting_ready_then_shows_the_phrase_and_closes_when_done(tmp_path):
     server = make(tmp_path, voice=True)
     seen = {}
 
     async def act(page):
+        await told(server, page, {"type": "enroll", "loading": True})
+        seen["loading"] = [await page.is_visible("#enroll-box"), await page.text_content("#enroll-how"),
+                           await page.text_content("#enroll-phrase"), await page.text_content("#enroll-count")]
         await told(server, page, {"type": "enroll", "index": 1, "total": 5, "phrase": "the quick brown fox"})
-        seen["hint"] = await page.text_content("#hint")
+        seen["reading"] = [await page.text_content(f"#enroll-{part}") for part in ("title", "how", "phrase", "count")]
+        seen["notice"] = await page.text_content("#notice")
+        await told(server, page, {"type": "enroll", "done": True})
+        seen["done"] = await page.is_visible("#enroll-box")
 
     asyncio.run(run_page(tmp_path, [], act, server))
-    assert seen["hint"] == "enrolling 2 of 5: hold and read — “the quick brown fox”"
+    assert seen["loading"] == [True, "Getting ready…", "", ""]
+    assert seen["reading"] == ["Learning your voice", "Hold the talk button or Space and read this aloud.",
+                               "the quick brown fox", "2 of 5"]
+    assert "the quick brown fox" not in seen["notice"] and seen["done"] is False
 
 
 @pytest.mark.timeout(60)

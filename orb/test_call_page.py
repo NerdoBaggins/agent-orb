@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from aiohttp import ClientSession
 
+from orb import calling
 from orb.calling import read_record
 from orb.config import load_for
 from orb.server import audio_frame
@@ -13,7 +14,7 @@ from orb.test_menu_page import open_menu, open_settings
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, everything_sent_is_handled, frame_named, run_page
 from orb.test_popout_page import asked, is_open, orb_with_widget, pop_out, text_becomes
 from orb.test_server import TOKEN, InterruptibleLink, wait_for, waker_for
-from orb.test_server_call import call_load_held_back, chunk, configure, server_for
+from orb.test_server_call import call_load_held_back, chunk, configure, held_back, server_for
 
 pytestmark = pytest.mark.browser
 
@@ -49,6 +50,11 @@ WATCHED_PAGE = """(() => {
   });
 })()"""
 TONES = "JSON.parse(sessionStorage.getItem('tones') || '[]')"
+ENDABLE = "#call.on:not(.settling)"
+STARTING = ("() => document.getElementById('call').classList.contains('starting')"
+            " && document.getElementById('call-indicator').textContent.startsWith('starting the call…')"
+            " && !document.getElementById('call-indicator').hidden")
+NOT_STARTING = "() => !document.getElementById('call').classList.contains('starting')"
 MICS_CLOSED = "() => window.mics.every((m) => m.stream.getTracks().every((t) => t.readyState === 'ended'))"
 DEFAULT_LABELS = """async () => {
   const all = await navigator.mediaDevices.enumerateDevices();
@@ -125,6 +131,7 @@ async def gone(page, element):
 async def call_is_on(page, server):
     await wait_for(lambda: server.call is not None, ENGINE_WAIT_S)
     await shown(page, "call-indicator")
+    await page.wait_for_selector(ENDABLE, timeout=5000)
     await wait_for(lambda: server.tts.rendered and server.state == "idle", ENGINE_WAIT_S)
 
 
@@ -676,9 +683,11 @@ def test_accepting_with_no_voice_enrolled_reads_the_phrases_with_push_to_talk_an
         await gone(page, "call-offer")
         await page.wait_for_function("() => window.orbPage.orb.enrolling?.index === 0", timeout=10000)
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
+        await shown(page, "enroll-box")
         for index in range(5):
             await read_the_phrase(page, server, index)
 
+        await gone(page, "enroll-box")
         await call_is_on(page, server)
         assert server.call.voice_auth and read_record(tmp_path / "home").voice_auth is True
         assert [m["accept"] for m in of_type(received, "call_offer")] == [True]
@@ -700,6 +709,174 @@ def test_losing_the_socket_while_the_offer_is_up_takes_it_away_and_saves_nothing
         await gone(page, "call-offer")
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
         assert server.call is None and read_record(tmp_path / "home").voice_auth is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def starting_is_over(page):
+    await page.wait_for_function(NOT_STARTING, timeout=10000)
+    await gone(page, "call-indicator")
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("ask", [asked_by_the_button, asked_by_voice], ids=["button", "voice"])
+def test_the_call_shows_as_starting_while_it_loads_and_stops_showing_it_when_refused(tmp_path, monkeypatch, ask):
+    server = call_server(tmp_path, wake={"vad": "missing"})
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def act(page):
+        await ask(page, server)
+        await wait_for(entered.is_set, ENGINE_WAIT_S)
+        await page.wait_for_function(STARTING, timeout=5000)
+
+        release.set()
+
+        await starting_is_over(page)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_call_stops_showing_as_starting_when_the_first_call_question_is_asked(tmp_path, monkeypatch):
+    server = call_server(tmp_path, record_auth=None)
+    held, entered, release = held_back(calling.offer_due)
+    monkeypatch.setattr(calling, "offer_due", held)
+
+    async def act(page):
+        await page.click("#call", timeout=5000)
+        await wait_for(entered.is_set, ENGINE_WAIT_S)
+        await page.wait_for_function(STARTING, timeout=5000)
+
+        release.set()
+
+        await shown(page, "call-offer")
+        await starting_is_over(page)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_call_stops_showing_as_starting_when_the_connection_is_lost(tmp_path, monkeypatch):
+    server = call_server(tmp_path)
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def act(page):
+        await page.click("#call", timeout=5000)
+        await wait_for(entered.is_set, ENGINE_WAIT_S)
+        await page.wait_for_function(STARTING, timeout=5000)
+
+        for socket in set(server.sockets):
+            socket._writer.transport.abort()
+
+        await starting_is_over(page)
+        release.set()
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("press", [asked_by_the_button, asked_by_the_call_key], ids=["button", "key"])
+def test_a_second_press_just_after_the_call_starts_leaves_it_on_and_a_later_one_ends_it(tmp_path, press):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await press(page, server)
+        await page.wait_for_selector("#call.on", timeout=10000)
+
+        await press(page, server)
+
+        await everything_sent_is_handled(page, server)
+        assert not of_type(received, "call_end") and server.call is not None
+        await page.wait_for_selector(ENDABLE, timeout=5000)
+        await press(page, server)
+        await call_is_over(page, server)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def reading_the_first_phrase(page):
+    await page.wait_for_function("() => window.orbPage.orb.enrolling?.index === 0", timeout=10000)
+    await shown(page, "enroll-box")
+
+
+@pytest.mark.timeout(60)
+def test_cancel_in_the_enrollment_box_closes_it_and_starts_no_call(tmp_path):
+    server = call_server(tmp_path, record_auth=None)
+
+    async def act(page):
+        await watched(page)
+        await page.click("#call", timeout=5000)
+        await offer_waits_with_the_mic_closed(page, server)
+        await page.click("#call-offer-accept", timeout=5000)
+        await reading_the_first_phrase(page)
+
+        await page.click("#enroll-cancel", timeout=5000)
+
+        await gone(page, "enroll-box")
+        await text_becomes(page, "#notice", "enrollment cancelled; nothing was saved")
+        assert server.call is None and read_record(tmp_path / "home").voice_auth is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_window_that_reloads_during_an_enrollment_shows_the_box_again(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await server.begin_enrolling()
+        await reading_the_first_phrase(page)
+
+        await the_window_reloads(page, server)
+
+        await reading_the_first_phrase(page)
+        assert await page.text_content("#enroll-count") == "1 of 5"
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def hold_the_talk_key(page):
+    await page.keyboard.down("Space")
+
+
+async def hold_the_talk_button(page):
+    await page.hover("#mic", timeout=5000)
+    await page.mouse.down()
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("hold", [hold_the_talk_key, hold_the_talk_button], ids=["key", "button"])
+def test_holding_to_talk_while_the_orb_says_how_to_enroll_records_the_phrase(tmp_path, hold):
+    server = call_server(tmp_path)
+    server.tts.seconds_per_word = 2.0
+
+    async def act(page):
+        await server.begin_enrolling()
+        await reading_the_first_phrase(page)
+        await page.wait_for_function("() => window.orbPage.orb.state === 'speaking'", timeout=10000)
+
+        await hold(page)
+
+        await wait_for(lambda: sum(frame.size for frame in server.recording or []) >= 8000, ENGINE_WAIT_S)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_in_a_small_window_the_enrollment_box_fits_above_the_talk_button(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await page.set_viewport_size({"width": 500, "height": 300})
+        await server.begin_enrolling()
+        await reading_the_first_phrase(page)
+
+        box = await page.locator("#enroll-box").bounding_box()
+        mic = await page.locator("#mic").bounding_box()
+
+        assert box["y"] >= 0 and box["x"] >= 0 and box["x"] + box["width"] <= 500
+        assert box["y"] + box["height"] <= mic["y"] and mic["y"] + mic["height"] <= 300
 
     asyncio.run(run_page(tmp_path, [], act, server))
 

@@ -2658,6 +2658,7 @@ def test_enrolling_stops_and_saves_nothing_when_the_voiceprint_engine_fails_part
 
     async def go():
         server = make(tmp_path, voice=True)
+        server.voice = False
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -2702,6 +2703,7 @@ def test_enrolling_stops_and_saves_nothing_when_the_voiceprint_engine_dies_and_c
 
     async def go():
         server = make(tmp_path, voice=True)
+        server.voice = False
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -2744,6 +2746,7 @@ def test_enrolling_stops_drops_the_engine_and_lets_a_retry_load_afresh_when_no_e
 
     async def go():
         server = make(tmp_path, voice=True)
+        server.voice = False
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -2774,6 +2777,7 @@ def test_enrolling_stops_and_closes_the_engine_when_the_default_engine_itself_re
 
     async def go():
         server = make(tmp_path, voice=True)
+        server.voice = False
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -2799,11 +2803,13 @@ def test_enrollment_takes_five_clips_and_saves_their_mean_as_the_voiceprint(tmp_
 
     async def go():
         server = make(tmp_path, voice=True)
+        server.voice = False
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             r = await c.post("/enroll", params={"token": TOKEN}, json={})
             assert (await r.json()) == {"phrases": 5}
+            assert (await ws.receive_json()) == {"type": "enroll", "loading": True}
             first = await ws.receive_json()
             assert first["type"] == "enroll" and first["index"] == 0 and first["total"] == 5 and first["phrase"]
             for i in range(5):

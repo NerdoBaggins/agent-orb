@@ -36,10 +36,11 @@ test("each orb state has its caption and marks the mic active", () => {
   assert.equal(micView(IDLE).caption, "");
 });
 
-test("enrolling names the phrase to read and shows the hint", () => {
-  const view = micView(at({ enrolling: { index: 1, total: 3, phrase: "hello there" } }));
-  assert.equal(view.hint, "enrolling 2 of 3: hold and read — “hello there”");
-  assert.equal(view.hintShown, true);
+test("while the orb speaks during an enrollment the mic can still be held", () => {
+  const view = micView(at({ state: "speaking", attached: false, enrolling: { index: 0, total: 5, phrase: "hello there" } }));
+  assert.equal(view.disabled, false);
+  assert.equal(view.label, "hold to talk");
+  assert.equal(view.stopIcon, false);
 });
 
 test("with voice on, the hint names the key and the wake phrase or its loading", () => {
