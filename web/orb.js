@@ -562,6 +562,7 @@
     refusal() {
       return !orb.voice ? "speech engines are not loaded"
         : !orb.attached && !orb.enrolling ? orb.attachMessage || "not attached to an agent session"
+        : orb.enrolling?.loading ? "busy: getting ready to enroll"
         : !holdable() ? `busy: ${orb.state}` : null;
     },
     async hold() {
