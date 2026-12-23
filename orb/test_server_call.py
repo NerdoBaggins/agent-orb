@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import itertools
 import json
 import logging
@@ -9,7 +10,7 @@ import time
 
 import numpy as np
 import pytest
-from aiohttp import ClientConnectorError, ClientSession
+from aiohttp import ClientConnectorError, ClientSession, WSMsgType
 
 from orb import calling, engines
 from orb import capture as capture_module
@@ -832,20 +833,26 @@ def test_speech_over_a_reply_pauses_it_at_the_eighth_window_with_the_interrupt_s
     run(go())
 
 
+def resumed_reply(seen):
+    return any_of(seen, RESUME)
+
+
 async def probed_at_the_first_quiet(server, ws, clock):
+    last_speech_at = clock.now
     seen = await quiet(server, ws, clock, 0.3)
-    return await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.0)
+    return await quiet_until(server, ws, clock, seen, resumed_reply, step=0.02), last_speech_at
 
 
 async def probed_while_still_speaking(server, ws, clock):
     clock.advance(0.8)
+    last_speech_at = clock.now
     await ws.send_bytes(SPEECH)
     await wait_for(lambda: server.stt.received)
     seen = await round_trip(server, ws)
     seen += await quiet(server, ws, clock, 0.1)
     assert not any_of(seen, RESUME)
     seen += await quiet(server, ws, clock, 0.2)
-    return await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.0)
+    return await quiet_until(server, ws, clock, seen, resumed_reply, step=0.02), last_speech_at
 
 
 @pytest.mark.parametrize("probe", [probed_at_the_first_quiet, probed_while_still_speaking])
@@ -860,12 +867,11 @@ def test_noise_over_a_reply_lets_it_carry_on_within_a_second_and_is_no_prompt(tm
             await start_call(server, ws)
             await reply_playing(server, c, ws)
             seen = await talk_over(server, ws)
-            paused_at = clock.now
 
-            resumed = await probe(server, ws, clock)
+            resumed, last_speech_at = await probe(server, ws, clock)
+            assert clock.now - last_speech_at < 0.8
             await gather(ws, resumed, message("state", state="speaking"))
 
-            assert clock.now - paused_at <= 1.2
             assert states(seen + resumed) == ["listening", "speaking"]
             assert not any_of(resumed, SPEAK_STOP) and not server.speaking.done()
             assert len(server.link.sent) == 1
@@ -918,24 +924,48 @@ def test_speech_that_goes_on_past_an_acknowledgement_is_judged_again_and_sent_wh
 
 
 class FailingStt(FakeStt):
+    def __init__(self, *heard_first):
+        super().__init__("")
+        self.heard_first = list(heard_first)
+
     def transcribe(self, samples):
         super().transcribe(samples)
+        if self.heard_first:
+            return self.heard_first.pop(0)
         raise engines.EngineError("the transcription engine failed")
 
 
-def test_a_reply_paused_for_speech_that_cannot_be_transcribed_carries_on_and_the_failure_is_shown(tmp_path, clock):
+async def while_the_speech_is_still_open(server, ws, clock, seen):
+    seen += await quiet(server, ws, clock, 0.3)
+    await quiet_until(server, ws, clock, seen, resumed_reply, step=0.0)
+
+
+async def once_the_speech_has_ended(server, ws, clock, seen):
+    seen += await quiet(server, ws, clock, 0.3)
+    await wait_for(lambda: server.stt.received and not server.stt_in_use.locked())
+    seen += await round_trip(server, ws)
+    assert not any_of(seen, RESUME)
+    await quiet_until(server, ws, clock, seen, resumed_reply, step=0.3)
+
+
+@pytest.mark.parametrize("heard_first, failing", [
+    pytest.param((), while_the_speech_is_still_open, id="at-the-probe"),
+    pytest.param(("use the staging branch",), once_the_speech_has_ended, id="at-the-clips-end"),
+])
+def test_a_reply_paused_for_speech_that_cannot_be_transcribed_carries_on_and_the_failure_is_shown(
+        tmp_path, clock, heard_first, failing):
     passed_device(tmp_path)
 
     async def go():
         server = server_for(tmp_path)
-        server.stt = FailingStt("")
+        server.stt = FailingStt(*heard_first)
         async with await client_for(server) as c:
             ws, _ = await window(c)
             await start_call(server, ws)
             await reply_playing(server, c, ws)
             seen = await talk_over(server, ws)
 
-            await quiet_until(server, ws, clock, seen, lambda s: any_of(s, RESUME), step=0.3)
+            await failing(server, ws, clock, seen)
 
             await gather(ws, seen, message("notice", level="error"))
             assert server.state == "speaking" and not server.speaking.done()
@@ -1436,15 +1466,18 @@ def test_accepting_with_no_voice_enrolled_enrolls_first_then_saves_the_answer_an
     run(go())
 
 
-def voiceprint_engine_that_fails_to_embed(tmp_path):
-    home = tmp_path / "home" / ".config" / "voice-engines" / "voiceprint" / "flaky"
+def user_engine(tmp_path, kind, name, script):
+    home = tmp_path / "home" / ".config" / "voice-engines" / kind / name
     home.mkdir(parents=True)
-    manifest = {"name": "flaky", "version": "1", "kind": "voiceprint", "protocol": 2, "run": ["uv", "run", "--script", "engine.py"]}
+    manifest = {"name": name, "version": "1", "kind": kind, "protocol": 2, "run": ["uv", "run", "--script", "engine.py"]}
     (home / "engine.json").write_text(json.dumps(manifest), encoding="utf-8")
-    (home / "engine.py").write_text(
+    (home / "engine.py").write_text(script, encoding="utf-8")
+
+
+def voiceprint_engine_that_fails_to_embed(tmp_path):
+    user_engine(tmp_path, "voiceprint", "flaky", (
         "import json, os, sys\nfor line in sys.stdin:\n    op = json.loads(line)['op']\n"
-        "    print(json.dumps({'ok': True, 'pid': os.getpid()} if op == 'load' else {'error': 'embed broke'}), flush=True)\n",
-        encoding="utf-8")
+        "    print(json.dumps({'ok': True, 'pid': os.getpid()} if op == 'load' else {'error': 'embed broke'}), flush=True)\n"))
 
 
 async def the_engine_does_not_load(server, ws, other):
@@ -1629,7 +1662,12 @@ async def with_nothing_in_the_way(server, c, ws):
     pass
 
 
+async def under_server_capture(server, c, ws):
+    server.capture = FakeCapture()
+
+
 @pytest.mark.parametrize("arrange, pair, says", [
+    pytest.param(under_server_capture, MIC_PAIR, "capture", id="under-server-capture"),
     pytest.param(during_a_call, MIC_PAIR, "call", id="during-a-call"),
     pytest.param(while_enrolling, MIC_PAIR, "enroll", id="while-enrolling"),
     pytest.param(with_nothing_in_the_way, Pair("", "Speakers"), "label", id="no-input-label"),
@@ -1705,7 +1743,7 @@ class TtsFailingOnTheParser(FakeTts):
         if "parser" not in text:
             return super().render(text)
         self.reached.set()
-        assert self.fail.wait(ENGINE_WAIT_S)
+        assert self.fail.wait(3 * ENGINE_WAIT_S)
         raise self.error
 
 
@@ -2074,9 +2112,10 @@ def test_a_call_refused_while_the_first_call_offer_is_unfinished_says_what_to_fi
     run(go())
 
 
-def test_answer_only_my_voice_turned_on_from_another_window_while_a_call_loads_applies_to_that_call(
-        tmp_path, monkeypatch):
-    configure(tmp_path)
+@pytest.mark.parametrize("turned_on", [True, False], ids=["turned-on", "turned-off"])
+def test_answer_only_my_voice_changed_from_another_window_while_a_call_loads_applies_to_that_call(
+        tmp_path, monkeypatch, turned_on):
+    configure(tmp_path, record_auth=not turned_on)
     enroll(tmp_path)
     entered, release = call_load_held_back(monkeypatch)
 
@@ -2088,13 +2127,13 @@ def test_answer_only_my_voice_turned_on_from_another_window_while_a_call_loads_a
             await ask_to_start(ws)
             await wait_for(entered.is_set, ENGINE_WAIT_S)
 
-            await other.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
+            await other.send_json({"type": "call_setting", "name": "voice_auth", "value": turned_on})
             await gather(other, [], message("call"))
             release.set()
             await gather(ws, [], CALL_ON)
             await round_trip(server, ws)
 
-            assert server.call.voice_auth and server.snapshot()["call"]["voice_auth"] is True
+            assert server.call.voice_auth is turned_on and server.snapshot()["call"]["voice_auth"] is turned_on
     run(go())
 
 
@@ -2144,16 +2183,20 @@ def test_the_echo_test_passes_only_when_the_mic_was_heard_for_eight_tenths_of_th
     run(go())
 
 
-def test_hanging_up_while_the_last_sentence_is_being_transcribed_says_it_was_not_sent(tmp_path, clock):
-    configure(tmp_path)
+@pytest.mark.parametrize("held_at", ["transcription", "voice-check"])
+def test_hanging_up_while_the_last_sentence_is_being_judged_sends_nothing_and_says_it_was_not_sent(
+        tmp_path, clock, held_at):
+    configure(tmp_path, record_auth=held_at == "voice-check")
+    enroll(tmp_path)
 
     async def go():
         server = server_for(tmp_path, stt_text="run the tests")
-        held, entered, release = held_back(server.stt.transcribe)
-        server.stt.transcribe = held
         async with await client_for(server) as c:
             ws = await in_a_call(server, c)
-            await utter(server, ws, clock)
+            target, method = (server.stt, "transcribe") if held_at == "transcription" else (server.call.voiceprint, "embed")
+            held, entered, release = held_back(getattr(target, method))
+            setattr(target, method, held)
+            await utter(server, ws, clock, mark=ENROLLED)
             await wait_for(entered.is_set, ENGINE_WAIT_S)
 
             await ws.send_json({"type": "call_end", "cause": "control"})
@@ -2164,6 +2207,39 @@ def test_hanging_up_while_the_last_sentence_is_being_transcribed_says_it_was_not
 
             assert server.link.sent == []
             assert "not sent" in notices(seen)
+    run(go())
+
+
+def test_each_sentence_waiting_for_its_voice_check_when_the_call_ends_is_said_to_be_not_sent(tmp_path, clock):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            held, entered, release = held_back(server.call.voiceprint.embed)
+            server.call.voiceprint.embed = held
+            check, asked = server.call.check_voice, []
+
+            async def counted(samples):
+                asked.append(samples)
+                return await check(samples)
+
+            server.call.check_voice = counted
+            await utter(server, ws, clock, mark=ENROLLED)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            await utter(server, ws, clock, mark=ENROLLED)
+            await wait_for(lambda: len(asked) == 2, ENGINE_WAIT_S)
+
+            await ws.send_json({"type": "call_end", "cause": "control"})
+            seen = await gather(ws, [], CALL_OFF)
+            release.set()
+            await wait_for(lambda: not server.hearing)
+            seen += await round_trip(server, ws)
+
+            assert server.link.sent == []
+            assert notices(seen).count("not sent") == 2
     run(go())
 
 
@@ -2178,8 +2254,22 @@ async def connected(session, server):
 
 
 async def read_until_closed(ws):
-    async for _ in ws:
-        pass
+    return [json.loads(received.data) async for received in ws if received.type == WSMsgType.TEXT]
+
+
+async def a_call_is_loading(server, ws, monkeypatch):
+    loaded = []
+    load = calling.load
+
+    def keeping(*args):
+        loaded.append(load(*args))
+        return loaded[-1]
+
+    held, entered, release = held_back(keeping)
+    monkeypatch.setattr(calling, "load", held)
+    await ask_to_start(ws)
+    await wait_for(entered.is_set, ENGINE_WAIT_S)
+    return loaded[0].vad, release
 
 
 async def a_call_is_on(server, ws, monkeypatch):
@@ -2208,7 +2298,7 @@ async def an_echo_test_is_loading(server, ws, monkeypatch):
     return loaded[0].vad, release
 
 
-@pytest.mark.parametrize("running", [a_call_is_on, an_echo_test_is_running, an_echo_test_is_loading])
+@pytest.mark.parametrize("running", [a_call_is_on, a_call_is_loading, an_echo_test_is_running, an_echo_test_is_loading])
 def test_the_servers_exit_closes_the_detector_of_a_call_or_of_an_echo_test(tmp_path, monkeypatch, running):
     configure(tmp_path)
 
@@ -2230,8 +2320,10 @@ def test_the_servers_exit_closes_the_detector_of_a_call_or_of_an_echo_test(tmp_p
                 asyncio.get_running_loop().call_later(2.0, release.set)
             await asyncio.wait_for(serving, ENGINE_WAIT_S)
             alive = detector.process.alive
-            reading.cancel()
+            seen = await asyncio.wait_for(reading, ENGINE_WAIT_S)
             assert not alive
+            if running is a_call_is_loading:
+                assert not any_of(seen, CALL_ON) and "closing" in notices(seen)
     run(go())
 
 
@@ -2254,4 +2346,906 @@ def test_an_echo_test_asked_for_from_another_window_while_a_call_loads_is_refuse
             (first,) = [m for m in seen if message("echo_test")(m)]
             assert first["phase"] == "done" and "call" in first["result"].lower()
             await gather(ws, [], CALL_ON)
+    run(go())
+
+
+def a_voiceprint_that_fails_and_is_stood_in_for(tmp_path, monkeypatch):
+    monkeypatch.setitem(engines.DEFAULT, "voiceprint", "fake")
+    voiceprint_engine_that_fails_to_embed(tmp_path)
+    return "flaky", lambda call: None
+
+
+def a_default_voiceprint_that_fails(tmp_path, monkeypatch):
+    monkeypatch.setitem(engines.DEFAULT, "voiceprint", "flaky")
+    voiceprint_engine_that_fails_to_embed(tmp_path)
+    return "flaky", lambda call: None
+
+
+def a_voiceprint_that_restarts(tmp_path, monkeypatch):
+    return "fake", lambda call: call.voiceprint.process.close()
+
+
+@pytest.mark.parametrize("arrange", [
+    a_voiceprint_that_fails_and_is_stood_in_for, a_default_voiceprint_that_fails, a_voiceprint_that_restarts,
+])
+def test_a_voiceprint_engine_that_fails_or_restarts_during_a_call_ends_it_and_sends_nothing(
+        tmp_path, monkeypatch, clock, arrange):
+    engine, break_it = arrange(tmp_path, monkeypatch)
+    configure(tmp_path, record_auth=True, voiceprint=engine)
+    enroll(tmp_path, engine)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="delete the release branch")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            break_it(server.call)
+
+            seen = await utter(server, ws, clock, mark=ENROLLED)
+            await gather(ws, seen, CALL_OFF, message("notice", level="error"))
+            await wait_for(lambda: not server.hearing, ENGINE_WAIT_S)
+
+            assert server.call is None and server.link.sent == [] and server.transcript == []
+    run(go())
+
+
+class TtsHeldInTheSecondReading(FakeTts):
+    def __init__(self):
+        super().__init__()
+        self.hold, self.release, self.error = False, threading.Event(), None
+
+    def render(self, text):
+        if self.hold and "harbour" in text:
+            assert self.release.wait(3 * ENGINE_WAIT_S)
+            if self.error is not None:
+                raise self.error
+        return super().render(text)
+
+
+def breakable_detector(tmp_path, monkeypatch):
+    monkeypatch.setitem(engines.DEFAULT, "vad", "breakable")
+    user_engine(tmp_path, "vad", "breakable", (
+        "import base64, json, os, struct, sys\nfor line in sys.stdin:\n    req = json.loads(line)\n"
+        "    if req['op'] == 'load':\n        out = {'ok': True, 'pid': os.getpid()}\n    else:\n"
+        "        _, speech, mark = struct.unpack('<3f', base64.b64decode(req['pcm'])[:12])\n"
+        "        out = {'error': 'detect broke'} if mark > 0.85 else {'score': float(speech >= 0.5)}\n"
+        "    print(json.dumps(out), flush=True)\n"))
+
+
+async def the_render_gives_nothing(server, ws):
+    server.tts.error = SilentRender("the speech engine gave no audio")
+    return []
+
+
+async def the_render_raises(server, ws):
+    server.tts.error = engines.EngineError("the speech engine broke")
+    return []
+
+
+async def someone_presses_stop(server, ws):
+    await ws.send_json({"type": "stop"})
+    return await round_trip(server, ws)
+
+
+async def the_detector_restarts(server, ws):
+    server.echo_test.vad.process.close()
+    return []
+
+
+async def the_detector_cannot_answer(server, ws):
+    await ws.send_bytes(chunk(mark=0.9))
+    return await round_trip(server, ws)
+
+
+@pytest.mark.parametrize("happens, says", [
+    pytest.param(the_render_gives_nothing, "speech engine failed", id="render-silent"),
+    pytest.param(the_render_raises, "the speech engine broke", id="render-raises"),
+    pytest.param(someone_presses_stop, "interrupted", id="interrupted"),
+    pytest.param(the_detector_restarts, "restarted", id="detector-restarts"),
+    pytest.param(the_detector_cannot_answer, "detect broke", id="detector-cannot-answer"),
+])
+def test_a_second_echo_reading_that_proves_nothing_records_no_pass(tmp_path, monkeypatch, happens, says):
+    breakable_detector(tmp_path, monkeypatch)
+    configure(tmp_path, vad="breakable")
+
+    async def go():
+        server = server_for(tmp_path)
+        server.tts = TtsHeldInTheSecondReading()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await passage_heard_as(server, ws, "uncancelled", 10)
+            server.tts.hold = True
+            seen = await gather(ws, [], echo("cancelled"))
+            await ws.send_json({"type": "echo_test_ready", "phase": "cancelled"})
+            seen += await round_trip(server, ws)
+
+            seen += await happens(server, ws)
+            for _ in range(100):
+                await ws.send_bytes(SILENCE)
+            seen += await round_trip(server, ws)
+            server.tts.release.set()
+            await ws.send_json({"type": "played"})
+            result = await result_of(ws, seen)
+
+            assert says in result and "nothing was changed" in result
+            assert record_of(tmp_path).echo_passed == ()
+    run(go())
+
+
+async def stopped_while_it_is_transcribed(server, ws, clock):
+    held, entered, release = held_back(server.stt.transcribe)
+    server.stt.transcribe = held
+    await utter(server, ws, clock)
+    await wait_for(entered.is_set, ENGINE_WAIT_S)
+    await ws.send_json({"type": "stop"})
+    await round_trip(server, ws)
+    release.set()
+    await wait_for(lambda: not server.hearing)
+
+
+async def stopped_mid_sentence(server, ws, clock):
+    await speak_up(server, ws)
+    await ws.send_json({"type": "stop"})
+    await round_trip(server, ws)
+    await quiet(server, ws, clock, 1.0)
+
+
+@pytest.mark.parametrize("stopped", [stopped_while_it_is_transcribed, stopped_mid_sentence])
+def test_nothing_said_before_stop_is_sent_afterwards(tmp_path, clock, stopped):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="delete the release branch")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            await stopped(server, ws, clock)
+
+            server.stt.text = "carry on please"
+            await utter(server, ws, clock)
+            await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+            await round_trip(server, ws)
+            assert [text for text, _ in server.link.sent] == ["carry on please"]
+    run(go())
+
+
+def test_stop_with_a_request_pending_and_the_session_busy_interrupts_the_request(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.link = InterruptibleLink()
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
+            await wait_for(lambda: server.link.sent)
+            server.session = {**server.session, "busy": True}
+
+            await ws.send_json({"type": "stop"})
+            await gather(ws, [], message("interrupted", req=server.link.sent[0][1]))
+
+            assert server.link.interrupts == 1 and server.pending == {}
+            assert server.transcript[-1]["status"] == "interrupted"
+    run(go())
+
+
+def test_a_playback_report_already_on_its_way_when_the_user_talks_over_does_not_leave_the_reply_held(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await talk_over(server, ws)
+
+            await ws.send_json({"type": "played"})
+
+            await gather(ws, [], RESUME)
+            await round_trip(server, ws)
+            assert server.speaking.done() and server.paused_by is None
+    run(go())
+
+
+def test_end_call_said_over_a_reply_ends_the_call_without_resuming_the_reply(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="End call.")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+
+            await quiet_until(server, ws, clock, seen, lambda s: server.call is None)
+            await gather(ws, seen, SPEAK_STOP, CALL_OFF)
+
+            assert not any_of(seen, RESUME) and server.speaking.done()
+    run(go())
+
+
+async def the_call_is_muted(server, other):
+    await other.send_json({"type": "call_mute", "on": True})
+    await gather(other, [], message("call", muted=True))
+
+
+async def the_call_is_ended(server, other):
+    await other.send_json({"type": "call_end", "cause": "control"})
+    await gather(other, [], CALL_OFF)
+
+
+def unhandled_errors():
+    errors = []
+    asyncio.get_running_loop().set_exception_handler(lambda loop, context: errors.append(context["message"]))
+    return errors
+
+
+@pytest.mark.parametrize("gone", [the_call_is_muted, the_call_is_ended])
+def test_a_probe_still_waiting_to_transcribe_when_its_clip_has_gone_is_dropped(tmp_path, clock, gone):
+    passed_device(tmp_path)
+
+    async def go():
+        errors = unhandled_errors()
+        server = server_for(tmp_path, stt_text="use the staging branch")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await server.stt_in_use.acquire()
+            await talk_over(server, ws)
+            await quiet(server, ws, clock, 0.3)
+
+            await gone(server, other)
+            server.stt_in_use.release()
+            await asyncio.sleep(0.05)
+            await round_trip(server, ws)
+            gc.collect()
+
+            assert server.stt.received == [] and server.link.sent[1:] == [] and errors == []
+    run(go())
+
+
+@pytest.mark.parametrize("transcription", ["answers", "fails"])
+@pytest.mark.parametrize("gone", [the_call_is_muted, the_call_is_ended])
+def test_a_probe_still_transcribing_when_its_clip_has_gone_changes_nothing_and_shows_no_error(
+        tmp_path, clock, gone, transcription):
+    passed_device(tmp_path)
+
+    async def go():
+        errors = unhandled_errors()
+        server = server_for(tmp_path)
+        server.stt = FailingStt() if transcription == "fails" else FakeStt("use the staging branch")
+        held, entered, release = held_back(server.stt.transcribe)
+        server.stt.transcribe = held
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            await talk_over(server, ws)
+            await quiet(server, ws, clock, 0.3)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await gone(server, other)
+            seen = await round_trip(server, ws)
+            release.set()
+            await wait_for(lambda: not server.stt_in_use.locked())
+            await asyncio.sleep(0.05)
+            later = await round_trip(server, ws)
+            gc.collect()
+
+            assert not any_of(seen + later, message("notice", level="error"))
+            assert not any_of(later, message("state")) and len(server.link.sent) == 1 and errors == []
+    run(go())
+
+
+@pytest.mark.parametrize("gone", [the_call_is_muted, the_call_is_ended])
+def test_speech_still_being_detected_when_the_call_is_muted_or_ends_starts_nothing(tmp_path, gone):
+    passed_device(tmp_path)
+
+    async def go():
+        errors = unhandled_errors()
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            held, entered, release = held_back(server.call.vad.speech)
+            server.call.vad.speech = held
+            await ws.send_bytes(SPEECH * 8)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await gone(server, other)
+            release.set()
+            seen = await round_trip(server, ws)
+            gc.collect()
+
+            assert not any_of(seen, message("state", state="listening"))
+            assert server.state == "idle" and errors == []
+    run(go())
+
+
+def test_answer_only_my_voice_turned_off_during_a_call_lets_any_voice_prompt_and_closes_the_voice_check(tmp_path, clock):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            voiceprint = server.call.voiceprint
+
+            await ws.send_json({"type": "call_setting", "name": "voice_auth", "value": False})
+            await gather(ws, [], message("call", on=True, voice_auth=False))
+            await wait_for(lambda: not voiceprint.process.alive, ENGINE_WAIT_S)
+            await utter(server, ws, clock, mark=STRANGER)
+
+            await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+            assert server.link.sent[0][0] == "run the tests"
+    run(go())
+
+
+def save_held_back(monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    save = calling.save_answer
+
+    def held(*args):
+        entered.set()
+        assert release.wait(ENGINE_WAIT_S)
+        save(*args)
+
+    monkeypatch.setattr(calling, "save_answer", held)
+    return entered, release
+
+
+@pytest.mark.parametrize("turned_on", [True, False], ids=["turned-on", "turned-off"])
+def test_answer_only_my_voice_saved_just_as_a_call_comes_up_applies_to_it(tmp_path, monkeypatch, turned_on):
+    configure(tmp_path, record_auth=not turned_on)
+    enroll(tmp_path)
+    entered, release = save_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await other.send_json({"type": "call_setting", "name": "voice_auth", "value": turned_on})
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            await ask_to_start(ws)
+            await gather(ws, [], CALL_ON)
+
+            release.set()
+            await gather(other, [], message("call", on=True, voice_auth=turned_on))
+
+            assert server.call.voice_auth is turned_on
+    run(go())
+
+
+def test_a_voice_check_that_cannot_load_during_a_call_leaves_answer_only_my_voice_off_and_unsaved(
+        tmp_path, monkeypatch):
+    monkeypatch.setitem(engines.DEFAULT, "voiceprint", "missing")
+    configure(tmp_path, voiceprint="missing")
+    enroll(tmp_path, "missing")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            await ws.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
+            await gather(ws, [], message("notice", level="error"), message("call", on=True, voice_auth=False))
+
+            assert server.call.voice_auth is False and record_of(tmp_path).voice_auth is False
+    run(go())
+
+
+def test_a_second_windows_call_start_is_refused_and_leaves_the_calls_engines_alone(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            first, detector = server.call, server.call.vad.process
+
+            await ask_to_start(other)
+            seen = await gather(other, [], message("call", refused=True))
+
+            assert "another window" in notices(seen)
+            assert server.call is first and first.vad.process is detector and detector.alive
+
+            await gather(ws, [], message("notice"))
+            await ask_to_start(ws)
+            again = await round_trip(server, ws)
+            assert not any_of(again, message("call", refused=True)) and not any_of(again, message("notice"))
+            assert server.call is first
+    run(go())
+
+
+def test_a_window_refused_a_call_because_another_window_has_one_is_told_that_call_is_on(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+
+            await ask_to_start(other)
+            seen = await gather(other, [], message("call", refused=True))
+
+            (refusal,) = [m for m in seen if message("call", refused=True)(m)]
+            assert refusal["on"] is True
+    run(go())
+
+
+@pytest.mark.parametrize("from_owner, sent, holds", [
+    pytest.param(False, {"type": "call_end", "cause": "control"}, lambda server, call: server.call is None,
+                 id="another-windows-end-control-ends-it"),
+    pytest.param(False, {"type": "call_end", "cause": "mic"}, lambda server, call: server.call is call,
+                 id="another-windows-lost-mic-does-not"),
+    pytest.param(False, {"type": "call_mute", "on": True}, lambda server, call: call.muted,
+                 id="another-window-mutes"),
+    pytest.param(False, {"type": "call_devices", "input": "Headset", "output": "Headset"},
+                 lambda server, call: call.pair == Pair("Mic", "Speakers"), id="another-windows-devices-are-ignored"),
+    pytest.param(False, {"type": "speak_paused", "at_s": 9.0}, lambda server, call: server.paused_at_s is None,
+                 id="another-windows-position-is-ignored"),
+    pytest.param(True, {"type": "speak_paused", "at_s": "soon"}, lambda server, call: server.paused_at_s is None,
+                 id="a-position-that-is-no-number-is-ignored"),
+])
+def test_what_each_window_may_do_to_a_call(tmp_path, from_owner, sent, holds):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            call, sender = server.call, ws if from_owner else other
+
+            await sender.send_json(sent)
+            await round_trip(server, sender)
+
+            assert holds(server, call)
+    run(go())
+
+
+@pytest.mark.parametrize("sent", [
+    {"type": "call_end", "cause": "control"}, {"type": "call_mute", "on": True},
+    {"type": "call_devices", "input": "Mic", "output": "Speakers"},
+], ids=["end", "mute", "devices"])
+def test_a_message_about_a_call_when_none_is_on_is_ignored(tmp_path, sent):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+
+            await ws.send_json(sent)
+            seen = await round_trip(server, ws)
+
+            assert server.call is None and not any_of(seen, message("notice"))
+    run(go())
+
+
+@pytest.mark.parametrize("accept", [True, False], ids=["accepting", "declining"])
+def test_only_the_window_that_was_offered_voice_authentication_can_answer(tmp_path, accept):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await offered(server, ws)
+
+            await answer(other, accept)
+            await round_trip(server, other)
+
+            assert server.enrolling is None and record_of(tmp_path).voice_auth is None
+            await answer(ws, False)
+            await gather(ws, [], CALL_REQUESTED)
+    run(go())
+
+
+def test_an_offer_already_accepted_cannot_be_answered_again(tmp_path):
+    configure(tmp_path, record_auth=None)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await offered(server, ws)
+            await answer(ws, True)
+            await gather(ws, [], message("enroll", index=0))
+
+            await answer(ws, False)
+            seen = await round_trip(server, ws)
+
+            assert not any_of(seen, CALL_REQUESTED) and record_of(tmp_path).voice_auth is None
+            assert server.enrolling is not None
+    run(go())
+
+
+async def a_wake_recording(server, ws):
+    for frame in (wake_frame(third=0.7), HOT, HOT):
+        await ws.send_bytes(frame)
+    await gather(ws, [], message("state", state="wake_word"))
+
+
+async def a_follow_up_window(server, ws):
+    server.waker.follow_up.open(time.monotonic())
+
+
+async def a_push_to_talk_recording(server, ws):
+    await ws.send_json({"type": "ptt_start"})
+    await gather(ws, [], message("state", state="listening"))
+
+
+@pytest.mark.parametrize("listening", [a_wake_recording, a_follow_up_window, a_push_to_talk_recording])
+def test_a_call_that_starts_cancels_whatever_else_was_listening(tmp_path, listening):
+    configure(tmp_path, record_auth=True, pairs=PASSED)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, waker=waker_for())
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await listening(server, ws)
+
+            await ask_to_start(ws)
+            await gather(ws, [], CALL_ON)
+            await round_trip(server, ws)
+
+            assert server.recording is None and server.waker.recording is None
+            assert not server.waker.follow_up.is_open(time.monotonic())
+            assert server.state == "idle"
+    run(go())
+
+
+def test_a_reply_during_a_call_opens_no_follow_up_window(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, waker=waker_for())
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await server.ask("hi", woken=True)
+            await wait_for(lambda: server.link.sent)
+
+            await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "Done."})
+            await gather(ws, [], message("speak_end"))
+            await ws.send_json({"type": "played"})
+            await wait_for(lambda: server.speaking.done())
+
+            assert not server.waker.follow_up.is_open(time.monotonic())
+    run(go())
+
+
+async def a_call_is_under_way(server, ws):
+    await start_call(server, ws)
+
+
+async def an_echo_test_waits_for_its_window(server, ws):
+    await ask_for_an_echo_test(ws)
+    await gather(ws, [], echo("uncancelled"))
+
+
+@pytest.mark.parametrize("under_way", [a_call_is_under_way, an_echo_test_waits_for_its_window])
+def test_push_to_talk_is_refused_during_a_call_or_an_echo_test(tmp_path, under_way):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await under_way(server, ws)
+
+            await ws.send_json({"type": "ptt_start"})
+            seen = await round_trip(server, ws)
+
+            assert server.recording is None and not any_of(seen, message("state", state="listening"))
+    run(go())
+
+
+def engines_loaded(monkeypatch):
+    loaded = []
+    for name in ("Vad", "Voiceprint"):
+        def load(*args, kind=getattr(calling, name)):
+            loaded.append(kind(*args))
+            return loaded[-1]
+
+        monkeypatch.setattr(calling, name, load)
+    return loaded
+
+
+async def call_mode_is_turned_off(server, tmp_path):
+    await server.set_call_setting("on", False)
+
+
+async def the_record_comes_to_demand_a_voice(server, tmp_path):
+    write_record(tmp_path / "home", Record(voice_auth=True, echo_passed=()))
+
+
+async def nothing_changes(server, tmp_path):
+    pass
+
+
+@pytest.mark.parametrize("wake, record_auth, default, meanwhile, engines_opened", [
+    pytest.param({}, True, {}, call_mode_is_turned_off, 2, id="call-mode-turned-off"),
+    pytest.param({"voiceprint": "missing"}, False, {"voiceprint": "missing"}, the_record_comes_to_demand_a_voice, 1,
+                 id="voiceprint-does-not-load"),
+    pytest.param({"vad": "missing"}, True, {"vad": "missing"}, nothing_changes, 1, id="detector-does-not-load"),
+    pytest.param({"voiceprint": "missing"}, True, {"voiceprint": "fake"}, nothing_changes, 1,
+                 id="voiceprint-stood-in-for"),
+])
+def test_a_call_refused_after_loading_closes_every_engine_it_opened(
+        tmp_path, monkeypatch, wake, record_auth, default, meanwhile, engines_opened):
+    for kind, name in default.items():
+        monkeypatch.setitem(engines.DEFAULT, kind, name)
+    configure(tmp_path, record_auth=record_auth, **wake)
+    enroll(tmp_path, wake.get("voiceprint", "fake"))
+    loaded = engines_loaded(monkeypatch)
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_to_start(ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await meanwhile(server, tmp_path)
+            release.set()
+            await gather(ws, [], message("call", refused=True))
+
+            assert server.call is None and len(loaded) == engines_opened
+            await wait_for(lambda: not any(engine.process.alive for engine in loaded), ENGINE_WAIT_S)
+    run(go())
+
+
+def test_a_voice_check_that_loads_after_its_call_has_ended_is_closed(tmp_path, monkeypatch):
+    configure(tmp_path)
+    enroll(tmp_path)
+    loaded = engines_loaded(monkeypatch)
+    held, entered, release = held_back(calling.load_voice_check)
+    monkeypatch.setattr(calling, "load_voice_check", held)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await start_call(server, ws)
+            await other.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+
+            await ws.send_json({"type": "call_end", "cause": "control"})
+            await gather(ws, [], CALL_OFF)
+            release.set()
+
+            await wait_for(lambda: not any(engine.process.alive for engine in loaded), ENGINE_WAIT_S)
+            assert len(loaded) == 2
+    run(go())
+
+
+def test_an_echo_test_refused_after_its_detector_loaded_closes_it_and_not_the_calls(tmp_path, monkeypatch):
+    configure(tmp_path)
+    loaded = engines_loaded(monkeypatch)
+    held, entered, release = held_back(calling.load_echo_test)
+    monkeypatch.setattr(calling, "load_echo_test", held)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            await ask_to_start(other)
+            await gather(other, [], CALL_ON)
+
+            release.set()
+            result = await result_of(ws, [])
+
+            assert "call" in result
+            await wait_for(lambda: not loaded[0].process.alive, ENGINE_WAIT_S)
+            assert loaded[1].process.alive
+    run(go())
+
+
+SESSION_REPLY = [{"id": "r1", "kind": "reply", "text": "The terminal turn finished.", "final": True}]
+
+
+async def nothing_asked(server, c, ws):
+    async def arrives():
+        return []
+
+    return arrives
+
+
+async def a_reply_with_speech_off(server, c, ws):
+    await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
+    await wait_for(lambda: server.link.sent)
+
+    async def arrives():
+        await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "Done."})
+        return await round_trip(server, ws)
+
+    return arrives
+
+
+@pytest.mark.parametrize("asked", [nothing_asked, a_reply_with_speech_off])
+def test_a_reply_that_arrives_mid_sentence_leaves_the_sentence_listening_and_no_session_reply_talks_over_it(
+        tmp_path, asked):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            arrives = await asked(server, c, ws)
+            await speak_up(server, ws)
+            rendered = list(server.tts.rendered)
+
+            seen = await arrives()
+            await server.speak_session_reply(SESSION_REPLY)
+            seen += await round_trip(server, ws)
+
+            assert server.state == "listening" and server.tts.rendered == rendered
+            assert not any_of(seen, message("speak_start")) and not any_of(seen, message("state", state="idle"))
+    run(go())
+
+
+def test_a_reply_waiting_for_a_sentence_is_not_spoken_once_the_orbs_voice_is_turned_off(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await ws.send_json({"type": "ask", "active": True, "text": "hi"})
+            await wait_for(lambda: server.link.sent)
+            await speak_up(server, ws)
+            await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[0][1], "text": "Done."})
+            await round_trip(server, ws)
+            rendered = list(server.tts.rendered)
+
+            await ws.send_json({"type": "voice", "on": False})
+            seen = await round_trip(server, ws)
+            seen += await quiet(server, ws, clock, 1.0)
+            await wait_for(lambda: server.speaking.done(), ENGINE_WAIT_S)
+            seen += await round_trip(server, ws)
+
+            assert server.tts.rendered == rendered and not any_of(seen, message("speak_start"))
+            assert server.state == "idle"
+    run(go())
+
+
+def test_server_capture_that_recovers_while_a_call_is_loading_does_not_take_the_microphone(tmp_path, monkeypatch):
+    configure(tmp_path)
+    opened = capture_coming_back(tmp_path, monkeypatch)
+    entered, release = call_load_held_back(monkeypatch)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_to_start(ws)
+            await wait_for(entered.is_set, ENGINE_WAIT_S)
+            pump = asyncio.create_task(server.pump_capture())
+            try:
+                await wait_for(lambda: len(opened) >= 3, ENGINE_WAIT_S)
+                adopted = server.capture
+                release.set()
+                seen = await gather(ws, [], CALL_ON)
+
+                assert adopted is None and not any_of(seen, message("capture"))
+            finally:
+                release.set()
+                pump.cancel()
+    run(go())
+
+
+async def a_ready_for_the_first_reading_again(server, ws, other):
+    await passage_heard_as(server, ws, "uncancelled", 10)
+    await gather(ws, [], echo("cancelled"))
+    await ws.send_json({"type": "echo_test_ready", "phase": "uncancelled"})
+    return await round_trip(server, ws)
+
+
+async def a_ready_from_another_window(server, ws, other):
+    await gather(ws, [], echo("uncancelled"))
+    await other.send_json({"type": "echo_test_ready", "phase": "uncancelled"})
+    await round_trip(server, other)
+    return []
+
+
+@pytest.mark.parametrize("stale", [a_ready_for_the_first_reading_again, a_ready_from_another_window])
+def test_a_ready_that_does_not_belong_to_the_reading_starts_no_passage(tmp_path, stale):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+
+            seen = await stale(server, ws, other)
+            await asyncio.sleep(0.1)
+            seen += await round_trip(server, ws)
+
+            assert not any_of(seen, message("speak_start"))
+    run(go())
+
+
+def test_a_ready_repeated_during_a_reading_does_not_forget_what_was_heard(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_for_an_echo_test(ws)
+            await gather(ws, [], echo("uncancelled"))
+            await ws.send_json({"type": "echo_test_ready", "phase": "uncancelled"})
+            await gather(ws, [], message("speak_end"))
+            for _ in range(10):
+                await ws.send_bytes(SPEECH)
+
+            await ws.send_json({"type": "echo_test_ready", "phase": "uncancelled"})
+            await ws.send_bytes(SILENCE)
+            await round_trip(server, ws)
+            await ws.send_json({"type": "played"})
+
+            seen = await gather(ws, [], message("echo_test"))
+            assert [m["phase"] for m in seen if message("echo_test")(m)] == ["cancelled"]
+    run(go())
+
+
+@pytest.mark.parametrize("threshold, sent", [(0.5, True), (0.9, False)], ids=["below-the-match", "above-the-match"])
+def test_the_configured_voice_match_threshold_decides_what_a_call_accepts(tmp_path, clock, threshold, sent):
+    configure(tmp_path, record_auth=True, voice_auth_threshold=threshold)
+    match = 0.6 if sent else 0.8
+    save_voiceprint(tmp_path / "home", "fake", [match, (1 - match ** 2) ** 0.5, 0.0, 0.0])
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            await utter(server, ws, clock, mark=ENROLLED)
+            await wait_for(lambda: server.stt.received and not server.hearing, ENGINE_WAIT_S)
+            if sent:
+                await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+            await round_trip(server, ws)
+
+            assert bool(server.link.sent) is sent
+    run(go())
+
+
+def test_a_finished_clip_with_no_words_is_not_checked_as_anyones_voice(tmp_path, clock, caplog):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+    caplog.set_level(logging.INFO)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            await utter(server, ws, clock, mark=STRANGER)
+            await wait_for(lambda: server.stt.received and not server.hearing, ENGINE_WAIT_S)
+            await round_trip(server, ws)
+
+            assert "similarity" not in caplog.text and server.link.sent == []
     run(go())

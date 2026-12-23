@@ -35,6 +35,11 @@ for (const state of ["idle", "thinking", "transcribing"]) {
   });
 }
 
+test("the pulse skin declares the call state it draws", () => {
+  const { states } = JSON.parse(readFileSync(new URL("./skin.json", import.meta.url), "utf8"));
+  assert.ok(states.includes("call"));
+});
+
 test("the call orb looks unlike the idle one even where the idle breathing is at rest", () => {
   assert.notEqual(drawn("call", 0, 0), drawn("idle", 0, 0));
 });

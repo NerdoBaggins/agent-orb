@@ -11,6 +11,7 @@ from orb.server import audio_frame
 from orb.state import config_root
 from orb.test_menu_page import open_menu, open_settings
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, everything_sent_is_handled, frame_named, run_page
+from orb.test_popout_page import asked, is_open, orb_with_widget, pop_out, text_becomes
 from orb.test_server import TOKEN, InterruptibleLink, wait_for, waker_for
 from orb.test_server_call import call_load_held_back, configure, server_for
 
@@ -980,6 +981,230 @@ def test_a_mic_opening_that_is_given_up_with_the_wake_word_off_leaves_no_mic_ope
         assert not any(await page.evaluate(LIVE_MICS))
 
     asyncio.run(run_page(tmp_path, [], act, server))
+
+
+NO_RECONNECT = """() => {
+  window.WebSocket = class { static OPEN = 1; constructor() { this.readyState = 0; } send() {} close() {} };
+}"""
+
+
+async def the_server_vanishes(page, server):
+    await page.evaluate(NO_RECONNECT)
+
+
+async def the_server_says_it_is_closing(page, server):
+    await server.broadcast({"type": "closing"})
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("leaving", [the_server_vanishes, the_server_says_it_is_closing])
+def test_the_server_going_away_for_good_closes_the_calls_mic(tmp_path, leaving):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+
+        await leaving(page, server)
+        for socket in set(server.sockets):
+            await socket.close()
+
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_socket_lost_while_the_calls_mic_opens_sends_no_call_start(tmp_path):
+    server = call_server(tmp_path, waker=waker_for())
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await wait_for(lambda: sizes, ENGINE_WAIT_S)
+        await page.evaluate(HOLD_MICS_BACK)
+        await page.click("#call", timeout=5000)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await the_socket_closes(page, server)
+
+        await settle_after_letting_mics_open(page)
+
+        assert not of_type(received, "call_start") and server.call is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_mic_that_cannot_be_opened_for_a_call_sends_no_call_start(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await page.evaluate("""() => {
+          navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("gone", "NotFoundError"); };
+        }""")
+
+        await page.click("#call", timeout=5000)
+
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes('microphone')",
+                                     timeout=5000)
+        await outlast(page, 0.5)
+        assert not of_type(received, "call_start") and server.call is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+HOLD_DEVICE_LIST_BACK = """() => {
+  const devices = navigator.mediaDevices, list = devices.enumerateDevices.bind(devices);
+  let letThrough;
+  const gate = new Promise((resolve) => { letThrough = resolve; });
+  window.letDevicesList = letThrough;
+  devices.enumerateDevices = async () => { window.listing = true; await gate; return list(); };
+}"""
+
+
+async def mic_running(page):
+    await page.wait_for_function("() => !!window.orbPage.ptt.node", timeout=5000)
+    await page.evaluate("window.orbPage.ptt.ctx.resume()")
+
+
+@pytest.mark.timeout(60)
+def test_no_audio_leaves_the_page_before_the_call_has_been_asked_for(tmp_path):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await page.evaluate(HOLD_DEVICE_LIST_BACK)
+        await page.click("#call", timeout=5000)
+        await page.wait_for_function("() => window.listing", timeout=5000)
+        await mic_running(page)
+        await outlast(page, 1.0)
+
+        assert sizes == []
+
+        await page.evaluate("window.letDevicesList()")
+        await call_is_on(page, server)
+        await wait_for(lambda: sizes, ENGINE_WAIT_S)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_window_refused_a_call_because_another_window_took_one_first_shows_that_call_and_gives_back_its_mic(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await page.evaluate(HOLD_DEVICE_LIST_BACK)
+        await page.click("#call", timeout=5000)
+        await page.wait_for_function("() => window.listing", timeout=5000)
+        other = await page.context.browser.new_page()
+        await other.goto(page.url)
+        await other.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
+        await start_call(other, server)
+        theirs = server.call
+
+        await page.evaluate("window.letDevicesList()")
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+        assert await page.locator("#call-indicator").is_visible()
+        assert server.call is theirs
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_no_audio_leaves_the_page_before_an_echo_reading_is_ready(tmp_path):
+    server = call_server(tmp_path)
+    received = echo_messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await open_settings(page)
+        await page.click(setting("echo-test"))
+        await wait_for(lambda: of_type(received, "echo_test"), ENGINE_WAIT_S)
+        await mic_running(page)
+        await outlast(page, 1.0)
+
+        assert sizes == []
+
+        await server.broadcast({"type": "echo_test", "phase": "uncancelled"})
+        await wait_for(lambda: sizes, ENGINE_WAIT_S)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("wake_word", [False, True], ids=["wake-word-off", "wake-word-on"])
+def test_a_call_that_ends_while_its_mic_reopens_hears_nothing_more_from_the_page(tmp_path, wake_word):
+    server = call_server(tmp_path, waker=waker_for() if wake_word else None)
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        opened = await page.evaluate("window.mics.length")
+        await page.evaluate(HOLD_MICS_BACK)
+        await the_default_device_changes(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=opened + 1, timeout=5000)
+        await server.end_call(server.call)
+        await gone(page, "call-indicator")
+
+        await settle_after_letting_mics_open(page)
+
+        assert not of_type(received, "call_devices") and not of_type(received, "call_end")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_hold_released_before_the_audio_has_suspended_reports_no_position(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await start_call(page, server)
+
+        await page.evaluate("() => { window.orbPage.player.hold(); window.orbPage.player.release(); }")
+        await outlast(page, 1.0)
+
+        assert not of_type(received, "speak_paused")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(90)
+@pytest.mark.parametrize("held", [False, True], ids=["speaking", "paused"])
+def test_escape_in_a_popped_out_widget_during_a_call_ends_only_the_speech(tmp_path, held):
+    configure(tmp_path)
+
+    async def act():
+        async with orb_with_widget(tmp_path) as (server, page):
+            await page.click("#call", timeout=5000)
+            await call_is_on(page, server)
+            server.call.mute(True)
+            frame = await pop_out(page)
+            server.tts.seconds_per_word = 0.5
+            await frame.click("#speak")
+            await text_becomes(frame, "#state", "speaking")
+            if held:
+                await server.set_state("listening")
+                await text_becomes(frame, "#state", "listening")
+                await server.broadcast({"type": "speak_pause"})
+                await page.wait_for_function(HELD, timeout=5000)
+            asked[page].clear()
+
+            await page.keyboard.press("Escape")
+
+            stops = lambda: [m["type"] for m in asked[page] if m["type"] in ("stop", "stop_speech")]
+            await wait_for(stops, ENGINE_WAIT_S)
+            assert stops() == ["stop_speech"] and server.call is not None
+            assert await is_open(page)
+
+    asyncio.run(act())
 
 
 @pytest.mark.timeout(60)
