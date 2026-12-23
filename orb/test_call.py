@@ -145,6 +145,7 @@ def test_a_refused_voice_over_a_reply_asks_to_stop_only_with_stop_or_cancel_as_a
     pytest.param("to stop", 3, True, id="two-before"),
     pytest.param("to stop", 0, True, id="in-the-one-after"),
     pytest.param("Cancel that.", 1, True, id="the-other-word"),
+    pytest.param("to stop", 4, False, id="anywhere-when-no-position-is-reported"),
 ])
 def test_a_refused_voices_stop_does_not_count_when_the_reply_is_saying_that_word(text, playing, asks_to_stop):
     reply = ("Here is how.", "Press the button to stop the music.", "Then wait.", "It takes a moment.")

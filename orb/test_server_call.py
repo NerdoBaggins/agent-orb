@@ -1237,7 +1237,8 @@ def test_with_voice_authentication_on_only_the_enrolled_voice_takes_the_floor_fr
 UNRECOGNIZED = message("notice", level="info", text="I didn't recognize that voice, so I carried on.")
 
 
-def said_over_an_only_my_voice_reply(tmp_path, clock, words, mark, until, check, reply="One sentence only here."):
+def said_over_an_only_my_voice_reply(tmp_path, clock, words, mark, until, check, reply="One sentence only here.",
+                                     at_s=1.0):
     passed_device(tmp_path, record_auth=True)
     enroll(tmp_path)
 
@@ -1249,7 +1250,7 @@ def said_over_an_only_my_voice_reply(tmp_path, clock, words, mark, until, check,
             await join(server, ws)
             await reply_playing(server, c, ws, reply)
             server.session = {**server.session, "busy": True}
-            seen = await talk_over(server, ws, mark=mark)
+            seen = await talk_over(server, ws, mark=mark, at_s=at_s)
 
             await quiet_until(server, ws, clock, seen, lambda s: until(server, s))
             seen += await round_trip(server, ws)
@@ -1287,6 +1288,15 @@ def test_an_echo_of_a_reply_that_says_stop_does_not_stop_it(tmp_path, clock):
     said_over_an_only_my_voice_reply(
         tmp_path, clock, "to stop", STRANGER, lambda server, s: any_of(s, RESUME) or any_of(s, SPEAK_STOP),
         judged_as_a_refused_voice_and_carried_on, reply="Press the button to stop the music.")
+
+
+def test_a_refused_voices_stop_ends_a_reply_that_said_the_word_well_before_where_it_paused(tmp_path, clock):
+    def ended(server, seen, sent):
+        assert any_of(seen, SPEAK_STOP) and not any_of(seen, RESUME) and not any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, "to stop", STRANGER, lambda server, s: any_of(s, RESUME) or any_of(s, SPEAK_STOP), ended,
+        reply="Press the button to stop the music. Then wait a moment. It takes a while.", at_s=24.0)
 
 
 def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock):
