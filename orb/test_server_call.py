@@ -1362,12 +1362,15 @@ def test_a_refused_voices_stop_ends_a_reply_that_said_the_word_well_before_where
 
 @pytest.mark.parametrize("mark", [ENROLLED, STRANGER], ids=["the-enrolled-voice", "another-voice"])
 def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock, mark):
-    def ended(server, seen, sent):
-        assert any_of(seen, SPEAK_STOP) and not any_of(seen, RESUME) and len(sent) == 1
+    def acted_on(server, seen):
+        return any_of(seen, SPEAK_STOP) and server.speaking.done() and (server.link.interrupts or server.queue)
+
+    def ended_and_interrupted(server, seen, sent):
+        assert server.link.interrupts == 1 and not server.queue
+        assert not any_of(seen, RESUME) and len(sent) == 1
 
     said_over_an_only_my_voice_reply(
-        tmp_path, clock, "Stop.", mark, lambda server, s: any_of(s, SPEAK_STOP) and server.speaking.done(), ended,
-        reply="Press the button to stop the music.")
+        tmp_path, clock, "Stop.", mark, acted_on, ended_and_interrupted, reply="Press the button to stop the music.")
 
 
 def fell_short(caplog):
