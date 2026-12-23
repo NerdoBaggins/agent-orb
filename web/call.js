@@ -4,6 +4,7 @@ const CALL_CHUNK = 480;
 const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25] };
 const CALL_TONE_S = 0.09;
 const CALL_DEVICE_CHANGE_WAIT_MS = 300;
+const CALL_SETTLE_MS = 1000;
 
 function callMic(call) {
   return call?.on
@@ -20,9 +21,13 @@ function callTones(name) {
   return CALL_TONES[name] || [];
 }
 
-function callView(call) {
+function callView(call, asking) {
   const on = !!call?.on;
-  return { buttonHidden: !call?.enabled, buttonActive: on, indicatorHidden: !on, mutedHidden: !(on && call.muted) };
+  const starting = !!asking && !on;
+  return {
+    buttonHidden: !call?.enabled, buttonActive: on, starting,
+    indicatorHidden: !(on || starting), mutedHidden: !(on && call.muted),
+  };
 }
 
 function callSkinState(state, call) {
@@ -114,11 +119,13 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
   }
 
   function show() {
-    const view = callView(orb.call);
+    const view = callView(orb.call, own !== null);
     button.hidden = view.buttonHidden;
     button.classList.toggle("on", view.buttonActive);
-    button.title = view.buttonActive ? "End the call" : "Start a call";
+    button.classList.toggle("starting", view.starting);
+    button.title = view.starting ? "Starting the call…" : view.buttonActive ? "End the call" : "Start a call";
     button.setAttribute("aria-label", button.title);
+    $("call-words").textContent = view.starting ? "starting the call…" : "in a call";
     $("call-indicator").hidden = view.indicatorHidden;
     $("call-muted").hidden = view.mutedHidden;
     showSettings();
@@ -147,12 +154,24 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     ptt.micLevel = 0;
     ptt.release_mic();
     if (orb.wake) ptt.ensure();
+    show();
+  }
+
+  function settle() {
+    button.classList.add("settling");
+    setTimeout(() => button.classList.remove("settling"), CALL_SETTLE_MS);
+  }
+
+  function press() {
+    if (!orb.call?.on) start();
+    else if (!button.classList.contains("settling")) send({ type: "call_end", cause: "control" });
   }
 
   async function start() {
     if (own || orb.call?.on || !orb.call?.enabled || !connected()) return;
     cancelEcho("The echo test stopped because a call started.");
     own = "opening";
+    show();
     ptt.release();
     ptt.release_mic();
     if (!(await ptt.ensure())) { giveBackMic(); return; }
@@ -177,7 +196,7 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
 
   $("call-offer-accept").addEventListener("click", () => answer(true));
   $("call-offer-decline").addEventListener("click", () => answer(false));
-  button.addEventListener("click", () => (orb.call?.on ? send({ type: "call_end", cause: "control" }) : start()));
+  button.addEventListener("click", press);
   const setting = (id, name, value) => $(id).addEventListener("change", (ev) => {
     send({ type: "call_setting", name, value: value(ev.target) });
   });
@@ -205,6 +224,7 @@ function callPart({ $, orb, send, connected, ptt, changed, isShortcut }) {
     settingsClosed: () => cancelEcho("The echo test stopped when the settings were closed."),
     apply(call) {
       const ended = orb.call?.on && !call?.on;
+      if (own === "asked" && !orb.call?.on && call?.on) settle();
       orb.call = call || null;
       if (own === "asked" && (ended || call?.refused)) giveBackMic();
       show();
