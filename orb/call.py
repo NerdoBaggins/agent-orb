@@ -156,8 +156,10 @@ def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
     return Verdict.SPEECH
 
 
-def refused_over_a_reply(text: str) -> Verdict:
-    return Verdict.REFUSED if STOP_WORDS.isdisjoint(words_of(text)) else Verdict.REFUSED_STOP
+def refused_over_a_reply(text: str, sentences: Sequence[str], playing: int) -> Verdict:
+    being_said = words_of(" ".join(sentences[max(playing - 1, 0):playing + 1]))
+    asked = (STOP_WORDS & set(words_of(text))) - set(being_said)
+    return Verdict.REFUSED_STOP if asked else Verdict.REFUSED
 
 
 def prompts_while_silent(judged: Verdict, since_reply_s: float) -> bool:
