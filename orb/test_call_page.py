@@ -7,6 +7,7 @@ from aiohttp import ClientSession
 
 from orb import calling
 from orb import server as server_module
+from orb.call import Pair
 from orb.calling import read_record
 from orb.config import load_for
 from orb.server import audio_frame
@@ -721,6 +722,67 @@ def test_devices_that_stay_without_names_are_said_to_leave_the_call_listening_be
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
+@pytest.mark.timeout(60)
+def test_a_device_change_while_the_call_is_starting_has_its_names_read_again_once_the_call_is_asked_for(tmp_path):
+    server = call_server(tmp_path, wake={"pairs": (Pair("Old mic", "Old speaker"),)})
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await page.evaluate(NAMED_DEVICES, ["Old mic", "Old speaker"])
+        await page.evaluate(HOLD_MICS_BACK)
+        await page.click("#call", timeout=5000)
+        await page.wait_for_function(MICS_OPENED, arg=1, timeout=5000)
+        await the_default_device_changes(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await page.evaluate("window.letMicsOpen()")
+        await call_is_on(page, server)
+
+        await page.evaluate("window.names = ['New mic', 'New speaker']")
+
+        await wait_for(lambda: device_names(received), ENGINE_WAIT_S)
+        assert device_names(received) == [{"input": "New mic", "output": "New speaker"}]
+        await wait_for(lambda: not server.call.talk_over, ENGINE_WAIT_S)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+NAMES_SENT_ARE_TIMED = """() => {
+  const send = WebSocket.prototype.send;
+  window.namesSentAt = [];
+  WebSocket.prototype.send = function (data) {
+    if (typeof data === "string" && data.includes('"call_devices"')) window.namesSentAt.push(performance.now());
+    return send.call(this, data);
+  };
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_a_second_device_change_keeps_the_first_ones_reopen_from_sending_names_before_the_devices_settle(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(NAMED_DEVICES, ["Old mic", "Old speaker"])
+        await page.evaluate(HOLD_MICS_BACK)
+        await the_default_device_changes(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await page.evaluate(NAMES_SENT_ARE_TIMED)
+
+        changed_at = await page.evaluate("""() => {
+          const at = performance.now();
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+          window.letMicsOpen();
+          return at;
+        }""")
+
+        await page.wait_for_function("() => window.namesSentAt.length > 0", timeout=10000)
+        assert await page.evaluate("window.namesSentAt[0]") - changed_at >= 450
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
 async def asked_by_the_button(page, server):
     await page.click("#call", timeout=5000)
 
@@ -1141,6 +1203,33 @@ async def asked_about_headphones(page, server, received):
     await wait_for(lambda: of_type(received, "echo_test"), ENGINE_WAIT_S)
     await server.broadcast({"type": "echo_test", "phase": "unheard"})
     await shown(page, "echo-headphones")
+
+
+@pytest.mark.timeout(60)
+def test_a_device_change_cancels_a_running_echo_test_at_once(tmp_path):
+    server = call_server(tmp_path)
+    received = echo_messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await open_settings(page)
+        await page.click(setting("echo-test"))
+        await wait_for(lambda: of_type(received, "echo_test"), ENGINE_WAIT_S)
+
+        still_running = await page.evaluate("""() => {
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+          return document.getElementById("echo-test").disabled;
+        }""")
+
+        assert not still_running
+        await wait_for(lambda: of_type(received, "echo_test_end"), ENGINE_WAIT_S)
+        await server.broadcast({"type": "echo_test", "phase": "unheard"})
+        await server.notify("info", "sent after the question")
+        await page.wait_for_function(
+            "() => document.getElementById('notice').textContent.includes('sent after the question')", timeout=5000)
+        assert await page.evaluate(QUESTION_GONE)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
 
 
 @pytest.mark.timeout(60)
