@@ -2304,7 +2304,7 @@ def test_a_session_reply_while_muted_is_not_spoken_and_stays_missed(tmp_path):
 # ---- the wake word ----
 
 from orb import wake as wake_rules  # noqa: E402
-from orb.waking import Waker  # noqa: E402
+from orb.waking import Waker, load_voiceprints, save_voiceprint  # noqa: E402
 
 
 class FakeWakeEngine:
@@ -2355,9 +2355,9 @@ def wake_frame(first=ROOM_NOISE, second=ROOM_NOISE, third=ROOM_NOISE, floor=ROOM
 HOT, SPEECH, QUIET = wake_frame(first=1.0), wake_frame(second=1.0), wake_frame()
 
 
-def waker_for(voice_auth=False, enrolled=None, **kw):
+def waker_for(voice_auth=False, home=None, **kw):
     s = wake_rules.settings({"model": "hey_jarvis", "silence_s": 0.15, "prespeech_s": 0.4, "follow_up_s": 2.0, "voice_auth": voice_auth, **kw})
-    return Waker(s, FakeWakeEngine(), FakeVadEngine(), FakeVoiceprintEngine() if voice_auth else None, enrolled)
+    return Waker(s, FakeWakeEngine(), FakeVadEngine(), FakeVoiceprintEngine() if voice_auth else None, home)
 
 
 async def until_state(ws, state):
@@ -2494,7 +2494,9 @@ def test_holding_the_button_cancels_a_wake_recording(tmp_path):
 
 def test_a_voice_that_is_not_the_enrolled_one_is_refused_before_transcription(tmp_path):
     async def go():
-        server = make(tmp_path, voice=True, waker=waker_for(voice_auth=True, enrolled=[0.0, 0.0, 1.0, 0.0]))
+        save_voiceprint(tmp_path / "home", "fake", "Desk mic", [0.0, 0.0, 1.0, 0.0])
+        waker = waker_for(voice_auth=True, home=tmp_path / "home", voiceprint="fake")
+        server = make(tmp_path, voice=True, waker=waker)
         async with await client_for(server) as c:
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
@@ -2665,7 +2667,7 @@ def test_enrolling_stops_and_saves_nothing_when_the_voiceprint_engine_fails_part
             assert (await c.post("/enroll", params={"token": TOKEN}, json={})).status == 200
             engine = server.enroll_engine
             await ws.receive_json()
-            await ws.send_json({"type": "ptt_start"})
+            await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
             await until_state(ws, "listening")
             for _ in range(5):
                 await ws.send_bytes(wake_frame(third=0.6))
@@ -2693,7 +2695,7 @@ def test_enrolling_stops_and_saves_nothing_when_the_voiceprint_engine_dies_and_c
     (home / ".config" / "orb" / "config.json").write_text(json.dumps({"wake": {"engine": "fake", "model": "hey_test", "vad": "fake", "voiceprint": "dying"}}), encoding="utf-8")
 
     async def clip(ws):
-        await ws.send_json({"type": "ptt_start"})
+        await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
         await until_state(ws, "listening")
         for _ in range(5):
             await ws.send_bytes(wake_frame(third=0.6))
@@ -2736,7 +2738,7 @@ def test_enrolling_stops_drops_the_engine_and_lets_a_retry_load_afresh_when_no_e
     (home / ".config" / "orb" / "config.json").write_text(json.dumps({"wake": {"engine": "fake", "model": "hey_test", "vad": "fake", "voiceprint": "dying"}}), encoding="utf-8")
 
     async def clip(ws):
-        await ws.send_json({"type": "ptt_start"})
+        await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
         await until_state(ws, "listening")
         for _ in range(5):
             await ws.send_bytes(wake_frame(third=0.6))
@@ -2784,7 +2786,7 @@ def test_enrolling_stops_and_closes_the_engine_when_the_default_engine_itself_re
             assert (await c.post("/enroll", params={"token": TOKEN}, json={})).status == 200
             engine = server.enroll_engine
             await ws.receive_json()
-            await ws.send_json({"type": "ptt_start"})
+            await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
             await until_state(ws, "listening")
             for _ in range(5):
                 await ws.send_bytes(wake_frame(third=0.6))
@@ -2813,7 +2815,7 @@ def test_enrollment_takes_five_clips_and_saves_their_mean_as_the_voiceprint(tmp_
             first = await ws.receive_json()
             assert first["type"] == "enroll" and first["index"] == 0 and first["total"] == 5 and first["phrase"]
             for i in range(5):
-                await ws.send_json({"type": "ptt_start"})
+                await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
                 await until_state(ws, "listening")
                 for _ in range(5):
                     await ws.send_bytes(wake_frame(third=0.6))
@@ -2827,8 +2829,8 @@ def test_enrollment_takes_five_clips_and_saves_their_mean_as_the_voiceprint(tmp_
                     saved = await ws.receive_json()
                     assert saved["type"] == "notice" and "enrolled" in saved["text"]
                 await until_state(ws, "idle")
-            from orb.waking import load_voiceprint
-            assert load_voiceprint(tmp_path / "home", "fake") == [0.0, 0.0, 1.0, 0.0]
+            (saved,) = load_voiceprints(tmp_path / "home", "fake")
+            assert (saved.mic, saved.vector) == ("Desk mic", [0.0, 0.0, 1.0, 0.0])
             assert server.stt.received == []
     run(go())
 

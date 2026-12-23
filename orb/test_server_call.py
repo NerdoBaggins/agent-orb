@@ -22,7 +22,8 @@ from orb.server import SilentRender
 from orb.state import config_root
 from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeTts, FakeWakeEngine, InterruptibleLink, client_for, make,
                              next_message, run, wait_for, wake_frame, waker_for)
-from orb.waking import load_voiceprint, save_voiceprint
+from orb.test_waking import write_voiceprints
+from orb.waking import load_voiceprints, save_voiceprint
 
 ENGINE_WAIT_S = 10.0
 QUIET_LIMIT_S = 5.0
@@ -76,7 +77,7 @@ def configure(tmp_path, call=None, record_auth=False, pairs=(), **wake):
 
 
 def enroll(tmp_path, engine="fake"):
-    save_voiceprint(tmp_path / "home", engine, [1.0, 0.0, 0.0, 0.0])
+    save_voiceprint(tmp_path / "home", engine, "Mic", [1.0, 0.0, 0.0, 0.0])
 
 
 def server_for(tmp_path, **kw):
@@ -117,12 +118,12 @@ async def window(c):
     return ws, await ws.receive_json()
 
 
-async def ask_to_start(ws):
-    await ws.send_json({"type": "call_start", "input": "Mic", "output": "Speakers"})
+async def ask_to_start(ws, mic="Mic"):
+    await ws.send_json({"type": "call_start", "input": mic, "output": "Speakers"})
 
 
-async def start_call(server, ws):
-    await ask_to_start(ws)
+async def start_call(server, ws, mic="Mic"):
+    await ask_to_start(ws, mic)
     await gather(ws, [], CALL_ON, message("speak_end"))
     await ws.send_json({"type": "played"})
     await wait_for(lambda: server.state == "idle")
@@ -150,7 +151,7 @@ async def mic_open_for(server, ws, clock, seconds):
 def test_a_call_starts_with_its_sound_and_state_while_the_reply_being_played_carries_on(tmp_path):
     configure(tmp_path)
     off = {"enabled": True, "on": False, "muted": False, "talk_over": False, "idle_s": 300,
-           "voice_auth": False, "key": None}
+           "voice_auth": False, "voiceprints": [], "key": None}
 
     async def go():
         server = server_for(tmp_path)
@@ -822,10 +823,10 @@ def any_of(seen, want):
     return any(want(m) for m in seen)
 
 
-async def join(server, ws):
-    await ask_to_start(ws)
-    await gather(ws, [], CALL_ON)
-    await round_trip(server, ws)
+async def join(server, ws, mic="Mic"):
+    await ask_to_start(ws, mic)
+    seen = await gather(ws, [], CALL_ON)
+    return seen + await round_trip(server, ws)
 
 
 async def speak_up(server, ws, mark=0.0, windows=10):
@@ -1663,8 +1664,8 @@ async def answer(ws, accept):
     await ws.send_json({"type": "call_offer", "accept": accept})
 
 
-async def read_phrase(server, ws):
-    await ws.send_json({"type": "ptt_start"})
+async def read_phrase(server, ws, mic="Mic"):
+    await ws.send_json({"type": "ptt_start", "input": mic})
     await gather(ws, [], message("state", state="listening"))
     for _ in range(5):
         await ws.send_bytes(wake_frame(third=0.6))
@@ -1675,7 +1676,7 @@ async def nothing_is_saved_and_the_offer_comes_again(tmp_path, server, ws, seen,
     assert not any_of(seen, CALL_REQUESTED) and not any_of(seen, CALL_ON) and server.call is None
     assert server.enrolling is None
     assert record_of(tmp_path).voice_auth is None
-    assert load_voiceprint(tmp_path / "home", engine) is None
+    assert load_voiceprints(tmp_path / "home", engine) == []
     await offered(server, ws)
 
 
@@ -1780,7 +1781,7 @@ def test_accepting_with_no_voice_enrolled_enrolls_first_then_saves_the_answer_an
             await read_phrase(server, ws)
             await gather(ws, [], ENROLL_DONE, CALL_REQUESTED)
 
-            assert load_voiceprint(tmp_path / "home", "fake") is not None
+            assert [entry.mic for entry in load_voiceprints(tmp_path / "home", "fake")] == ["Mic"]
             assert record_of(tmp_path) == Record(voice_auth=True, echo_passed=PASSED)
             await join(server, ws)
             assert server.call.voice_auth
@@ -1857,7 +1858,7 @@ SHIPPED_CALL = {"on": True, "idle_s": 300}
     pytest.param({}, "idle_s", 45, {"idle_s": 45}, False, None, id="idle-timeout"),
     pytest.param({"enrolled": True}, "voice_auth", True, {}, True, None, id="only-my-voice-on"),
     pytest.param({"record_auth": True}, "voice_auth", False, {}, False, None, id="only-my-voice-off"),
-    pytest.param({}, "voice_auth", True, {}, False, "orb voice enroll", id="refused-with-no-voiceprint"),
+    pytest.param({}, "voice_auth", True, {}, False, "Calls", id="refused-with-no-voiceprint"),
     pytest.param({"voice_auth": True}, "voice_auth", False, {}, False, "wake.voice_auth", id="refused-as-set-elsewhere"),
     pytest.param({}, "idle_s", 0, {}, False, "idle_s", id="refused-idle-timeout-of-nothing"),
 ])
@@ -2623,7 +2624,7 @@ def test_cancelling_an_enrollment_saves_nothing_says_so_and_starts_no_call(tmp_p
             seen += await round_trip(server, ws)
 
             assert "cancelled" in notices(seen) and not any_of(seen, CALL_REQUESTED) and server.call is None
-            assert server.enrolling is None and load_voiceprint(tmp_path / "home", "fake") is None
+            assert server.enrolling is None and load_voiceprints(tmp_path / "home", "fake") == []
             assert record_of(tmp_path).voice_auth is unchanged
             if by_the_offer:
                 await offered(server, ws)
@@ -2681,7 +2682,7 @@ def test_a_clip_being_judged_when_cancel_is_pressed_is_neither_counted_nor_saved
             seen += await round_trip(server, ws)
 
             assert "voiceprint enrolled" not in notices(seen)
-            assert load_voiceprint(tmp_path / "home", "fake") is None
+            assert load_voiceprints(tmp_path / "home", "fake") == []
     run(go())
 
 
@@ -2782,7 +2783,7 @@ def test_a_voiceprint_that_cannot_be_saved_ends_the_enrollment_and_says_why(tmp_
             seen = await gather(ws, [], ENROLL_DONE, about_enrollment, message("state", state="idle"))
 
             assert "no space left" in notices(seen) and server.enrolling is None
-            assert load_voiceprint(tmp_path / "home", "fake") is None
+            assert load_voiceprints(tmp_path / "home", "fake") == []
     run(go())
 
 
@@ -2903,7 +2904,7 @@ def test_holding_the_talk_button_while_the_orb_says_how_to_enroll_stops_it_and_r
             await start_enrolling(server, c, ws, by_the_offer=False)
             await gather(ws, [], message("speak_end"))
 
-            await ws.send_json({"type": "ptt_start"})
+            await ws.send_json({"type": "ptt_start", "input": "Mic"})
             await gather(ws, [], message("speak_stop"), message("state", state="listening"))
             for _ in range(5):
                 await ws.send_bytes(wake_frame(third=0.6))
@@ -4163,7 +4164,7 @@ def test_a_ready_repeated_during_a_reading_does_not_forget_what_was_heard(tmp_pa
 def test_the_configured_voice_match_threshold_decides_what_a_call_accepts(tmp_path, clock, threshold, sent):
     configure(tmp_path, record_auth=True, voice_auth_threshold=threshold)
     match = 0.6 if sent else 0.8
-    save_voiceprint(tmp_path / "home", "fake", [match, (1 - match ** 2) ** 0.5, 0.0, 0.0])
+    save_voiceprint(tmp_path / "home", "fake", "Mic", [match, (1 - match ** 2) ** 0.5, 0.0, 0.0])
 
     async def go():
         server = server_for(tmp_path, stt_text="run the tests")
@@ -4290,7 +4291,7 @@ def test_ticking_answer_only_to_my_voice_in_a_call_with_no_voiceprint_says_to_en
             await ws.send_json({"type": "call_setting", "name": "voice_auth", "value": True})
             said = notices(await gather(ws, [], message("notice", level="error")))
 
-            assert "end the call" in said and "orb voice enroll" in said
+            assert "end the call" in said and "under calls" in said
     run(go())
 
 
@@ -4429,6 +4430,295 @@ def test_what_did_i_miss_with_the_voice_off_leaves_the_next_sentence_listening(t
             await round_trip(server, ws)
 
             assert server.call.holding_clip and server.state == "listening"
+    run(go())
+
+
+FIRST_VOICE, SECOND_VOICE, THIRD_VOICE = 0.1, 0.6, 0.3
+ON_THE_DESK = ("Desk mic", [1.0, 0.0, 0.0, 0.0])
+ON_THE_GLASSES = ("Glasses", [0.0, 0.0, 1.0, 0.0])
+
+
+def saved_voiceprints(tmp_path):
+    return [(entry.mic, entry.vector) for entry in load_voiceprints(tmp_path / "home", "fake")]
+
+
+async def judged(server, ws, clock, voice):
+    heard = len(server.stt.received)
+    await utter(server, ws, clock, mark=voice)
+    await wait_for(lambda: len(server.stt.received) > heard and not server.hearing, ENGINE_WAIT_S)
+    await round_trip(server, ws)
+
+
+async def sent_and_answered(server, c, ws, clock, voice):
+    before = len(server.link.sent)
+    await utter(server, ws, clock, mark=voice)
+    await wait_for(lambda: len(server.link.sent) == before + 1, ENGINE_WAIT_S)
+    await c.post("/ended", params={"token": TOKEN}, json={"req": server.link.sent[-1][1]})
+    await wait_for(lambda: server.state != "thinking")
+    await round_trip(server, ws)
+
+
+def refused(server, caplog, sent):
+    last = [r.getMessage() for r in caplog.records if "similarity" in r.getMessage()][-1]
+    return "refused" in last and len(server.link.sent) == sent and not server.queue and server.state != "thinking"
+
+
+@pytest.mark.parametrize("in_use", ["Desk mic", "Glasses", "Webcam"])
+def test_a_call_answers_to_a_voice_matching_any_microphones_voiceprint_and_no_other(tmp_path, clock, caplog, in_use):
+    configure(tmp_path, record_auth=True)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK, ON_THE_GLASSES)
+    caplog.set_level(logging.INFO)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws, in_use)
+
+            await judged(server, ws, clock, THIRD_VOICE)
+            assert refused(server, caplog, sent=0)
+
+            for voice, matched in ((FIRST_VOICE, "Desk mic"), (SECOND_VOICE, "Glasses")):
+                caplog.clear()
+                await sent_and_answered(server, c, ws, clock, voice)
+                (scored,) = [r.getMessage() for r in caplog.records if "similarity" in r.getMessage()]
+                assert matched in scored
+    run(go())
+
+
+def test_a_voiceprint_added_or_deleted_by_another_orb_counts_from_the_next_clip_of_the_call(tmp_path, clock, caplog):
+    configure(tmp_path, record_auth=True)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK)
+    caplog.set_level(logging.INFO)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await judged(server, ws, clock, SECOND_VOICE)
+            assert refused(server, caplog, sent=0)
+
+            write_voiceprints(tmp_path / "home", ON_THE_DESK, ON_THE_GLASSES)
+            await sent_and_answered(server, c, ws, clock, SECOND_VOICE)
+
+            write_voiceprints(tmp_path / "home", ON_THE_GLASSES)
+            await judged(server, ws, clock, FIRST_VOICE)
+            assert refused(server, caplog, sent=1)
+    run(go())
+
+
+async def read_phrases(server, ws, mic, numbers):
+    for number in numbers:
+        await read_phrase(server, ws, mic)
+        await gather(ws, [], message("enroll", index=number), message("state", state="idle"))
+        await round_trip(server, ws)
+
+
+async def enrolling_from_the_window(server, ws):
+    await ws.send_json({"type": "enroll"})
+    await gather(ws, [], ENROLL_LOADING, FIRST_PHRASE)
+
+
+def test_a_window_enrolls_the_microphone_in_use_and_every_window_hears_of_it_without_the_vector(tmp_path):
+    configure(tmp_path)
+    write_voiceprints(tmp_path / "home", ("studio", [0.0, 1.0, 0.0, 0.0]), ON_THE_GLASSES)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, hello = await window(c)
+            assert [entry["mic"] for entry in hello["call"]["voiceprints"]] == ["Glasses", "studio"]
+            await enrolling_from_the_window(server, ws)
+            await read_phrases(server, ws, "Desk mic", range(1, 5))
+            await read_phrase(server, ws, "Desk mic")
+            await gather(ws, [], ENROLL_DONE)
+
+            def lists_the_new_one(m):
+                return message("call")(m) and len(m["voiceprints"]) == 3
+
+            listed = (await gather(other, [], lists_the_new_one))[-1]["voiceprints"]
+            assert [entry["mic"] for entry in listed] == ["Desk mic", "Glasses", "studio"]
+            assert all(set(entry) == {"mic", "made"} for entry in listed)
+            assert listed[1]["made"] == "2026-03-04T05:07:00+00:00"
+            assert saved_voiceprints(tmp_path) == [("Desk mic", [0.0, 0.0, 1.0, 0.0]), ON_THE_GLASSES,
+                                                   ("studio", [0.0, 1.0, 0.0, 0.0])]
+    run(go())
+
+
+def test_a_window_asking_to_enroll_during_a_call_is_told_to_end_the_call(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            await ws.send_json({"type": "enroll"})
+            said = notices(await gather(ws, [], message("notice")))
+
+            assert "end the call" in said and server.enrolling is None and server.call is not None
+    run(go())
+
+
+@pytest.mark.parametrize("label", [{}, {"input": ""}], ids=["no-label", "an-empty-label"])
+def test_a_phrase_read_with_no_microphone_label_is_not_counted_and_is_asked_again(tmp_path, label):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await enrolling_from_the_window(server, ws)
+
+            await ws.send_json({"type": "ptt_start", **label})
+            for _ in range(5):
+                await ws.send_bytes(wake_frame(third=0.3))
+            await ws.send_json({"type": "ptt_stop"})
+            seen = await gather(ws, [], message("notice"), FIRST_PHRASE)
+            seen += await round_trip(server, ws)
+
+            assert "microphone" in notices(seen) and not any_of(seen, message("enroll", index=1))
+            await wait_for(lambda: server.recording is None and server.state != "transcribing")
+            await read_phrases(server, ws, "Desk mic", range(1, 5))
+            assert server.enrolling is not None and saved_voiceprints(tmp_path) == []
+            await read_phrase(server, ws, "Desk mic")
+            await gather(ws, [], ENROLL_DONE)
+            assert saved_voiceprints(tmp_path) == [("Desk mic", [0.0, 0.0, 1.0, 0.0])]
+    run(go())
+
+
+def test_a_phrase_from_another_microphone_ends_the_enrollment_with_nothing_saved_and_names_both(tmp_path):
+    configure(tmp_path)
+    before = write_voiceprints(tmp_path / "home", ("Desk mic", [0.0, 1.0, 0.0, 0.0])).read_bytes()
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await enrolling_from_the_window(server, ws)
+            await read_phrases(server, ws, "Desk mic", range(1, 5))
+
+            await ws.send_json({"type": "ptt_start", "input": "Glasses"})
+            for _ in range(5):
+                await ws.send_bytes(wake_frame(third=0.6))
+            await ws.send_json({"type": "ptt_stop"})
+            seen = await gather(ws, [], ENROLL_DONE, about_enrollment)
+            seen += await round_trip(server, ws)
+
+            assert "desk mic" in notices(seen) and "glasses" in notices(seen)
+            assert server.enrolling is None
+            assert (tmp_path / "home" / ".config" / "orb" / "voiceprint" / "fake.json").read_bytes() == before
+    run(go())
+
+
+@pytest.mark.parametrize("setting, the_last_one_goes", [
+    pytest.param({}, True, id="voice-authentication-off"),
+    pytest.param({"record_auth": True}, False, id="answer-only-to-my-voice-on"),
+    pytest.param({"voice_auth": True}, False, id="wake-voice-auth-on"),
+])
+def test_a_deleted_voiceprint_leaves_every_list_and_the_last_one_stays_while_voice_authentication_is_on(
+        tmp_path, setting, the_last_one_goes):
+    configure(tmp_path, **setting)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK, ON_THE_GLASSES, ("Webcam", [0.0, 1.0, 0.0, 0.0]))
+
+    def listing(*mics):
+        return lambda m: message("call")(m) and [entry["mic"] for entry in m["voiceprints"]] == list(mics)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Glasses"})
+            await gather(other, [], listing("Desk mic", "Webcam"))
+            assert [mic for mic, _ in saved_voiceprints(tmp_path)] == ["Desk mic", "Webcam"]
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Webcam"})
+            await gather(ws, [], listing("Desk mic"))
+
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Desk mic"})
+
+            if the_last_one_goes:
+                await gather(ws, [], listing())
+                assert saved_voiceprints(tmp_path) == []
+                return
+            seen = await gather(ws, [], message("notice"))
+            seen += await round_trip(server, ws)
+            assert not any_of(seen, listing())
+            assert saved_voiceprints(tmp_path) == [ON_THE_DESK]
+    run(go())
+
+
+NO_VOICEPRINT_HERE = ("This microphone has no voiceprint, so I may not recognize you. "
+                      "Add one in the settings, under Calls.")
+
+
+def says_there_is_no_voiceprint_here(seen):
+    return any(NO_VOICEPRINT_HERE in m["text"] for m in seen if message("notice")(m))
+
+
+@pytest.mark.parametrize("record_auth, passed, mic, told", [
+    pytest.param(True, True, "Glasses", True, id="a-mic-with-none"),
+    pytest.param(True, False, "Glasses", True, id="beside-the-other-start-notice"),
+    pytest.param(True, True, "Desk mic", False, id="a-mic-with-one"),
+    pytest.param(False, True, "Glasses", False, id="voice-authentication-off"),
+    pytest.param(True, False, "", False, id="no-label"),
+])
+def test_a_call_starting_on_a_microphone_with_no_voiceprint_says_so_on_screen_only(
+        tmp_path, clock, record_auth, passed, mic, told):
+    configure(tmp_path, record_auth=record_auth, pairs=(Pair(mic, "Speakers"),) if passed else ())
+    write_voiceprints(tmp_path / "home", ON_THE_DESK)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            seen = await join(server, ws, mic)
+            await clock.checked(server)
+            seen += await round_trip(server, ws)
+            if not (passed and record_auth):
+                await gather(ws, seen, message("speak_end"))
+            else:
+                assert server.speaking is None and not any_of(seen, message("speak_start"))
+
+            assert server.call is not None
+            assert says_there_is_no_voiceprint_here(seen) is told
+            assert "voiceprint" not in " ".join(server.tts.rendered).lower()
+    run(go())
+
+
+@pytest.mark.parametrize("record_auth, moved_to, told", [
+    pytest.param(True, "Glasses", True, id="to-a-mic-with-none"),
+    pytest.param(True, "Webcam", False, id="to-a-mic-with-one"),
+    pytest.param(False, "Glasses", False, id="voice-authentication-off"),
+    pytest.param(True, "", False, id="no-label"),
+])
+def test_a_call_moved_to_a_microphone_with_no_voiceprint_says_so_on_screen_only(
+        tmp_path, clock, record_auth, moved_to, told):
+    mics = ("Desk mic", "Glasses", "Webcam")
+    configure(tmp_path, record_auth=record_auth, pairs=tuple(Pair(mic, "Speakers") for mic in mics))
+    write_voiceprints(tmp_path / "home", ON_THE_DESK, ("Webcam", [0.0, 1.0, 0.0, 0.0]))
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            started = await join(server, ws, "Desk mic")
+            if not record_auth:
+                await gather(ws, started, message("speak_end"))
+                await ws.send_json({"type": "played"})
+                await wait_for(lambda: server.state == "idle")
+            spoken = list(server.tts.rendered)
+            assert not says_there_is_no_voiceprint_here(started)
+
+            await ws.send_json({"type": "call_devices", "input": moved_to, "output": "Speakers"})
+            seen = await round_trip(server, ws)
+            await clock.checked(server)
+            seen += await round_trip(server, ws)
+
+            assert server.call is not None and server.call.pair.input == moved_to
+            assert says_there_is_no_voiceprint_here(seen) is told
+            assert server.tts.rendered == spoken and not any_of(seen, message("speak_start"))
     run(go())
 
 

@@ -1,11 +1,13 @@
 import json
+import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
 
 from orb.audio import SAMPLE_RATE
-from orb.waking import WakeOff, build, load_voiceprint, save_voiceprint, voiceprint_path
+from orb.waking import WakeOff, build, delete_voiceprint, load_voiceprints, save_voiceprint, voiceprint_path
 
 
 
@@ -16,10 +18,28 @@ def frame(first=0.0, second=0.0, third=0.0):
 
 
 HOT, SPEECH, QUIET = frame(first=1.0), frame(second=1.0), frame()
+FIRST_VOICE, SECOND_VOICE, THIRD_VOICE = [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0]
+SAID_BY_FIRST, SAID_BY_SECOND, SAID_BY_THIRD = frame(third=0.1), frame(third=0.6), frame(third=0.3)
 
 
 def fake_section(**kw):
     return {"engine": "fake", "model": "hey_jarvis", "vad": "fake", "voiceprint": "fake", **kw}
+
+
+def write_voiceprints(home, *entries, made="2026-03-04T05:07:00+00:00"):
+    path = voiceprint_path(home, "fake")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    listed = [{"mic": mic, "made": made, "vector": vector} for mic, vector in entries]
+    path.write_text(json.dumps({"engine": "fake", "voiceprints": listed}), encoding="utf-8")
+    return path
+
+
+def kept(home):
+    return [(entry.mic, entry.vector) for entry in load_voiceprints(home, "fake")]
+
+
+def accepted(waker, *said):
+    return [waker.authorized(clip)[0] for clip in said]
 
 
 # ---- building the waker from config ----
@@ -38,7 +58,7 @@ def test_a_waker_is_built_from_the_fake_engines_and_describes_its_phrase(tmp_pat
 
 def test_building_the_waker_passes_what_each_of_its_engines_says_to_the_report(tmp_path):
     said = []
-    save_voiceprint(tmp_path, "fake", [1.0, 0.0, 0.0, 0.0])
+    save_voiceprint(tmp_path, "fake", "Desk mic", FIRST_VOICE)
     waker = build(fake_section(voice_auth=True), tmp_path, report=said.append)
     waker.close()
     assert sorted(said) == ["loading the fake vad engine", "loading the fake voiceprint engine", "loading the fake wake engine"]
@@ -69,32 +89,76 @@ def test_a_wake_engine_that_fails_to_load_is_not_replaced_by_anything(tmp_path):
         build(fake_section(fail=True), tmp_path)
 
 
-def test_voice_auth_with_no_voiceprint_keeps_the_wake_word_off_and_says_how_to_enroll(tmp_path):
-    with pytest.raises(WakeOff, match="no voiceprint is enrolled for fake; run `orb voice enroll`"):
+def test_voice_auth_with_no_voiceprint_keeps_the_wake_word_off_and_says_where_to_enroll(tmp_path):
+    with pytest.raises(WakeOff, match="no voiceprint is enrolled for fake.*Calls"):
         build(fake_section(voice_auth=True), tmp_path)
 
 
 def test_voice_auth_with_a_voiceprint_builds_and_loads_the_voiceprint_engine(tmp_path):
-    save_voiceprint(tmp_path, "fake", [0.0, 0.0, 1.0, 0.0])
+    save_voiceprint(tmp_path, "fake", "Desk mic", SECOND_VOICE)
     waker = build(fake_section(voice_auth=True), tmp_path)
     try:
-        assert waker.voiceprint is not None and waker.enrolled == [0.0, 0.0, 1.0, 0.0]
+        assert waker.voiceprint is not None
         assert waker.describe()["voice_auth"] is True
     finally:
         waker.close()
 
 
-def test_the_voiceprint_file_round_trips(tmp_path):
-    path = save_voiceprint(tmp_path, "fake", [0.5, 0.5])
+def test_each_microphone_keeps_its_own_voiceprint_listed_by_name_without_case(tmp_path):
+    for mic, vector in (("Studio", FIRST_VOICE), ("airpods", SECOND_VOICE), ("Desk", THIRD_VOICE)):
+        path = save_voiceprint(tmp_path, "fake", mic, vector)
     assert path == voiceprint_path(tmp_path, "fake") and path.parent.parent.name == "orb"
-    assert load_voiceprint(tmp_path, "fake") == [0.5, 0.5]
-    path.write_text("{nope", encoding="utf-8")
-    assert load_voiceprint(tmp_path, "fake") is None
+    assert kept(tmp_path) == [("airpods", SECOND_VOICE), ("Desk", THIRD_VOICE), ("Studio", FIRST_VOICE)]
+
+    before = datetime.now(timezone.utc) - timedelta(seconds=1)
+    save_voiceprint(tmp_path, "fake", "Desk", FIRST_VOICE)
+
+    assert kept(tmp_path) == [("airpods", SECOND_VOICE), ("Desk", FIRST_VOICE), ("Studio", FIRST_VOICE)]
+    made = datetime.fromisoformat(load_voiceprints(tmp_path, "fake")[1].made)
+    assert before <= made <= datetime.now(timezone.utc) + timedelta(seconds=1)
+
+    delete_voiceprint(tmp_path, "fake", "Desk")
+
+    assert kept(tmp_path) == [("airpods", SECOND_VOICE), ("Studio", FIRST_VOICE)]
+
+
+@pytest.mark.parametrize("content", [None, "{nope", "[1]", '{"engine": "fake", "voiceprints": 5}'],
+                         ids=["missing", "not-json", "not-an-object", "not-a-list"])
+def test_a_missing_or_damaged_voiceprint_file_holds_no_voiceprint(tmp_path, content):
+    path = voiceprint_path(tmp_path, "fake")
+    if content is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(content, encoding="utf-8")
+    assert load_voiceprints(tmp_path, "fake") == []
+
+
+def test_an_older_one_vector_file_is_an_unnamed_microphones_voiceprint_and_is_kept_when_another_is_added(tmp_path):
+    path = voiceprint_path(tmp_path, "fake")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"engine": "fake", "vector": SECOND_VOICE}), encoding="utf-8")
+    written = datetime(2020, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
+    os.utime(path, (written.timestamp(), written.timestamp()))
+
+    (old,) = load_voiceprints(tmp_path, "fake")
+
+    assert (old.mic, old.vector) == ("", SECOND_VOICE)
+    assert datetime.fromisoformat(old.made).utcoffset() is not None and datetime.fromisoformat(old.made) == written
+    waker = build(fake_section(voice_auth=True), tmp_path)
+    try:
+        assert accepted(waker, SAID_BY_SECOND, SAID_BY_FIRST) == [True, False]
+
+        save_voiceprint(tmp_path, "fake", "Desk mic", FIRST_VOICE)
+
+        first, added = load_voiceprints(tmp_path, "fake")
+        assert first == old and (added.mic, added.vector) == ("Desk mic", FIRST_VOICE)
+        assert accepted(waker, SAID_BY_SECOND, SAID_BY_FIRST) == [True, True]
+    finally:
+        waker.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
 def test_the_voiceprint_file_is_the_users_only(tmp_path):
-    path = save_voiceprint(tmp_path, "fake", [0.5, 0.5])
+    path = save_voiceprint(tmp_path, "fake", "Desk mic", FIRST_VOICE)
     assert (path.stat().st_mode & 0o077) == 0
 
 
@@ -158,14 +222,34 @@ def test_without_voice_auth_every_clip_is_authorized(waker):
     assert waker.authorized(np.zeros(SAMPLE_RATE, dtype=np.float32)) == (True, None)
 
 
-def test_with_voice_auth_the_enrolled_voice_passes_and_another_is_refused(tmp_path):
-    save_voiceprint(tmp_path, "fake", [0.0, 0.0, 1.0, 0.0])
+def test_the_wake_word_accepts_a_voice_matching_any_microphones_voiceprint_and_no_other(tmp_path):
+    write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE), ("Glasses", SECOND_VOICE))
     waker = build(fake_section(voice_auth=True), tmp_path)
     try:
-        mine, theirs = frame(third=0.6), frame(third=0.1)
-        assert waker.authorized(mine) == (True, pytest.approx(1.0))
-        ok, similarity = waker.authorized(theirs)
-        assert ok is False and similarity == pytest.approx(0.0)
+        assert waker.authorized(SAID_BY_FIRST) == (True, pytest.approx(1.0))
+        assert waker.authorized(SAID_BY_SECOND) == (True, pytest.approx(1.0))
+        assert waker.authorized(SAID_BY_THIRD) == (False, pytest.approx(0.0))
+    finally:
+        waker.close()
+
+
+def test_a_running_wake_word_follows_voiceprints_added_and_deleted_in_the_file(tmp_path):
+    path = write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE))
+    waker = build(fake_section(voice_auth=True), tmp_path)
+    try:
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [True, False]
+
+        write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE), ("Glasses", SECOND_VOICE))
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [True, True]
+
+        write_voiceprints(tmp_path, ("Glasses", SECOND_VOICE))
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [False, True]
+
+        write_voiceprints(tmp_path)
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [False, False]
+
+        path.write_text("{nope", encoding="utf-8")
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [False, False]
     finally:
         waker.close()
 
@@ -178,5 +262,5 @@ def test_strip_takes_the_phrase_off_the_front_of_what_was_heard(waker):
 def test_a_voiceprint_file_is_named_only_after_a_plain_engine_name(tmp_path, engine):
     engine = engine.format(tmp=tmp_path)
     with pytest.raises(ValueError, match="not a plain folder name"):
-        save_voiceprint(tmp_path, engine, [1.0])
+        save_voiceprint(tmp_path, engine, "Desk mic", [1.0])
     assert not any(tmp_path.rglob("*.json"))
