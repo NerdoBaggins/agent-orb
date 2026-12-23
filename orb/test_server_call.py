@@ -250,7 +250,7 @@ async def by_the_control(server, ws, clock):
 
 
 async def by_frames_stopping(server, ws, clock):
-    clock.advance(9.9)
+    clock.advance(19.9)
     await clock.checked(server)
     assert server.call is not None
     clock.advance(0.2)
@@ -264,7 +264,7 @@ async def by_the_detector_dying(server, ws, clock):
 
 
 async def by_the_idle_timeout(server, ws, clock):
-    seen = await mic_open_for(server, ws, clock, 9.0)
+    seen = await mic_open_for(server, ws, clock, 29.0)
     assert server.call is not None
     return seen + await mic_open_for(server, ws, clock, 2.0)
 
@@ -281,7 +281,7 @@ async def by_saying_end_call(server, ws, clock):
     by_the_control, by_frames_stopping, by_the_detector_dying, by_the_idle_timeout, by_saying_end_call,
 ])
 def test_every_way_a_call_ends_sounds_the_end_releases_its_detector_and_gives_back_push_to_talk(tmp_path, clock, end):
-    configure(tmp_path, call={"idle_s": 10})
+    configure(tmp_path, call={"idle_s": 30})
 
     async def go():
         server = server_for(tmp_path)
@@ -357,7 +357,7 @@ def test_frames_held_back_by_a_slow_message_on_the_calls_socket_do_not_end_it(tm
         during = []
 
         async def slow(place):
-            clock.advance(10.0)
+            clock.advance(20.0)
             await clock.checked(server)
             during.append(server.call is not None)
 
@@ -369,12 +369,12 @@ def test_frames_held_back_by_a_slow_message_on_the_calls_socket_do_not_end_it(tm
             await wait_for(lambda: during)
             await clock.checked(server)
             assert during == [True] and server.call is not None
-            clock.advance(10.1)
+            clock.advance(20.1)
             await wait_for(lambda: server.call is None)
     run(go())
 
 
-def test_a_call_outlasts_just_under_ten_seconds_without_audio_and_ends_just_after(tmp_path, clock):
+def test_a_call_outlasts_just_under_twenty_seconds_without_audio_and_ends_just_after(tmp_path, clock):
     configure(tmp_path)
 
     async def go():
@@ -383,7 +383,7 @@ def test_a_call_outlasts_just_under_ten_seconds_without_audio_and_ends_just_afte
             ws, _ = await window(c)
             await start_call(server, ws)
 
-            clock.advance(9.9)
+            clock.advance(19.9)
             await clock.checked(server)
             assert server.call is not None
             clock.advance(0.2)

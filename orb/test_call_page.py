@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 
 import numpy as np
 import pytest
@@ -773,6 +774,46 @@ def test_an_open_abandoned_while_its_worklet_loads_leaves_its_mic_off_at_once_an
         assert await page.evaluate(LIVE_MICS) == [False, False, True]
         await server.end_call(server.call)
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_each_reopen_of_the_calls_mic_is_logged_with_how_it_ended_and_a_burst_of_device_changes_once(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    def logged(pattern):
+        return [m["text"] for m in of_type(received, "log") if re.fullmatch(pattern, m["text"])]
+
+    async def until_logged(pattern):
+        await wait_for(lambda: logged(pattern), ENGINE_WAIT_S)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        assert not logged("call mic.*")
+
+        await a_burst_of_device_changes(page, server)
+        await until_logged(r'call mic: opened in \d+ ms, muted=false, ".+"')
+        assert len(logged("call mic: devicechange")) == 1 and logged("call mic: started")
+
+        await page.evaluate(NO_MIC_IS_FOUND)
+        await the_mic_ends(page, server)
+        await until_logged(r"call mic: failed in \d+ ms, NotFoundError: gone")
+        await page.evaluate("window.letMicsBeFound()")
+        await frames_arrive_again(sizes)
+
+        await page.evaluate(HOLD_MICS_BACK)
+        opened = await page.evaluate("window.mics.length")
+        await the_mic_ends(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=opened + 1, timeout=5000)
+        await page.evaluate("window.skew += 3000")
+        await until_logged(r"call mic: abandoned after \d+ ms")
+        await page.evaluate("window.letMicsOpen()")
+        await until_logged(r'call mic: late, opened in \d+ ms, muted=false, ".+"')
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
