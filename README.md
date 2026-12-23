@@ -290,15 +290,17 @@ audio from the microphone. Until then the window keeps trying to get one back, a
 A call needs the speech engines loaded and the browser's microphone, so it is refused while
 [server capture](#server-capture) is on. The wake word does not listen during a call.
 
-**During a call.** What you say while the agent works is sent when its turn ends. Saying only "stop" or "cancel" stops
-the speech and the agent's turn, as do the Stop button, the round button and Space. `Escape` ends the speech and does
-not stop the agent. A "stop" or "end call" acts once you have been quiet for `wake.silence_s`. `M` mutes and unmutes
-the microphone, and the window says `mic muted`; `Mute` in the menu still silences the orb.
+**During a call.** What you say while the agent works is sent when its turn ends. Saying only "stop" (once or several
+times) or "cancel" stops the speech and the agent's turn, as do the Stop button, the round button and Space. `Escape`
+ends the speech and does not stop the agent. A "stop" or "end call" acts once you have been quiet for
+`wake.silence_s`. `M` mutes and unmutes the microphone, and the window says `mic muted`; `Mute` in the menu still
+silences the orb.
 
 **Talking over a reply.** On a microphone and speaker that have passed the echo test, start talking and the reply
 pauses. A cough, or only "okay", "yeah", "right", "mm-hm" or "uh-huh", lets it carry on from where it was. Anything
-else drops the rest of the reply and is sent; with `answer only to my voice` on, another voice lets it carry on. A
-voice or a television nearby can hold a reply paused.
+else drops the rest of the reply and is sent. With `answer only to my voice` on, a voice the orb does not recognize
+lets it carry on, and the window says so; but if the words include "stop" or "cancel", the speech ends, as with
+`Escape`: nothing is sent and the agent is not stopped. A voice or a television nearby can hold a reply paused.
 
 **The echo test** checks that the microphone does not hear the orb. Choose the microphone and speaker you will use as
 the system's defaults, open the settings panel, press `Run the echo test` and stay quiet while it reads a short

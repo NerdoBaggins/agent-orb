@@ -22,7 +22,8 @@ ECHO_MATCH_PERCENT = 70
 LATE_ECHO_S = 1.0
 NOT_WORDS = frozenset({"uh", "um", "hum", "hmm"})
 ACKNOWLEDGEMENTS = re.compile(r"okay|ok|yeah|right|m+h+m+|u+hh+u+h+")
-STOP_COMMANDS = frozenset({"stop", "stopstop", "cancel"})
+STOP_COMMAND = re.compile(r"(stop)+|cancel")
+STOP_WORDS = frozenset({"stop", "cancel"})
 END_COMMANDS = frozenset({"endcall", "endthecall", "hangup", "andcall", "andthecall", "endcoal", "andcoal", "andcool",
                           "endcool"})
 ECHO_PASSAGE = ("The tide comes in slowly across the bay, and the small boats turn to face it. "
@@ -131,6 +132,8 @@ class Verdict(Enum):
     STOP = auto()
     END_CALL = auto()
     SPEECH = auto()
+    REFUSED = auto()
+    REFUSED_STOP = auto()
 
 
 def words_of(text: str) -> list[str]:
@@ -142,7 +145,7 @@ def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
     if NOT_WORDS.issuperset(words):
         return Verdict.NO_WORDS
     utterance = "".join(words)
-    if utterance in STOP_COMMANDS:
+    if STOP_COMMAND.fullmatch(utterance):
         return Verdict.STOP
     if utterance in END_COMMANDS:
         return Verdict.END_CALL
@@ -151,6 +154,10 @@ def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
     if ACKNOWLEDGEMENTS.fullmatch(utterance):
         return Verdict.ACKNOWLEDGEMENT
     return Verdict.SPEECH
+
+
+def refused_over_a_reply(text: str) -> Verdict:
+    return Verdict.REFUSED if STOP_WORDS.isdisjoint(words_of(text)) else Verdict.REFUSED_STOP
 
 
 def prompts_while_silent(judged: Verdict, since_reply_s: float) -> bool:
