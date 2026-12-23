@@ -66,6 +66,7 @@ RECAPTURE_MAX_S = 30.0
 INTERRUPT_SETTLE_S = 3.0
 ENROLL_SPOKEN = "I will learn your voice: hold the talk button and read each phrase."
 ENROLL_OVER = {"type": "enroll", "done": True}
+TALK_POLL_S = 0.05
 CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "call_offer", "speak_paused",
                  "echo_test", "echo_test_ready", "echo_test_end")
 PREROLL_FRAMES = 4
@@ -2005,12 +2006,20 @@ class OrbServer:
     def voiceprint_engine_name(self) -> str:
         return (self.config["wake"] or {}).get("voiceprint", "resemblyzer")
 
-    async def begin_enrolling(self) -> None:
+    def claim_enrollment(self) -> dict:
         if self.call is not None or self.calls_loading:
             raise calling.Refused("end the call before enrolling; during a call the phrases would be sent as prompts")
-        enrollment = self.enrolling = {"engine": self.voiceprint_engine_name(), "embeddings": [], "ready": False}
+        if self.enrolling is not None and self.enrolling["saving"]:
+            raise calling.Refused("the voiceprint just read is still being saved")
+        self.enrolling = {"engine": self.voiceprint_engine_name(), "embeddings": [], "ready": False, "saving": False}
         self.end_echo_test("voice enrollment started")
-        await self.broadcast({"type": "enroll", **self.enroll_snapshot()})
+        return self.enrolling
+
+    async def begin_enrolling(self) -> None:
+        await self.run_enrollment(self.claim_enrollment())
+
+    async def run_enrollment(self, enrollment: dict) -> None:
+        await self.broadcast({"type": "enroll", "loading": True})
         try:
             await self.open_enrollment(enrollment)
         except calling.Refused:
@@ -2027,6 +2036,8 @@ class OrbServer:
                 if self.enrolling is not enrollment:
                     return
                 raise calling.Refused(str(e))
+        while self.enrolling is enrollment and (self.recording is not None or self.hearing):
+            await asyncio.sleep(TALK_POLL_S)
         if self.enrolling is not enrollment:
             if loaded is not self.enroll_engine:
                 await asyncio.to_thread(loaded.close)
@@ -2056,7 +2067,7 @@ class OrbServer:
         await self.set_state(self.resume_state())
 
     async def cancel_enrolling(self) -> None:
-        if self.enrolling is None:
+        if self.enrolling is None or self.enrolling["saving"]:
             return
         self.drop_enrollment()
         self.recording = None
@@ -2079,13 +2090,19 @@ class OrbServer:
         if engine.failure or engine.name != enrollment["engine"]:
             await self.stop_enrolling(f"the voiceprint engine failed ({engine.failure or engine.fallback_reason}); nothing was saved")
             return
-        self.enrolling["embeddings"].append(vector.tolist())
-        if len(self.enrolling["embeddings"]) < len(ENROLL_PHRASES):
+        embeddings = [*enrollment["embeddings"], vector.tolist()]
+        if len(embeddings) < len(ENROLL_PHRASES):
+            enrollment["embeddings"] = embeddings
             await self.broadcast({"type": "enroll", **self.enroll_snapshot()})
         else:
+            enrollment["saving"] = True
+            try:
+                path = await asyncio.to_thread(waking.save_voiceprint, self.home, enrollment["engine"],
+                                               voiceprint_from(embeddings))
+            except OSError as e:
+                await self.stop_enrolling(f"the voiceprint could not be saved: {e}")
+                return
             self.enrolling = None
-            path = await asyncio.to_thread(waking.save_voiceprint, self.home, enrollment["engine"],
-                                           voiceprint_from(enrollment["embeddings"]))
             offer = self.offer if self.offer is not None and self.offer.accepted else None
             if offer:
                 use = "the call will answer only to this voice"
@@ -2649,14 +2666,20 @@ class OrbServer:
         if await asyncio.to_thread(waking.load_voiceprint, self.home, self.voiceprint_engine_name()) is not None:
             await self.settle_offer(offer, voice_auth=True)
             return
-        self.spawn(self.enroll_for_the_offer())
-
-    async def enroll_for_the_offer(self) -> None:
         try:
-            await self.begin_enrolling()
+            self.spawn(self.enroll_for_the_offer(self.claim_enrollment()))
         except calling.Refused as e:
-            self.offer = None
-            await self.notify("error", f"enrollment did not start: {e}")
+            await self.refuse_the_offer(e)
+
+    async def enroll_for_the_offer(self, enrollment: dict) -> None:
+        try:
+            await self.run_enrollment(enrollment)
+        except calling.Refused as e:
+            await self.refuse_the_offer(e)
+
+    async def refuse_the_offer(self, why: calling.Refused) -> None:
+        self.offer = None
+        await self.notify("error", f"enrollment did not start: {why}")
 
     async def settle_offer(self, offer: CallOffer, voice_auth: bool) -> None:
         self.offer = None
@@ -2673,7 +2696,7 @@ class OrbServer:
         offered = self.offer if self.offer is not None and self.offer.window is window else None
         if offered is not None:
             self.offer = None
-        if self.enrolling is not None and offered is not None and offered.accepted:
+        if self.enrolling is not None and not self.enrolling["saving"] and offered is not None and offered.accepted:
             self.enrolling = self.recording = None
             self.spawn(self.report_abandoned_enrollment())
 
