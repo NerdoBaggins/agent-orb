@@ -568,9 +568,20 @@ async def the_mics_device_goes_away(page, server):
     }""")
 
 
+async def a_burst_of_device_changes(page, server):
+    await page.evaluate("() => [1, 2, 3].forEach(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))")
+
+
+def device_names(received):
+    return [{"input": m["input"], "output": m["output"]} for m in of_type(received, "call_devices")]
+
+
+UNNAMED = {"input": "", "output": ""}
+
+
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize("change", [the_default_device_changes, the_mics_device_goes_away],
-                         ids=["default-changes", "mic-device-goes-away"])
+@pytest.mark.parametrize("change", [the_default_device_changes, the_mics_device_goes_away, a_burst_of_device_changes],
+                         ids=["default-changes", "mic-device-goes-away", "burst"])
 def test_a_device_change_during_a_call_reopens_the_mic_and_sends_the_devices_without_ending_the_call(tmp_path, change):
     server = call_server(tmp_path)
     received = messages_to(server)
@@ -582,11 +593,11 @@ def test_a_device_change_during_a_call_reopens_the_mic_and_sends_the_devices_wit
 
         await change(page, server)
 
-        await wait_for(lambda: of_type(received, "call_devices") or of_type(received, "call_end"), ENGINE_WAIT_S)
-        await outlast(page, 1.0)
+        await wait_for(lambda: len(of_type(received, "call_devices")) >= 2 or of_type(received, "call_end"),
+                       ENGINE_WAIT_S)
+        await outlast(page, 3.0)
         assert not of_type(received, "call_end") and server.call is not None
-        (sent,) = of_type(received, "call_devices")
-        assert {"input": sent["input"], "output": sent["output"]} == await page.evaluate(DEFAULT_LABELS)
+        assert device_names(received) == [UNNAMED, await page.evaluate(DEFAULT_LABELS)]
         assert await page.evaluate("window.mics.length") == 2
         assert await page.evaluate("window.mics[0].stream.getTracks()[0].readyState") == "ended"
         assert await page.evaluate("window.mics[1].audio") == {**TODAYS_MIC, "autoGainControl": False}
@@ -615,7 +626,97 @@ def test_a_mic_that_cannot_be_reopened_after_a_device_change_ends_the_call(tmp_p
         await call_is_over(page, server)
         await heard(page, "start", "end")
         assert [m["cause"] for m in of_type(received, "call_end")] == ["mic"]
-        assert not of_type(received, "call_devices")
+        assert device_names(received) == [UNNAMED]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+THE_MIC_STOPS_SENDING = "() => window.orbPage.ptt.ctx.suspend()"
+
+
+@pytest.mark.timeout(60)
+def test_a_call_mic_that_stops_sending_is_reopened_again_and_again_without_ending_the_call(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+
+        for opened in (2, 3):
+            await page.evaluate(THE_MIC_STOPS_SENDING)
+            await page.wait_for_function("(opened) => window.mics.length === opened", arg=opened, timeout=5000)
+            sizes.clear()
+            await wait_for(lambda: len(sizes) >= 5, ENGINE_WAIT_S)
+
+        assert not of_type(received, "call_end") and server.call is not None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_silent_muted_call_holding_a_reply_keeps_its_mic_while_frames_still_arrive(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+
+        await page.evaluate("() => { window.mics.at(-1).stream.getAudioTracks()[0].enabled = false; }")
+        await page.keyboard.press("KeyM")
+        await shown(page, "call-muted")
+        await server.broadcast({"type": "speak_pause"})
+        await outlast(page, 2.0)
+
+        assert await page.evaluate("window.mics.length") == 1
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+NAMED_DEVICES = """(names) => {
+  window.names = names;
+  navigator.mediaDevices.enumerateDevices = async () => ["audioinput", "audiooutput"].map(
+    (kind, i) => ({ kind, deviceId: "default", label: window.names[i] }));
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_names_that_change_after_the_devices_settle_are_read_again_and_sent(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(NAMED_DEVICES, ["Old mic", "Old speaker"])
+
+        await the_default_device_changes(page, server)
+        await wait_for(lambda: len(device_names(received)) == 2, ENGINE_WAIT_S)
+        await page.evaluate("window.names = ['New mic', 'New speaker']")
+
+        await wait_for(lambda: len(device_names(received)) == 3, ENGINE_WAIT_S)
+        assert device_names(received) == [UNNAMED, {"input": "Old mic", "output": "Old speaker"},
+                                          {"input": "New mic", "output": "New speaker"}]
+        assert "can't tell" not in await page.text_content("#notice")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_devices_that_stay_without_names_are_said_to_leave_the_call_listening_between_replies(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(NAMED_DEVICES, ["", ""])
+
+        await the_default_device_changes(page, server)
+
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes(\"can't tell\")",
+                                     timeout=10000)
+        assert not server.call.talk_over
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
@@ -1031,6 +1132,85 @@ def test_the_echo_test_button_opens_the_mic_as_each_pass_needs_and_gives_it_back
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
+QUESTION_GONE = "() => document.getElementById('echo-headphones').hidden"
+
+
+async def asked_about_headphones(page, server, received):
+    await open_settings(page)
+    await page.click(setting("echo-test"))
+    await wait_for(lambda: of_type(received, "echo_test"), ENGINE_WAIT_S)
+    await server.broadcast({"type": "echo_test", "phase": "unheard"})
+    await shown(page, "echo-headphones")
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("button, heard", [("echo-headphones-yes", True), ("echo-headphones-no", False)],
+                         ids=["yes", "no"])
+def test_the_headphones_question_is_answered_with_the_current_devices_once_the_mic_is_given_back(tmp_path, button, heard):
+    server = call_server(tmp_path)
+    received = echo_messages_to(server)
+
+    async def act(page):
+        await watched(page)
+        await asked_about_headphones(page, server, received)
+        assert "headphones" in await page.text_content(setting("echo-test-status"))
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+        await page.click(setting(button))
+
+        await wait_for(lambda: of_type(received, "echo_test_headphones"), ENGINE_WAIT_S)
+        assert of_type(received, "echo_test_headphones") == [
+            {"type": "echo_test_headphones", "heard": heard, **await page.evaluate(DEFAULT_LABELS)}]
+        assert await page.evaluate(QUESTION_GONE)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_headphones_question_for_a_test_this_window_is_not_running_is_not_shown(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await server.broadcast({"type": "echo_test", "phase": "unheard"})
+        await server.broadcast({"type": "notice", "level": "info", "text": "after it"})
+        await text_becomes(page, "#notice", "after it")
+
+        assert await page.evaluate(QUESTION_GONE)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+async def a_call_is_asked_for(page, server):
+    (window,) = server.sockets
+    await server.request_call(window)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("ending, withdrawn", [
+    pytest.param(the_settings_are_closed, 1, id="settings-closed"),
+    pytest.param(lambda page, server, received: the_default_device_changes(page, server), 1, id="devices-change"),
+    pytest.param(lambda page, server, received: a_call_is_asked_for(page, server), 1, id="call-starts"),
+    pytest.param(the_connection_is_lost, 0, id="connection-lost"),
+    pytest.param(lambda page, server, received: page.click(setting("echo-test")), 0, id="run-again"),
+])
+def test_the_headphones_question_goes_away_unanswered(tmp_path, ending, withdrawn):
+    server = call_server(tmp_path)
+    received = echo_messages_to(server)
+
+    async def act(page):
+        await asked_about_headphones(page, server, received)
+        received.clear()
+
+        await ending(page, server, received)
+
+        await page.wait_for_function(QUESTION_GONE, timeout=5000)
+        await everything_sent_is_handled(page, server)
+        assert len(of_type(received, "echo_test_end")) == withdrawn
+        assert not of_type(received, "echo_test_headphones")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
 LONG_SPEECH = "one two three four five six seven eight nine ten"
 STOPPER = ("stopper", "<button id='stop-speech' onclick='orb.stop()'>Stop speaking</button>")
 
@@ -1418,7 +1598,7 @@ def test_a_call_that_ends_while_its_mic_reopens_hears_nothing_more_from_the_page
 
         await settle_after_letting_mics_open(page)
 
-        assert not of_type(received, "call_devices") and not of_type(received, "call_end")
+        assert device_names(received) == [UNNAMED] and not of_type(received, "call_end")
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
