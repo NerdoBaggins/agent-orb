@@ -1644,10 +1644,9 @@ MIC_PAIR = PASSED[0]
     pytest.param((MIC_PAIR,), 10, 0, "passed", (MIC_PAIR,), id="passed-again-is-recorded-once"),
     pytest.param((OTHER_PAIR,), 10, 8, "echo", (OTHER_PAIR,), id="leaked"),
     pytest.param((OTHER_PAIR, MIC_PAIR), 10, 8, "echo", (OTHER_PAIR,), id="leaked-on-a-recorded-pair-removes-it"),
-    pytest.param((), 7, None, "quiet", (), id="speaker-too-quiet"),
 ])
 def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancellation_and_unheard_with_it(
-        tmp_path, recorded, uncancelled, cancelled, says, passed_after):
+        tmp_path, caplog, recorded, uncancelled, cancelled, says, passed_after):
     configure(tmp_path, pairs=recorded)
 
     async def go():
@@ -1655,17 +1654,132 @@ def test_the_echo_test_records_a_pair_only_when_the_orb_is_loud_without_cancella
         async with await client_for(server) as c:
             ws, _ = await window(c)
 
-            result, seen = await echo_test_run(server, ws, uncancelled, cancelled)
+            with caplog.at_level("INFO", logger="orb"):
+                result, seen = await echo_test_run(server, ws, uncancelled, cancelled)
+
+            assert f"echo test with 'Mic' and 'Speakers': {result}" in caplog.messages
 
             assert result == "passed" if says == "passed" else says in result.lower() and "passed" not in result.lower()
             assert record_of(tmp_path).echo_passed == passed_after
             passage = server.tts.rendered
-            if cancelled is None:
-                assert not any_of(seen, echo("cancelled"))
-            else:
-                assert passage and passage[:len(passage) // 2] == passage[len(passage) // 2:]
+            assert passage and passage[:len(passage) // 2] == passage[len(passage) // 2:]
             await wait_for(lambda: server.state == "idle")
             assert server.link.sent == [] and server.stt.received == []
+    run(go())
+
+
+async def unheard(server, ws, pair=MIC_PAIR):
+    await ask_for_an_echo_test(ws, pair)
+    seen = await passage_heard_as(server, ws, "uncancelled", 7)
+    return await gather(ws, seen, echo("unheard"))
+
+
+async def say_heard_in_headphones(ws, heard, pair=MIC_PAIR):
+    await ws.send_json({"type": "echo_test_headphones", "heard": heard, "input": pair.input, "output": pair.output})
+
+
+@pytest.mark.parametrize("heard, current, says, passed_after", [
+    pytest.param(True, MIC_PAIR, "passed", (OTHER_PAIR, MIC_PAIR), id="yes"),
+    pytest.param(False, MIC_PAIR, "too quiet", (OTHER_PAIR,), id="no"),
+    pytest.param(True, Pair("Built-in", "Built-in"), "changed", (OTHER_PAIR,), id="yes-after-the-devices-changed"),
+])
+def test_an_unheard_first_passage_is_asked_about_and_only_yes_on_the_tested_pair_passes_it(
+        tmp_path, caplog, heard, current, says, passed_after):
+    configure(tmp_path, pairs=(OTHER_PAIR,))
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            seen = await unheard(server, ws)
+            assert not any_of(seen, echo("done")) and not any_of(seen, echo("cancelled"))
+
+            with caplog.at_level("INFO", logger="orb"):
+                await say_heard_in_headphones(ws, heard, current)
+                result = await result_of(ws, [])
+
+            assert says in result and record_of(tmp_path).echo_passed == passed_after
+            assert f"echo test with {MIC_PAIR.input!r} and {MIC_PAIR.output!r}: {result}" in caplog.messages
+    run(go())
+
+
+async def the_question_was_never_asked(server, c, ws, other):
+    return ws
+
+
+async def another_window_was_asked(server, c, ws, other):
+    await unheard(server, ws)
+    return other
+
+
+async def the_settings_page_closed_on_it(server, c, ws, other):
+    await unheard(server, ws)
+    await ws.send_json({"type": "echo_test_end"})
+    return ws
+
+
+async def a_call_started_over_it(server, c, ws, other):
+    await unheard(server, ws)
+    await start_call(server, other)
+    await gather(ws, [], echo("done"))
+    return ws
+
+
+async def an_enrollment_started_over_it(server, c, ws, other):
+    await unheard(server, ws)
+    await c.post("/enroll", params={"token": TOKEN}, json={})
+    await gather(ws, [], echo("done"))
+    return ws
+
+
+async def the_test_was_run_again(server, c, ws, other):
+    await unheard(server, ws)
+    await ask_for_an_echo_test(ws)
+    await gather(ws, [], echo("uncancelled"))
+    return ws
+
+
+async def the_test_was_run_in_another_window(server, c, ws, other):
+    await unheard(server, ws)
+    await ask_for_an_echo_test(other)
+    await gather(ws, [], echo("done"))
+    return ws
+
+
+@pytest.mark.parametrize("arrange", [
+    the_question_was_never_asked, another_window_was_asked, the_settings_page_closed_on_it, a_call_started_over_it,
+    an_enrollment_started_over_it, the_test_was_run_again, the_test_was_run_in_another_window,
+])
+def test_a_yes_with_no_headphones_question_open_for_that_window_records_nothing(tmp_path, arrange):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            answering = await arrange(server, c, ws, other)
+
+            await say_heard_in_headphones(answering, True)
+            seen = await round_trip(server, answering)
+
+            assert record_of(tmp_path).echo_passed == ()
+            assert not any(echo("done")(m) and m["result"] == "passed" for m in seen)
+    run(go())
+
+
+def test_the_headphones_question_is_dropped_when_its_window_goes(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await unheard(server, ws)
+
+            await ws.close()
+
+            await wait_for(lambda: not server.sockets and server.unheard is None)
     run(go())
 
 
