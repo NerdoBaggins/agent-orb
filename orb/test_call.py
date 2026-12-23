@@ -116,6 +116,7 @@ ASKING = 3
     ("mm hm", "ACKNOWLEDGEMENT"), ("M-M-H-M.", "ACKNOWLEDGEMENT"), ("Uh-huh.", "ACKNOWLEDGEMENT"),
     ("uh huh", "ACKNOWLEDGEMENT"), ("U-H-H-U-H", "ACKNOWLEDGEMENT"),
     ("Stop.", "STOP"), ("STOP!", "STOP"), ("Stop, stop.", "STOP"), ("Cancel.", "STOP"),
+    ("Stop, stop, stop.", "STOP"), ("stop stop stop stop stop", "STOP"), ("Nonstop.", "SPEECH"), ("Stopping.", "SPEECH"),
     ("End call.", "END_CALL"), ("Endcall", "END_CALL"), ("End the call!", "END_CALL"), ("Hang up.", "END_CALL"),
     ("And call.", "END_CALL"), ("And the call.", "END_CALL"), ("End coal.", "END_CALL"), ("And coal.", "END_CALL"),
     ("And cool.", "END_CALL"), ("End cool.", "END_CALL"),
@@ -126,6 +127,15 @@ ASKING = 3
 def test_a_transcript_is_judged_as_noise_echo_acknowledgement_a_whole_utterance_command_or_speech(text, verdict):
     reply_that_says_stop = ("Stop.", *REPLY)
     assert call.verdict(text, reply_that_says_stop, ASKING + 1) == call.Verdict[verdict]
+
+
+@pytest.mark.parametrize("text, asks_to_stop", [
+    ("Please stop now.", True), ("STOP it!", True), ("Cancel that.", True), ("Okay, stop.", True),
+    ("I am stopping there.", False), ("It rained nonstop.", False), ("The build was cancelled.", False),
+    ("Delete the release branch.", False),
+])
+def test_a_refused_voice_over_a_reply_asks_to_stop_only_with_stop_or_cancel_as_a_whole_word(text, asks_to_stop):
+    assert call.refused_over_a_reply(text) is (call.Verdict.REFUSED_STOP if asks_to_stop else call.Verdict.REFUSED)
 
 
 @pytest.mark.parametrize("text, playing, echo", [
