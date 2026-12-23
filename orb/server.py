@@ -2981,7 +2981,7 @@ class OrbServer:
                 if not trouble:
                     log.info("voice refused: %.1fs, %d words", clip.samples.size / SAMPLE_RATE, len(words_of(text)))
                     if clip.over_reply:
-                        judged = refused_over_a_reply(text)
+                        judged = refused_over_a_reply(text, self.reply_sentences, self.playing_sentence())
                 return None, judged, trouble
         return text, judged, None
 

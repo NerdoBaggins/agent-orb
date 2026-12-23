@@ -300,7 +300,8 @@ silences the orb.
 pauses. A cough, or only "okay", "yeah", "right", "mm-hm" or "uh-huh", lets it carry on from where it was. Anything
 else drops the rest of the reply and is sent. With `answer only to my voice` on, a voice the orb does not recognize
 lets it carry on, and the window says so; but if the words include "stop" or "cancel", the speech ends, as with
-`Escape`: nothing is sent and the agent is not stopped. A voice or a television nearby can hold a reply paused.
+`Escape`: nothing is sent and the agent is not stopped. A "stop" or "cancel" among other words does not count when the
+sentence being read, or the one before it, says that word. A voice or a television nearby can hold a reply paused.
 
 **The echo test** checks that the microphone does not hear the orb. Choose the microphone and speaker you will use as
 the system's defaults, open the settings panel, press `Run the echo test` and stay quiet while it reads a short
