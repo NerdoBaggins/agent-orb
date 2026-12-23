@@ -158,7 +158,8 @@ def verdict(text: str, sentences: Sequence[str], playing: int) -> Verdict:
 
 
 def refused_over_a_reply(text: str, sentences: Sequence[str], playing: int) -> Verdict:
-    being_said = words_of(" ".join(sentences[max(playing - 1, 0):playing + 1]))
+    first = max(playing - 1, 0) if playing < len(sentences) else 0
+    being_said = words_of(" ".join(sentences[first:playing + 1]))
     asked = (STOP_WORDS & set(words_of(text))) - set(being_said)
     return Verdict.REFUSED_STOP if asked else Verdict.REFUSED
 
