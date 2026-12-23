@@ -85,16 +85,38 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     if (orb.wake) ptt.ensure();
   }
 
+  function closeQuestion(status) {
+    if ($("echo-headphones").hidden) return false;
+    $("echo-headphones").hidden = true;
+    echoStatus(status);
+    return true;
+  }
+
   function cancelEcho(status) {
+    if (echo) {
+      send({ type: "echo_test_end" });
+      endEcho(status);
+    } else if (closeQuestion(status)) {
+      send({ type: "echo_test_end" });
+    }
+  }
+
+  function askAboutHeadphones() {
     if (!echo) return;
-    send({ type: "echo_test_end" });
-    endEcho(status);
+    endEcho("The microphone did not hear that. Did you hear it in headphones?");
+    $("echo-headphones").hidden = false;
+  }
+
+  async function answerHeadphones(heard) {
+    $("echo-headphones").hidden = true;
+    send({ type: "echo_test_headphones", heard, ...(await defaultDeviceLabels()) });
   }
 
   async function startEcho() {
     if (echo || !connected()) return;
     if (own || orb.call?.on) { echoStatus("End the call before running the echo test."); return; }
     if (orb.serverCapture) { echoStatus("The echo test needs this window's microphone."); return; }
+    $("echo-headphones").hidden = true;
     const test = echo = { phase: null, sending: false };
     $("echo-test").disabled = true;
     echoStatus("Stay quiet. The orb reads a short passage twice and listens for itself.");
@@ -122,6 +144,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   function echoDone(result) {
     const text = result === "passed"
       ? "The echo test passed: you can talk over replies on this microphone and speaker." : result;
+    $("echo-headphones").hidden = true;
     if (echo) endEcho(text);
     else echoStatus(text);
   }
@@ -238,6 +261,8 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   setting("call-voice-auth", "voice_auth", (input) => input.checked);
   setting("call-idle", "idle_s", (input) => Number(input.value));
   $("echo-test").addEventListener("click", startEcho);
+  $("echo-headphones-yes").addEventListener("click", () => answerHeadphones(true));
+  $("echo-headphones-no").addEventListener("click", () => answerHeadphones(false));
   setInterval(reopenQuietMic, CALL_MIC_CHECK_MS);
   addEventListener("keydown", (ev) => {
     if (ev.code !== orb.call?.key || !isShortcut(ev)) return;
@@ -254,6 +279,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     sendsFrames: () => own === "asked" || !!echo?.sending,
     echo(message) {
       if (message.phase === "done") echoDone(message.result);
+      else if (message.phase === "unheard") askAboutHeadphones();
       else echoPhase(message.phase);
     },
     settingsClosed: () => cancelEcho("The echo test stopped when the settings were closed."),
@@ -273,6 +299,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     devicesChanging() {
       deviceChanges += 1;
       clearTimeout(namingAgain);
+      if (closeQuestion("The audio devices changed; run the test again.")) send({ type: "echo_test_end" });
       if (own === "asked" && (told.input || told.output)) tellDevices("call_devices", NO_DEVICES);
     },
     async devicesChanged() {
@@ -291,6 +318,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
       if (orb.call) orb.call = { ...orb.call, on: false, muted: false };
       $("call-offer").hidden = true;
       endEcho("The connection was lost; run the test again.");
+      closeQuestion("The connection was lost; run the test again.");
       giveBackMic();
       show();
     },

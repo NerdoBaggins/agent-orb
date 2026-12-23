@@ -301,9 +301,10 @@ voice or a television nearby can hold a reply paused.
 
 **The echo test** checks that the microphone does not hear the orb. Choose the microphone and speaker you will use as
 the system's defaults, open the settings panel, press `Run the echo test` and stay quiet while it reads a short
-passage twice. It passes, or says the speaker was too quiet to tell (turn it up and run it again), or that the
-microphone still heard the orb (headphones usually fix this). The result is kept for that microphone and speaker
-pair. Without a pass, a call still works but listens only between replies: what you say while the orb speaks is not
+passage twice. It passes, or says that the microphone still heard the orb (headphones usually fix this). If the
+microphone does not hear even the first reading, it asks whether you heard it in headphones: `Yes, in headphones`
+passes the pair, and `No` means the speaker was too quiet to tell (turn it up and run it again). The result is kept
+for that microphone and speaker pair. Without a pass, a call still works but listens only between replies: what you say while the orb speaks is not
 heard, and the call says so when it starts. Run the test again after changing what is plugged in or how loud it is.
 
 **Who it answers.** Anyone in the room can give the agent prompts during a call unless `answer only to my voice` is

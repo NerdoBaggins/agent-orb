@@ -41,8 +41,8 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         overlay, save_for_repo, save_label_place, save_skin_size, save_tab_order, save_speed, save_widget, size_for, speed_for, speed_table, tts_call_settings, validate_types, validate_widget_entry,
                         wants_stream, widgets_on)
 from orb import calling, waking
-from orb.call import (ECHO_HEARD, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call, heard_enough,
-                      prompts_while_silent, reply_carries_on, start_notice, verdict)
+from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call,
+                      heard_enough, prompts_while_silent, reply_carries_on, start_notice, verdict)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -68,7 +68,7 @@ ENROLL_SPOKEN = "I will learn your voice: hold the talk button and read each phr
 ENROLL_OVER = {"type": "enroll", "done": True}
 TALK_POLL_S = 0.05
 CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "call_offer", "speak_paused",
-                 "echo_test", "echo_test_ready", "echo_test_end")
+                 "echo_test", "echo_test_ready", "echo_test_end", "echo_test_headphones")
 PREROLL_FRAMES = 4
 BASE64_BLOCK = 3
 JSON_CHAR_MAX_BYTES = len(json.dumps("\U0010ffff")) - len(json.dumps(""))
@@ -319,6 +319,7 @@ class OrbServer:
         self.call: calling.Call | None = None
         self.offer: CallOffer | None = None
         self.echo_test: calling.EchoTest | None = None
+        self.unheard: tuple[web.WebSocketResponse, Pair] | None = None
         self.calls_loading = 0
         self.engine_loads: set[asyncio.Task] = set()
         self.speech_held = False
@@ -2501,7 +2502,17 @@ class OrbServer:
             return "the orb is busy; run the echo test when it is quiet"
         return None
 
+    @property
+    def echo_window(self) -> web.WebSocketResponse | None:
+        if self.echo_test is not None:
+            return self.echo_test.window
+        return self.unheard[0] if self.unheard else None
+
     async def start_echo_test(self, window: web.WebSocketResponse, pair: Pair) -> None:
+        if self.unheard:
+            asked, self.unheard = self.unheard[0], None
+            if asked is not window:
+                await self.tell_echo_stopped(asked, "it was run again in another window")
         why = self.echo_test_refusal(pair)
         if why is None:
             try:
@@ -2513,8 +2524,7 @@ class OrbServer:
                 if why is not None:
                     await test.close()
         if why is not None:
-            await self.send_to(window, {"type": "echo_test", "phase": "done",
-                                        "result": f"the echo test did not start: {why}"})
+            await self.tell_echo_result(window, pair, f"the echo test did not start: {why}")
             return
         self.echo_test = test
         test.task = self.spawn(self.run_echo_test(test))
@@ -2544,21 +2554,47 @@ class OrbServer:
 
     def echo_test_message(self, window: web.WebSocketResponse, message: dict) -> None:
         test = self.echo_test
-        if test is None or window is not test.window:
+        if window is not self.echo_window:
             return
         if message["type"] == "echo_test_end":
             self.end_echo_test()
-        elif message.get("phase") == test.phase and not test.ready.is_set():
+        elif test is not None and message.get("phase") == test.phase and not test.ready.is_set():
             test.listen()
 
     def end_echo_test(self, why: str | None = None) -> None:
-        test, self.echo_test = self.echo_test, None
-        if test is None:
+        window = self.echo_window
+        test, self.echo_test, self.unheard = self.echo_test, None, None
+        if test is not None:
+            test.task.cancel()
+        if window is not None and why is not None:
+            self.spawn(self.tell_echo_stopped(window, why))
+
+    async def tell_echo_stopped(self, window: web.WebSocketResponse, why: str) -> None:
+        await self.send_to(window, {"type": "echo_test", "phase": "done",
+                                    "result": f"the echo test stopped because {why}; nothing was changed"})
+
+    async def tell_echo_result(self, window: web.WebSocketResponse, pair: Pair, result: str) -> None:
+        log.info("echo test with %r and %r: %s", pair.input, pair.output, result)
+        await self.send_to(window, {"type": "echo_test", "phase": "done", "result": result})
+
+    async def answer_headphones(self, window: web.WebSocketResponse, heard: bool, current: Pair) -> None:
+        if self.unheard is None or window is not self.unheard[0]:
             return
-        test.task.cancel()
-        if why is not None:
-            self.spawn(self.send_to(test.window, {"type": "echo_test", "phase": "done",
-                                                  "result": f"the echo test stopped because {why}; nothing was changed"}))
+        (_, tested), self.unheard = self.unheard, None
+        if not heard:
+            result = ECHO_TOO_QUIET
+        elif current != tested:
+            result = ECHO_PAIR_CHANGED
+        else:
+            result = await self.save_echo_result(tested, True) or "passed"
+        await self.tell_echo_result(window, tested, result)
+
+    async def save_echo_result(self, pair: Pair, passed: bool) -> str | None:
+        try:
+            await asyncio.to_thread(calling.save_echo_result, self.home, pair, passed)
+        except (ConfigError, OSError) as e:
+            return f"the echo test result could not be saved: {e}"
+        return None
 
     async def run_echo_test(self, test: calling.EchoTest) -> None:
         try:
@@ -2566,9 +2602,15 @@ class OrbServer:
         finally:
             if self.echo_test is test:
                 self.echo_test = None
-        await self.send_to(test.window, {"type": "echo_test", "phase": "done", "result": result})
+        if result is not None:
+            await self.tell_echo_result(test.window, test.pair, result)
+            return
+        log.info("echo test with %r and %r: the first passage was not heard; asking about headphones",
+                 test.pair.input, test.pair.output)
+        self.unheard = (test.window, test.pair)
+        await self.send_to(test.window, {"type": "echo_test", "phase": "unheard"})
 
-    async def echo_test_result(self, test: calling.EchoTest) -> str:
+    async def echo_test_result(self, test: calling.EchoTest) -> str | None:
         for phase in ("uncancelled", "cancelled"):
             test.begin(phase)
             await self.send_to(test.window, {"type": "echo_test", "phase": phase})
@@ -2579,15 +2621,11 @@ class OrbServer:
             if why is not None:
                 return f"the echo test could not finish: {why}; nothing was changed"
             if phase == "uncancelled" and not test.speech:
-                return ECHO_TOO_QUIET
+                return None
             if phase == "cancelled" and not test.speech and not heard_enough(test.windows_heard, self.sentence_ends[-1]):
                 return ("the echo test could not finish: the microphone sent too little of the passage; "
                         "nothing was changed")
-        try:
-            await asyncio.to_thread(calling.save_echo_result, self.home, test.pair, not test.speech)
-        except (ConfigError, OSError) as e:
-            return f"the echo test result could not be saved: {e}"
-        return ECHO_HEARD if test.speech else "passed"
+        return await self.save_echo_result(test.pair, not test.speech) or (ECHO_HEARD if test.speech else "passed")
 
     async def play_echo_passage(self, window: web.WebSocketResponse) -> str | None:
         if self.speaking and not self.speaking.done():
@@ -2633,6 +2671,8 @@ class OrbServer:
             await self.start_echo_test(window, pair)
         elif kind in ("echo_test_ready", "echo_test_end"):
             self.echo_test_message(window, message)
+        elif kind == "echo_test_headphones":
+            await self.answer_headphones(window, message.get("heard") is True, pair)
         elif kind == "call_setting":
             await self.set_call_setting(message.get("name"), message.get("value"))
         elif kind == "call_start" and not owns:
@@ -2691,7 +2731,7 @@ class OrbServer:
         await self.send_to(offer.window, {"type": "call_requested"})
 
     def forget_window(self, window: web.WebSocketResponse) -> None:
-        if self.echo_test is not None and self.echo_test.window is window:
+        if self.echo_window is window:
             self.end_echo_test()
         offered = self.offer if self.offer is not None and self.offer.window is window else None
         if offered is not None:
