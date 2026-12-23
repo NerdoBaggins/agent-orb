@@ -249,13 +249,8 @@ async def by_the_control(server, ws, clock):
     return []
 
 
-async def by_the_page_losing_the_mic(server, ws, clock):
-    await ws.send_json({"type": "call_end", "cause": "mic"})
-    return []
-
-
 async def by_frames_stopping(server, ws, clock):
-    clock.advance(2.9)
+    clock.advance(9.9)
     await clock.checked(server)
     assert server.call is not None
     clock.advance(0.2)
@@ -283,8 +278,7 @@ async def by_saying_end_call(server, ws, clock):
 
 
 @pytest.mark.parametrize("end", [
-    by_the_control, by_the_page_losing_the_mic, by_frames_stopping, by_the_detector_dying, by_the_idle_timeout,
-    by_saying_end_call,
+    by_the_control, by_frames_stopping, by_the_detector_dying, by_the_idle_timeout, by_saying_end_call,
 ])
 def test_every_way_a_call_ends_sounds_the_end_releases_its_detector_and_gives_back_push_to_talk(tmp_path, clock, end):
     configure(tmp_path, call={"idle_s": 10})
@@ -375,8 +369,45 @@ def test_frames_held_back_by_a_slow_message_on_the_calls_socket_do_not_end_it(tm
             await wait_for(lambda: during)
             await clock.checked(server)
             assert during == [True] and server.call is not None
-            clock.advance(3.1)
+            clock.advance(10.1)
             await wait_for(lambda: server.call is None)
+    run(go())
+
+
+def test_a_call_outlasts_just_under_ten_seconds_without_audio_and_ends_just_after(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+
+            clock.advance(9.9)
+            await clock.checked(server)
+            assert server.call is not None
+            clock.advance(0.2)
+
+            await wait_for(lambda: server.call is None)
+    run(go())
+
+
+def test_audio_that_returns_after_more_than_a_second_is_logged_once_with_the_length_of_the_gap(tmp_path, clock, caplog):
+    configure(tmp_path)
+    caplog.set_level(logging.INFO, logger="orb")
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+
+            for silent_for in (0.0, 0.9, 4.0, 0.0):
+                clock.advance(silent_for)
+                await ws.send_bytes(SILENCE)
+                await round_trip(server, ws)
+
+            assert [r.args for r in caplog.records if r.msg.startswith("call audio returned")] == [(4.0,)]
     run(go())
 
 
@@ -597,7 +628,7 @@ def test_audio_from_a_window_that_does_not_own_the_call_is_not_heard_and_does_no
             await wait_for(lambda: server.link.sent)
             assert len(server.stt.received) == 1 and 0.4 not in marks(server.stt.clips[0])
 
-            clock.advance(2.9)
+            clock.advance(calling.MIC_SILENCE_S - 0.1)
             await other.send_bytes(SILENCE)
             await round_trip(server, other)
             clock.advance(0.2)
@@ -3324,10 +3355,8 @@ def test_a_window_refused_a_call_because_another_window_has_one_is_told_that_cal
 
 
 @pytest.mark.parametrize("from_owner, sent, holds", [
-    pytest.param(False, {"type": "call_end", "cause": "control"}, lambda server, call: server.call is None,
+    pytest.param(False, {"type": "call_end"}, lambda server, call: server.call is None,
                  id="another-windows-end-control-ends-it"),
-    pytest.param(False, {"type": "call_end", "cause": "mic"}, lambda server, call: server.call is call,
-                 id="another-windows-lost-mic-does-not"),
     pytest.param(False, {"type": "call_mute", "on": True}, lambda server, call: call.muted,
                  id="another-window-mutes"),
     pytest.param(False, {"type": "call_devices", "input": "Headset", "output": "Headset"},
