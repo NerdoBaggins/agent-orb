@@ -80,11 +80,11 @@ def test_audio_arriving_in_chunks_of_any_size_comes_out_as_whole_30ms_windows_in
     np.testing.assert_array_equal(completed, np.arange(4800, 5280, dtype=np.float32))
 
 
-def test_speech_is_taken_to_have_begun_at_the_eighth_consecutive_speech_window_and_not_before():
+def test_speech_is_taken_to_have_begun_after_150_ms_of_consecutive_speech_and_not_before():
     onset = call.Onset()
-    broken_runs = [0.9] * 7 + [0.49] + [0.9] * 7 + [0.0]
+    broken_runs = [0.9] * 4 + [0.49] + [0.9] * 4 + [0.0]
     assert not any([onset.fed(speech_p) for speech_p in broken_runs])
-    assert [onset.fed(0.5) for _ in range(8)] == [False] * 7 + [True]
+    assert [onset.fed(0.5) for _ in range(5)] == [False] * 4 + [True]
 
 
 @pytest.mark.parametrize("window, scored", [
@@ -135,7 +135,26 @@ def test_a_transcript_is_judged_as_noise_echo_acknowledgement_a_whole_utterance_
     ("Delete the release branch.", False),
 ])
 def test_a_refused_voice_over_a_reply_asks_to_stop_only_with_stop_or_cancel_as_a_whole_word(text, asks_to_stop):
-    assert call.refused_over_a_reply(text) is (call.Verdict.REFUSED_STOP if asks_to_stop else call.Verdict.REFUSED)
+    judged = call.refused_over_a_reply(text, ("All done.",), 0)
+    assert judged is (call.Verdict.REFUSED_STOP if asks_to_stop else call.Verdict.REFUSED)
+
+
+@pytest.mark.parametrize("text, playing, asks_to_stop", [
+    pytest.param("to stop", 1, False, id="in-the-sentence-being-played"),
+    pytest.param("to stop", 2, False, id="in-the-one-before"),
+    pytest.param("to stop", 3, True, id="two-before"),
+    pytest.param("to stop", 0, True, id="in-the-one-after"),
+    pytest.param("Cancel that.", 1, True, id="the-other-word"),
+])
+def test_a_refused_voices_stop_does_not_count_when_the_reply_is_saying_that_word(text, playing, asks_to_stop):
+    reply = ("Here is how.", "Press the button to stop the music.", "Then wait.", "It takes a moment.")
+    judged = call.refused_over_a_reply(text, reply, playing)
+    assert judged is (call.Verdict.REFUSED_STOP if asks_to_stop else call.Verdict.REFUSED)
+
+
+def test_a_refused_voices_stop_does_not_count_when_the_first_sentence_being_played_holds_it():
+    reply = ("Press stop.", "Then wait.", "It takes a moment.")
+    assert call.refused_over_a_reply("to stop", reply, 0) is call.Verdict.REFUSED
 
 
 @pytest.mark.parametrize("text, playing, echo", [
