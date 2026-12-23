@@ -1234,6 +1234,97 @@ def test_with_voice_authentication_on_only_the_enrolled_voice_takes_the_floor_fr
     run(go())
 
 
+UNRECOGNIZED = message("notice", level="info", text="I didn't recognize that voice, so I carried on.")
+
+
+def said_over_an_only_my_voice_reply(tmp_path, clock, words, mark, until, check, reply="One sentence only here."):
+    passed_device(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text=words)
+        server.link = InterruptibleLink()
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await join(server, ws)
+            await reply_playing(server, c, ws, reply)
+            server.session = {**server.session, "busy": True}
+            seen = await talk_over(server, ws, mark=mark)
+
+            await quiet_until(server, ws, clock, seen, lambda s: until(server, s))
+            seen += await round_trip(server, ws)
+            check(server, seen, [text for text, _ in server.link.sent])
+
+    run(go())
+
+
+@pytest.mark.parametrize("words", ["Please stop now.", "Cancel that."])
+def test_an_unrecognized_voice_saying_stop_over_a_reply_ends_the_speech_and_nothing_else(tmp_path, clock, words):
+    def nothing_but_the_speech_ended(server, seen, sent):
+        assert len(sent) == 1 and server.link.interrupts == 0 and not server.queue
+        assert server.call is not None and server.state != "speaking"
+        assert not any_of(seen, RESUME) and not any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, words, STRANGER, lambda server, s: any_of(s, SPEAK_STOP) and server.speaking.done(),
+        nothing_but_the_speech_ended)
+
+
+def test_an_unrecognized_voice_saying_anything_else_over_a_reply_lets_it_carry_on_and_says_why(tmp_path, clock):
+    def carried_on(server, seen, sent):
+        assert len(sent) == 1 and not any_of(seen, SPEAK_STOP)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, "delete the release branch", STRANGER,
+        lambda server, s: any_of(s, RESUME) and any_of(s, UNRECOGNIZED), carried_on)
+
+
+def test_an_echo_of_a_reply_that_says_stop_does_not_stop_it(tmp_path, clock):
+    reply = "Press the button to stop the music."
+
+    def carried_on_without_a_word(server, seen, sent):
+        assert len(sent) == 1 and not any_of(seen, SPEAK_STOP) and not any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, reply, STRANGER, lambda server, s: any_of(s, RESUME), carried_on_without_a_word, reply=reply)
+
+
+def test_an_accepted_voice_saying_stop_in_a_sentence_is_an_ordinary_prompt(tmp_path, clock):
+    words = "please stop using the old config"
+
+    def queued_as_said(server, seen, sent):
+        assert [request.text for request in server.queue] == [words] and server.link.interrupts == 0
+        assert not any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, words, ENROLLED, lambda server, s: server.queue and any_of(s, SPEAK_STOP), queued_as_said)
+
+
+def test_a_refusal_outside_a_reply_shows_no_notice_and_logs_the_length_and_word_count_only(tmp_path, clock, caplog):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+    caplog.set_level(logging.DEBUG)
+
+    def refusals():
+        return [r for r in caplog.records if str(r.msg).startswith("voice refused")]
+
+    async def go():
+        server = server_for(tmp_path, stt_text="please stop the deploy")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+
+            seen = await utter(server, ws, clock, mark=STRANGER)
+            await wait_for(lambda: refusals() and server.state == "idle")
+            seen += await round_trip(server, ws)
+
+            (refusal,) = refusals()
+            length_s, words = refusal.args
+            assert length_s > 0 and words == 4
+            assert not any_of(seen, UNRECOGNIZED) and server.link.sent == []
+            assert "please stop the deploy" not in caplog.text
+    run(go())
+
+
 @pytest.mark.parametrize("enrolled", [True, False], ids=["with-a-voiceprint", "with-none"])
 def test_voice_authentication_turned_on_during_a_call_applies_from_the_next_clip_unless_no_voice_is_enrolled(
         tmp_path, clock, enrolled):
