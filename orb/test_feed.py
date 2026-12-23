@@ -156,6 +156,24 @@ def test_a_background_task_notification_with_no_turn_after_it_leaves_the_session
     assert not busy(DONE + [notification(NOTIFICATION_TURN_GRACE_S * 2)])
 
 
+def peer_message():
+    text = 'Another Claude session sent a message:\n<cross-session-message from="s2">\nThe build passed.\n</cross-session-message>'
+    return user(text, {"kind": "peer", "from": "s2", "name": "builder"}, meta=True, uid="p")
+
+
+def test_a_session_is_busy_from_another_sessions_message_until_its_turn_ends():
+    assert busy(DONE + [peer_message()])
+    assert not busy(DONE + [peer_message(), assistant([{"type": "text", "text": "Noted."}])])
+
+
+def test_a_meta_entry_that_is_no_message_does_not_reopen_the_turn():
+    assert not busy(DONE + [user("injected context", meta=True)])
+
+
+def test_another_sessions_message_is_not_a_you_item():
+    assert claude_feed([peer_message()]) == []
+
+
 def returned(tool_id, content, is_error=False):
     return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id, "content": content, "is_error": is_error}]}}
 
@@ -368,6 +386,13 @@ def test_the_reply_to_a_background_tasks_notification_is_not_the_orbs():
                NOTIFIED, assistant([{"type": "text", "text": "It finished."}], uid="r2")]
     replies = [(i["text"], i["orb"]) for i in claude_feed(entries) if i["kind"] == "reply"]
     assert replies == [("Started it.", True), ("It finished.", False)]
+
+
+def test_the_reply_to_another_sessions_message_is_not_the_orbs():
+    entries = [ORB_TURN, assistant([{"type": "text", "text": "Started it."}], uid="r1"), TURN_DONE,
+               peer_message(), assistant([{"type": "text", "text": "Noted."}], uid="r2")]
+    replies = [(i["text"], i["orb"]) for i in claude_feed(entries) if i["kind"] == "reply"]
+    assert replies == [("Started it.", True), ("Noted.", False)]
 
 
 def test_a_typed_turns_reply_is_not_the_orbs():
