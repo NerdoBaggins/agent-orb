@@ -714,6 +714,70 @@ def test_a_gap_in_the_calls_audio_is_said_once_and_the_next_gap_is_said_again(tm
 
 
 @pytest.mark.timeout(60)
+@pytest.mark.parametrize("meanwhile, shown_after", [
+    pytest.param(None, "", id="still-showing"),
+    pytest.param("something else", "something else", id="another-notice-took-its-place"),
+])
+def test_the_reconnecting_notice_goes_when_audio_returns_and_no_other_notice_does(tmp_path, meanwhile, shown_after):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(NO_MIC_IS_FOUND)
+        await the_mic_ends(page, server)
+        await page.evaluate("window.skew += 2000")
+        await page.wait_for_function(RECONNECTING, timeout=5000)
+        if meanwhile:
+            await server.notify("info", meanwhile)
+            await text_becomes(page, "#notice", meanwhile)
+
+        await page.evaluate("window.letMicsBeFound()")
+        await page.evaluate("window.skew += 1000")
+        await frames_arrive_again(sizes)
+        await outlast(page, 0.6)
+
+        assert await page.text_content("#notice") == shown_after
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+THE_NEXT_WORKLET_HANGS = """() => {
+  const add = AudioWorklet.prototype.addModule;
+  AudioWorklet.prototype.addModule = function () {
+    AudioWorklet.prototype.addModule = add;
+    window.workletHung = true;
+    return new Promise(() => {});
+  };
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_an_open_abandoned_while_its_worklet_loads_leaves_its_mic_off_at_once_and_after_the_call(tmp_path):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(THE_NEXT_WORKLET_HANGS)
+        await the_mic_ends(page, server)
+        await page.wait_for_function("() => window.workletHung", timeout=5000)
+
+        await page.evaluate("window.skew += 3000")
+
+        await frames_arrive_again(sizes)
+        assert await page.evaluate(LIVE_MICS) == [False, False, True]
+        await server.end_call(server.call)
+        await page.wait_for_function(MICS_CLOSED, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
 def test_a_reopen_that_hangs_for_three_seconds_is_abandoned_and_started_again(tmp_path):
     server = call_server(tmp_path)
     received = messages_to(server)
