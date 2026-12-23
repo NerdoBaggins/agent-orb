@@ -27,7 +27,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
 - **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
 - **Call mode**: optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
-- **Mute and stop**: `M` silences replies without closing the orb; `Escape` ends the speech or the agent's turn (during a call, only the speech; with a pop-out modal open, it closes that and leaves the turn running).
+- **Mute and stop**: `M` silences replies without closing the orb (in a call it mutes the microphone, and the menu's `Mute` silences replies); `Escape` ends the speech or the agent's turn (during a call, only the speech; with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
 - **Panels**: ask the agent to show something and a page slides in beside the orb, with tabs, explain buttons and live data from your own feeds.
@@ -146,7 +146,7 @@ nothing. Click it to open the menu; click it again, click anywhere else or press
 | Transcript | shows or hides the transcript (`T`) |
 | Type | shows or hides the box to type a request in (`Enter` opens it) |
 | Widgets | ticks your installed widgets on or off; `Arrange widgets` moves and resizes them ([Widgets](#widgets)) |
-| Mute | mutes or unmutes speech (`M`) |
+| Mute | mutes or unmutes speech (`M`, outside a call) |
 | Speed | the voice speed, from 0.7 to 1.6 |
 
 What you set once is under `Look and speech` in the settings panel:
@@ -206,7 +206,8 @@ shows on the menu button and in the title, cleared when you look at the window, 
 and holds anything else to send as your next request when the turn ends.
 
 **Muting.** `Mute` in the menu or `M` mutes the orb: speech stops at once, no reply is rendered while
-muted, and a reply that arrives muted is not read on unmute. A speaker button you click still reads its text.
+muted, and a reply that arrives muted is not read on unmute. A speaker button you click still reads its text. In a
+call `M` mutes the microphone instead, and `Mute` in the menu still silences the orb.
 
 **Closing.** Closing the window ends the orb: the server exits 20 seconds after its last window goes, and `orb stop`
 ends it at once. The window keeps the outcome of your last try (what it heard, or why it could not listen) until the
@@ -277,7 +278,7 @@ sends what you said. It is off until you turn it on, with `call mode` under `Cal
 | Setting in the panel | Config | Default |
 |---|---|---|
 | call mode | `call.on` | `false` |
-| call sounds: tones when a call starts and ends, when you interrupt and when your words are sent | `call.sounds` | `true` |
+| interrupt and send tones (a call's start and end always sound) | `call.sounds` | `true` |
 | end a call after … quiet seconds | `call.idle_s` | `300` |
 | answer only to my voice | see below | off |
 
@@ -295,7 +296,8 @@ the microphone, and the window says `mic muted`; `Mute` in the menu still silenc
 
 **Talking over a reply.** On a microphone and speaker that have passed the echo test, start talking and the reply
 pauses. A cough, or only "okay", "yeah", "right", "mm-hm" or "uh-huh", lets it carry on from where it was. Anything
-else drops the rest of the reply and is sent. A voice or a television nearby can hold a reply paused.
+else drops the rest of the reply and is sent; with `answer only to my voice` on, another voice lets it carry on. A
+voice or a television nearby can hold a reply paused.
 
 **The echo test** checks that the microphone does not hear the orb. Choose the microphone and speaker you will use as
 the system's defaults, open the settings panel, press `Run the echo test` and stay quiet while it reads a short
@@ -306,9 +308,9 @@ heard, and the call says so when it starts. Run the test again after changing wh
 
 **Who it answers.** Anyone in the room can give the agent prompts during a call unless `answer only to my voice` is
 on. The first call asks: `Only my voice` or `Anyone`. Your voice has to be enrolled first: the first call's question
-takes you through five phrases, and later `orb voice enroll` does, after which you tick the box. `wake.voice_auth`
-(see [Wake word](#wake-word)) turns it on as well, and then the box cannot be unticked. "Stop", "cancel" and "end
-call" work from any voice either way.
+takes you through five phrases, and later `orb voice enroll` does, outside a call, after which you tick the box.
+`wake.voice_auth` (see [Wake word](#wake-word)) turns it on as well, and then the box cannot be unticked. "Stop",
+"cancel" and "end call" work from any voice either way.
 
 ## Where your things live
 
@@ -436,7 +438,7 @@ session.
 |---|---|
 | `orb.send(text, {speak})` | sends a request into the session from a click in the page, and resolves with the reply; one request per page waits while the agent is busy |
 | `orb.speak(text)` | reads text aloud, with no agent turn |
-| `orb.stop()` | stops the speech, or the turn in flight |
+| `orb.stop()` | stops the speech, or the turn in flight; in a call, only the speech |
 | `orb.popout(file, data, {width})` | from a click, shows one of the page's own HTML files in a modal over the orb ([Pop-out modal](#pop-out-modal)) |
 | `orb.action(name, args)` | runs one of your actions (below) and resolves with its answer |
 | `orb.command(name)` | from a click, runs a built-in command your `commands` list allows ([Built-in commands](#built-in-commands)) and resolves once it ran |
@@ -844,7 +846,8 @@ engine records the microphone instead of the browser:
   buffer after you let go, so the last word is whole.
 - An engine that fails to start, or sends no audio for a couple of seconds past its buffer, hands the microphone back
   to the browser, and the orb says why. It then reopens the engine, after 5 s and backing off to every 30 s, and takes
-  the microphone back once the engine sends audio again and nothing is being recorded, saying `server capture is back`.
+  the microphone back once the engine sends audio again, nothing is being recorded and no call is on, saying
+  `server capture is back`.
 
 ## Troubleshooting
 
