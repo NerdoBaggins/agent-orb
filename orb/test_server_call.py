@@ -538,7 +538,8 @@ def test_what_is_said_in_a_call_is_sent_as_a_prompt_with_the_second_before_it(tm
         async with await client_for(server) as c:
             ws = await in_a_call(server, c)
             assert server.state == "idle"
-            for audio in [chunk(mark=0.2), *[SILENCE] * 40, chunk(mark=0.3), *[SILENCE] * 20]:
+            just_over_a_second_before, just_under_a_second_before = chunk(mark=0.2), chunk(mark=0.3)
+            for audio in [just_over_a_second_before, SILENCE, SILENCE, just_under_a_second_before, *[SILENCE] * 27]:
                 await ws.send_bytes(audio)
             seen = await utter(server, ws, clock, mark=0.5)
             await gather(ws, seen, message("state", state="thinking"))
@@ -556,6 +557,29 @@ def test_what_is_said_in_a_call_is_sent_as_a_prompt_with_the_second_before_it(tm
             await utter(server, ws, clock, mark=0.7)
             await wait_for(lambda: len(server.link.sent) == 2)
             assert 0.7 in marks(server.stt.clips[1]) and not {0.3, 0.5} & marks(server.stt.clips[1])
+    run(go())
+
+
+def test_the_voice_check_is_given_the_whole_clip(tmp_path, clock):
+    configure(tmp_path, record_auth=True)
+    enroll(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="run the tests")
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            checked, embed = [], server.call.voiceprint.embed
+            server.call.voiceprint.embed = lambda samples: checked.append(samples) or embed(samples)
+
+            for _ in range(40):
+                await ws.send_bytes(chunk(speech=1.0, mark=ENROLLED))
+            await round_trip(server, ws)
+            await quiet(server, ws, clock, 0.5)
+            await wait_for(lambda: server.link.sent)
+
+            (clip,), (given,) = server.stt.clips, checked
+            assert clip.size > 40 * 480
+            np.testing.assert_array_equal(given, clip)
     run(go())
 
 
@@ -838,7 +862,7 @@ async def say(server, ws, clock, mark=0.0):
     return seen + await quiet(server, ws, clock, 1.2)
 
 
-def test_speech_over_a_reply_pauses_it_once_it_has_lasted_long_enough_and_listens(tmp_path):
+def test_speech_over_a_reply_pauses_it_after_150_ms_and_not_before_and_listens(tmp_path):
     passed_device(tmp_path)
 
     async def go():
@@ -848,7 +872,7 @@ def test_speech_over_a_reply_pauses_it_once_it_has_lasted_long_enough_and_listen
             await start_call(server, ws)
             await reply_playing(server, c, ws)
 
-            early = await speak_up(server, ws, windows=ONSET_WINDOWS - 1)
+            early = await speak_up(server, ws, windows=4)
             assert not any_of(early, PAUSE) and server.state == "speaking"
 
             seen = await speak_up(server, ws, windows=1)
@@ -1026,6 +1050,7 @@ def test_a_reply_paused_for_speech_that_cannot_be_transcribed_carries_on_and_the
 
 def test_other_speech_over_a_reply_becomes_the_next_prompt_drops_the_rest_and_interrupts_nothing(tmp_path, clock):
     passed_device(tmp_path)
+    reply = "The build passed on every machine. Two warnings remain in the parser. I can fix them next."
 
     async def go():
         server = server_for(tmp_path, stt_text="use the staging branch")
@@ -1033,7 +1058,7 @@ def test_other_speech_over_a_reply_becomes_the_next_prompt_drops_the_rest_and_in
         async with await client_for(server) as c:
             ws, _ = await window(c)
             await start_call(server, ws)
-            await reply_playing(server, c, ws)
+            await reply_playing(server, c, ws, reply)
             seen = await talk_over(server, ws)
             seen += await quiet(server, ws, clock, 0.3)
             await wait_for(lambda: server.stt.received)
@@ -1045,7 +1070,33 @@ def test_other_speech_over_a_reply_becomes_the_next_prompt_drops_the_rest_and_in
 
             assert server.link.sent[1][0] == "use the staging branch"
             assert server.link.interrupts == 0
-            assert server.transcript[0]["reply"] == "One sentence only here."
+            assert server.transcript[0]["reply"] == reply
+    run(go())
+
+
+def test_an_acknowledgement_judged_only_when_its_clip_ends_resumes_the_reply_and_sends_nothing(tmp_path, clock):
+    passed_device(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path, stt_text="Okay.")
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await reply_playing(server, c, ws)
+            seen = await talk_over(server, ws)
+            server.stt.transcribe, transcribing, release = held_back(server.stt.transcribe)
+
+            seen += await quiet(server, ws, clock, 0.3)
+            await wait_for(transcribing.is_set, ENGINE_WAIT_S)
+            seen += await quiet(server, ws, clock, 1.0)
+            await gather(ws, seen, message("state", state="transcribing"))
+            release.set()
+            while not (any_of(seen, RESUME) or any_of(seen, SPEAK_STOP)):
+                seen.append(await next_message(ws))
+            seen += await round_trip(server, ws)
+
+            assert any_of(seen, RESUME) and not any_of(seen, SPEAK_STOP)
+            assert len(server.stt.received) == 2 and len(server.link.sent) == 1
     run(go())
 
 
@@ -1280,7 +1331,17 @@ def test_an_unrecognized_voice_saying_anything_else_over_a_reply_lets_it_carry_o
         lambda server, s: any_of(s, RESUME) and any_of(s, UNRECOGNIZED), carried_on)
 
 
-def test_an_echo_of_a_reply_that_says_stop_does_not_stop_it(tmp_path, clock):
+def test_an_echo_of_a_reply_that_says_stop_resumes_it_without_a_notice(tmp_path, clock):
+    def carried_on_in_silence(server, seen, sent):
+        assert len(sent) == 1 and not any_of(seen, SPEAK_STOP)
+        assert any_of(seen, RESUME) and not any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, "button to stop the", STRANGER, lambda server, s: any_of(s, RESUME) or any_of(s, SPEAK_STOP),
+        carried_on_in_silence, reply="Press the button to stop the music.")
+
+
+def test_a_refused_voices_stop_that_the_reply_itself_is_saying_does_not_stop_it(tmp_path, clock):
     def judged_as_a_refused_voice_and_carried_on(server, seen, sent):
         assert len(sent) == 1 and not any_of(seen, SPEAK_STOP)
         assert any_of(seen, RESUME) and any_of(seen, UNRECOGNIZED)
@@ -1299,12 +1360,13 @@ def test_a_refused_voices_stop_ends_a_reply_that_said_the_word_well_before_where
         reply="Press the button to stop the music. Then wait a moment. It takes a while.", at_s=24.0)
 
 
-def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock):
+@pytest.mark.parametrize("mark", [ENROLLED, STRANGER], ids=["the-enrolled-voice", "another-voice"])
+def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock, mark):
     def ended(server, seen, sent):
         assert any_of(seen, SPEAK_STOP) and not any_of(seen, RESUME) and len(sent) == 1
 
     said_over_an_only_my_voice_reply(
-        tmp_path, clock, "Stop.", STRANGER, lambda server, s: any_of(s, SPEAK_STOP) and server.speaking.done(), ended,
+        tmp_path, clock, "Stop.", mark, lambda server, s: any_of(s, SPEAK_STOP) and server.speaking.done(), ended,
         reply="Press the button to stop the music.")
 
 
@@ -1341,12 +1403,11 @@ def test_a_reply_nobody_talked_over_logs_its_longest_short_run_of_speech_once(tm
             server.call.vad.speech = lambda heard: 1.0
             await reply_playing(server, c, ws)
 
-            longest = (-40, -30, *[-40] * (ONSET_WINDOWS - 3))
-            await heard_at(server, ws, -20, -20, None, *longest, None, -25, None)
+            await heard_at(server, ws, -20, -20, None, -40, -30, -40, -40, None, -25, None)
             await ending(server, ws)
 
             ((length_ms, loudest),) = fell_short(caplog)
-            assert length_ms == 30 * (ONSET_WINDOWS - 1) and loudest == pytest.approx(-30, abs=0.1)
+            assert length_ms == 120 and loudest == pytest.approx(-30, abs=0.1)
 
             await ws.send_json({"type": "ask", "active": True, "text": "hi"})
             await wait_for(lambda: len(server.link.sent) == 2)
@@ -2118,10 +2179,14 @@ def test_the_headphones_question_is_dropped_when_its_window_goes(tmp_path):
         async with await client_for(server) as c:
             ws, _ = await window(c)
             await unheard(server, ws)
+            (asked,) = server.sockets
 
             await ws.close()
+            await wait_for(lambda: not server.sockets)
+            await server.call_message(asked, {"type": "echo_test_headphones", "heard": True,
+                                              "input": MIC_PAIR.input, "output": MIC_PAIR.output})
 
-            await wait_for(lambda: not server.sockets and server.unheard is None)
+            assert record_of(tmp_path).echo_passed == ()
     run(go())
 
 
@@ -2519,7 +2584,7 @@ def test_a_recording_released_while_the_enrollment_is_still_loading_is_heard_as_
     _, _, release = engine_load_held_back(monkeypatch)
 
     async def go():
-        server = server_for(tmp_path)
+        server = server_for(tmp_path, stt_text="run the tests")
         async with await client_for(server) as c:
             ws, _ = await window(c)
             await a_push_to_talk_recording(server, ws)
@@ -2530,7 +2595,8 @@ def test_a_recording_released_while_the_enrollment_is_still_loading_is_heard_as_
 
             await ws.send_json({"type": "ptt_stop"})
 
-            await wait_for(lambda: server.stt.received, ENGINE_WAIT_S)
+            await wait_for(lambda: server.link.sent, ENGINE_WAIT_S)
+            assert server.link.sent[0][0] == "run the tests"
             release.set()
             await enrolling
     run(go())

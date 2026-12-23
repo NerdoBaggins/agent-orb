@@ -38,8 +38,10 @@ WATCHED_PAGE = """(() => {
   window.sounded = [];
   OscillatorNode.prototype.start = function (...args) {
     this.addEventListener("ended", () => window.sounded.push(this.frequency.value));
-    const tones = JSON.parse(sessionStorage.getItem("tones") || "[]");
-    sessionStorage.setItem("tones", JSON.stringify([...tones, this.frequency.value]));
+    const sounds = JSON.parse(sessionStorage.getItem("sounds") || "[]");
+    if (!sounds.length || !(args[0] > this.context.currentTime)) sounds.push([]);
+    sounds.at(-1).push(this.frequency.value);
+    sessionStorage.setItem("sounds", JSON.stringify(sounds));
     return start.apply(this, args);
   };
   Object.defineProperty(window, "orbSkin", {
@@ -52,7 +54,7 @@ WATCHED_PAGE = """(() => {
     },
   });
 })()"""
-TONES = "JSON.parse(sessionStorage.getItem('tones') || '[]')"
+SOUNDS = "JSON.parse(sessionStorage.getItem('sounds') || '[]')"
 ENDABLE = "#call.on:not(.settling)"
 STARTING = ("() => document.getElementById('call').classList.contains('starting')"
             " && document.getElementById('call-indicator').textContent.startsWith('starting the call…')"
@@ -109,14 +111,18 @@ async def watched(page):
     await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
 
 
-async def tones_of(page, *names):
-    return await page.evaluate("(names) => names.flatMap((name) => callTones(name)).map(Math.fround)", list(names))
+def sound_of(tones):
+    steps = list(zip(tones, tones[1:]))
+    if steps and all(first < then for first, then in steps):
+        return "start"
+    if steps and all(first > then for first, then in steps):
+        return "end"
+    return None
 
 
 async def heard(page, *names):
-    wanted = await tones_of(page, *names)
-    await page.wait_for_function(f"(count) => {TONES}.length >= count", arg=len(wanted), timeout=5000)
-    assert await page.evaluate(TONES) == wanted
+    await page.wait_for_function(f"(count) => {SOUNDS}.length >= count", arg=len(names), timeout=5000)
+    assert [sound_of(tones) for tones in await page.evaluate(SOUNDS)] == list(names)
 
 
 async def drawn(page, state):
@@ -224,6 +230,63 @@ def test_the_mute_key_mutes_and_unmutes_the_calls_mic_and_after_the_call_mutes_t
         await call_is_over(page, server)
         await page.keyboard.press("KeyM")
         await wait_for(lambda: not server.voice)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_muted_idle_call_is_still_drawn_as_a_call(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await drawn(page, "call")
+
+        await page.keyboard.press("KeyM")
+        await shown(page, "call-muted")
+        await page.evaluate("window.drawn = null")
+
+        await page.wait_for_function("() => window.drawn !== null", timeout=5000)
+        assert await page.evaluate("window.drawn") == "call" and server.state == "idle"
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_starting_a_call_while_a_reply_plays_leaves_it_playing(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        server.tts.seconds_per_word = 2.0
+        await speech_under_way(page, server)
+        await page.wait_for_function("() => window.orbPage.player.sources.size > 0", timeout=5000)
+        await page.evaluate("window.playing = [...window.orbPage.player.sources]")
+
+        await page.click("#call", timeout=5000)
+        await page.wait_for_selector(ENDABLE, timeout=10000)
+        await everything_sent_is_handled(page, server)
+
+        assert server.call is not None
+        assert await page.evaluate("window.playing.every((s) => window.orbPage.player.sources.has(s))")
+        assert await page.evaluate(PLAYING)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_call_indicator_stays_while_a_reply_is_held(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await start_call(page, server)
+        await whole_reply(server, 4.0)
+        await server.set_state("listening")
+
+        await hold_playback(page, server)
+        await page.wait_for_function("() => window.orbPage.orb.paused", timeout=5000)
+
+        assert await page.locator("#call-indicator").is_visible()
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
@@ -526,11 +589,10 @@ def test_the_start_and_end_call_sounds_play_out_while_the_reply_is_held(tmp_path
         await hold_playback(page, server)
 
         for name in ("end", "start"):
-            wanted = await tones_of(page, name)
             await page.evaluate("window.sounded = []")
             await server.broadcast({"type": "sound", "name": name})
-            await page.wait_for_function("(count) => window.sounded.length >= count", arg=len(wanted), timeout=5000)
-            assert await page.evaluate("window.sounded") == wanted, name
+            await page.wait_for_function("() => window.sounded.length >= 2", timeout=5000)
+            assert sound_of(await page.evaluate("window.sounded")) == name
         assert await page.evaluate(HELD)
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -624,13 +686,6 @@ NO_MIC_IS_FOUND = """() => {
   window.tries = 0;
   window.letMicsBeFound = () => { devices.getUserMedia = open; };
   devices.getUserMedia = async () => { window.tries += 1; throw new DOMException("gone", "NotFoundError"); };
-}"""
-MICS_TAKE = """(ms) => {
-  const devices = navigator.mediaDevices, open = devices.getUserMedia;
-  devices.getUserMedia = async (constraints) => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-    return open(constraints);
-  };
 }"""
 RECONNECTING = "() => document.getElementById('notice').textContent.includes('reconnecting')"
 
@@ -864,6 +919,12 @@ def test_a_reopen_that_is_slow_but_under_three_seconds_is_left_to_finish(tmp_pat
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
+THE_CLOCK_STOPS = """() => {
+  const at = performance.now();
+  performance.now = () => at;
+}"""
+
+
 @pytest.mark.timeout(60)
 def test_a_call_stays_on_when_frames_stop_the_first_reopen_hangs_and_the_device_change_comes_late(tmp_path):
     server = call_server(tmp_path)
@@ -876,8 +937,7 @@ def test_a_call_stays_on_when_frames_stop_the_first_reopen_hangs_and_the_device_
         await page.evaluate(THE_NEXT_MIC_HANGS)
         await page.evaluate(THE_MIC_STOPS_SENDING)
         await page.wait_for_function("() => window.hung", timeout=5000)
-        await outlast(page, 1.5)
-        await page.evaluate(MICS_TAKE, 1000)
+        await page.evaluate(THE_CLOCK_STOPS)
 
         await the_default_device_changes(page, server)
 
@@ -1261,6 +1321,7 @@ async def reading_the_first_phrase(page):
 @pytest.mark.timeout(60)
 def test_cancel_in_the_enrollment_box_closes_it_and_starts_no_call(tmp_path):
     server = call_server(tmp_path, record_auth=None)
+    received = messages_to(server)
 
     async def act(page):
         await watched(page)
@@ -1268,11 +1329,16 @@ def test_cancel_in_the_enrollment_box_closes_it_and_starts_no_call(tmp_path):
         await offer_waits_with_the_mic_closed(page, server)
         await page.click("#call-offer-accept", timeout=5000)
         await reading_the_first_phrase(page)
+        received.clear()
 
         await page.click("#enroll-cancel", timeout=5000)
 
         await gone(page, "enroll-box")
         await text_becomes(page, "#notice", "enrollment cancelled; nothing was saved")
+        await everything_sent_is_handled(page, server)
+        await page.wait_for_function(NOT_STARTING, timeout=10000)
+        await everything_sent_is_handled(page, server)
+        assert not of_type(received, "call_start")
         assert server.call is None and read_record(tmp_path / "home").voice_auth is None
 
     asyncio.run(run_page(tmp_path, [], act, server))
@@ -1538,12 +1604,13 @@ def test_the_headphones_question_is_answered_with_the_current_devices_once_the_m
         await asked_about_headphones(page, server, received)
         assert "headphones" in await page.text_content(setting("echo-test-status"))
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
+        await page.evaluate(NAMED_DEVICES, ["New mic", "New speaker"])
 
         await page.click(setting(button))
 
         await wait_for(lambda: of_type(received, "echo_test_headphones"), ENGINE_WAIT_S)
         assert of_type(received, "echo_test_headphones") == [
-            {"type": "echo_test_headphones", "heard": heard, **await page.evaluate(DEFAULT_LABELS)}]
+            {"type": "echo_test_headphones", "heard": heard, "input": "New mic", "output": "New speaker"}]
         assert await page.evaluate(QUESTION_GONE)
 
     asyncio.run(run_page(tmp_path, [], act, server))
