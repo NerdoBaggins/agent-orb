@@ -161,6 +161,17 @@ def orb_message(req):
             "message": {"content": f'<channel source="{CHANNEL_SERVER}" req="{req}">hi</channel>'}}
 
 
+def test_the_stop_hook_posts_the_reply_when_another_sessions_message_lands_between_a_tool_call_and_its_result(
+        tmp_path, monkeypatch):
+    calling = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1"}], "stop_reason": "tool_use"}}
+    peer = {"type": "user", "isMeta": True, "promptSource": "system", "origin": {"kind": "peer", "from": "s2"},
+            "message": {"content": "Another Claude session sent a message:\n<cross-session-message from=\"s2\">"}}
+    returned = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+    done = {"type": "assistant", "message": {"content": [{"type": "text", "text": "An answer."}], "stop_reason": "end_turn"}}
+    outcome, posted = stop_hook_with(tmp_path, monkeypatch, ["r7"], [orb_message("r7"), calling, peer, returned, done])
+    assert (outcome, posted) == ("posted", [("/reply", {"req": "r7", "text": "An answer."})])
+
+
 def test_the_stop_hook_ends_a_delivered_orb_request_the_turn_did_not_answer(tmp_path, monkeypatch):
     refused = {"type": "assistant", "message": {"content": [{"type": "text", "text": "No."}], "stop_reason": "refusal"}}
     typed = {"type": "user", "promptSource": "queued", "origin": {"kind": "human"}, "message": {"content": "a new question"}}
