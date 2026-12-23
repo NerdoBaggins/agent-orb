@@ -2146,6 +2146,8 @@ class OrbServer:
         self.played.clear()
         self.reply_sentences, self.sentence_ends, self.speech_said = sentences, [], said
         await self.set_state("speaking", said)
+        if self.call is not None:
+            self.call.watch_for_talk_over()
         seconds, rendered, started, first, streamed = 0.0, None, time.monotonic(), None, self.streaming
         lead = StreamLead(streamed)
         render = self.tts.render_stream if streamed else self.render_whole
@@ -2197,6 +2199,8 @@ class OrbServer:
             raise
         finally:
             self.reply_ended_at = calling.clock()
+            if self.call is not None and (fell_short := self.call.talk_over_missed()):
+                log.info("speech over the reply fell short: %d ms, loudest %.0f dBFS", *fell_short)
             if self.paused_by is not None:
                 self.end_pause()
                 await self.broadcast({"type": "speak_resume"})

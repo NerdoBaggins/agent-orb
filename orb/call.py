@@ -11,7 +11,8 @@ from orb.engines import Engine
 from orb.wake import SPEECH_P
 
 WINDOW_SAMPLES = 480
-ONSET_WINDOWS = 8
+ONSET_WINDOWS = 5
+NEAR_MISS_WINDOWS = 2
 SPEECH_FLOOR_DBFS = -70.0
 PROBE_QUIET_S = 0.3
 PROBE_AFTER_S = 0.8

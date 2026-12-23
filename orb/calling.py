@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -9,8 +10,10 @@ from pathlib import Path
 import numpy as np
 
 from orb import wake
-from orb.call import (IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble, level_dbfs, quiet_enough_to_resume,
-                      record_data, record_from, speech_score, talks_over, with_echo_result)
+from orb.audio import SAMPLE_RATE
+from orb.call import (NEAR_MISS_WINDOWS, WINDOW_SAMPLES, IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble,
+                      level_dbfs, quiet_enough_to_resume, record_data, record_from, speech_score, talks_over,
+                      with_echo_result)
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
@@ -120,6 +123,8 @@ class Call:
         self.probe: Probe | None = None
         self.speech_windows, self.noise_after_windows = 0, None
         self.first_speech_at = clock()
+        self.short_run: tuple[int, float] | None = None
+        self.run_peak = -math.inf
         self.clips_being_judged = 0
         self.no_clip_pending = asyncio.Event()
         self.no_clip_pending.set()
@@ -202,14 +207,27 @@ class Call:
         self.prebuffer.push(window)
         began = self.onset.fed(speech_p)
         if self.onset.run == 1:
-            self.first_speech_at = now
+            self.first_speech_at, self.run_peak = now, -math.inf
         if not began:
+            if self.onset.run and self.short_run is not None:
+                self.run_peak = max(self.run_peak, level_dbfs(window))
+                self.short_run = max(self.short_run, (self.onset.run, self.run_peak))
             return []
+        self.short_run = None
         self.idle.active(now)
         self.recording = wake.Recording(now, self.settings.silence_s, self.settings.prespeech_s,
                                         self.prebuffer.take(), speech_started=True, last_speech_at=now)
         self.no_clip_pending.clear()
         return [Began(self.recording, self.first_speech_at)]
+
+    def watch_for_talk_over(self) -> None:
+        self.short_run = (0, -math.inf)
+
+    def talk_over_missed(self) -> tuple[int, float] | None:
+        if self.short_run is None:
+            return None
+        windows, peak = self.short_run
+        return (windows * WINDOW_SAMPLES * 1000 // SAMPLE_RATE, peak) if windows >= NEAR_MISS_WINDOWS else None
 
     def probe_the_pause(self) -> None:
         self.probe, self.noise_after_windows = Probe(clock()), None
