@@ -67,7 +67,7 @@ def test_wake_checks_cover_the_engines_and_the_voiceprint(tmp_path, home):
     assert by["wake engine"].ok and by["vad engine"].ok and by["voiceprint engine"].ok
     assert by["voiceprint"].ok is False and "orb voice enroll" in by["voiceprint"].detail
     from orb.waking import save_voiceprint
-    save_voiceprint(home, "fake", [1.0, 0.0])
+    save_voiceprint(home, "fake", "Desk mic", [1.0, 0.0])
     assert {c.name: c for c in run(repo, home, engines=False)}["voiceprint"].ok
 
 
