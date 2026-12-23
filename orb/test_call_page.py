@@ -280,13 +280,12 @@ async def the_window_reloads(page, server):
 
 
 @pytest.mark.timeout(60)
-@pytest.mark.parametrize("cause, sounds, reported", [
-    pytest.param(the_mic_ends, ("start", "end"), ["mic"], id="mic-ends"),
-    pytest.param(the_socket_closes, ("start", "end"), [], id="socket-closes"),
-    pytest.param(the_window_reloads, ("start",), [], id="window-reloads"),
+@pytest.mark.parametrize("cause, sounds", [
+    pytest.param(the_socket_closes, ("start", "end"), id="socket-closes"),
+    pytest.param(the_window_reloads, ("start",), id="window-reloads"),
 ])
-def test_losing_the_mic_the_socket_or_the_page_leaves_the_call_off_with_an_end_sound_if_the_page_is_there(
-        tmp_path, cause, sounds, reported):
+def test_losing_the_socket_or_the_page_leaves_the_call_off_with_an_end_sound_if_the_page_is_there(
+        tmp_path, cause, sounds):
     server = call_server(tmp_path)
     received = messages_to(server)
 
@@ -300,7 +299,7 @@ def test_losing_the_mic_the_socket_or_the_page_leaves_the_call_off_with_an_end_s
         await call_is_over(page, server)
         await heard(page, *sounds)
         await page.wait_for_function(MICS_CLOSED, timeout=5000)
-        assert [m["cause"] for m in received if m["type"] == "call_end"] == reported
+        assert not of_type(received, "call_end")
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
@@ -609,30 +608,220 @@ def test_a_device_change_during_a_call_reopens_the_mic_and_sends_the_devices_wit
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
+THE_MIC_STOPS_SENDING = "() => window.orbPage.ptt.ctx.suspend()"
+A_SKEWABLE_CLOCK = """() => {
+  const now = performance.now.bind(performance);
+  window.skew = 0;
+  performance.now = () => now() + window.skew;
+}"""
+THE_NEXT_MIC_HANGS = """() => {
+  const devices = navigator.mediaDevices, open = devices.getUserMedia;
+  devices.getUserMedia = () => { devices.getUserMedia = open; window.hung = true; return new Promise(() => {}); };
+}"""
+NO_MIC_IS_FOUND = """() => {
+  const devices = navigator.mediaDevices, open = devices.getUserMedia;
+  window.tries = 0;
+  window.letMicsBeFound = () => { devices.getUserMedia = open; };
+  devices.getUserMedia = async () => { window.tries += 1; throw new DOMException("gone", "NotFoundError"); };
+}"""
+MICS_TAKE = """(ms) => {
+  const devices = navigator.mediaDevices, open = devices.getUserMedia;
+  devices.getUserMedia = async (constraints) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return open(constraints);
+  };
+}"""
+RECONNECTING = "() => document.getElementById('notice').textContent.includes('reconnecting')"
+
+
+async def frames_arrive_again(sizes):
+    sizes.clear()
+    await wait_for(lambda: len(sizes) >= 5, ENGINE_WAIT_S)
+
+
 @pytest.mark.timeout(60)
-def test_a_mic_that_cannot_be_reopened_after_a_device_change_ends_the_call(tmp_path):
+def test_a_call_mic_whose_track_ends_is_opened_again_without_ending_the_call(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+
+        await the_mic_ends(page, server)
+
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await frames_arrive_again(sizes)
+        assert not of_type(received, "call_end") and server.call is not None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_mic_that_cannot_be_reopened_is_tried_again_quietly_until_it_opens(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(NO_MIC_IS_FOUND)
+
+        await the_default_device_changes(page, server)
+
+        await page.wait_for_function("() => window.tries >= 3", timeout=10000)
+        await page.evaluate("window.letMicsBeFound()")
+        await frames_arrive_again(sizes)
+        assert not of_type(received, "call_end") and server.call is not None
+        assert not [m for m in of_type(received, "log") if "not available" in m["text"]]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_gap_in_the_calls_audio_is_said_once_and_the_next_gap_is_said_again(tmp_path):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(NO_MIC_IS_FOUND)
+        await the_mic_ends(page, server)
+        await page.evaluate("window.skew += 2000")
+        await page.wait_for_function(RECONNECTING, timeout=5000)
+        await page.evaluate("document.getElementById('notice').textContent = ''")
+
+        for _ in range(2):
+            tries = await page.evaluate("window.tries")
+            await page.evaluate("window.skew += 1000")
+            await page.wait_for_function("(tries) => window.tries > tries", arg=tries, timeout=5000)
+
+        assert await page.text_content("#notice") == ""
+        await page.evaluate("window.letMicsBeFound()")
+        await page.evaluate("window.skew += 1000")
+        await frames_arrive_again(sizes)
+        await outlast(page, 0.5)
+        await page.evaluate(NO_MIC_IS_FOUND)
+        await the_mic_ends(page, server)
+        await page.evaluate("window.skew += 2000")
+        await page.wait_for_function(RECONNECTING, timeout=5000)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_reopen_that_hangs_for_three_seconds_is_abandoned_and_started_again(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(THE_NEXT_MIC_HANGS)
+        await the_mic_ends(page, server)
+        await page.wait_for_function("() => window.hung", timeout=5000)
+
+        await page.evaluate("window.skew += 3000")
+
+        await frames_arrive_again(sizes)
+        assert not of_type(received, "call_end") and server.call is not None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_reopen_that_is_slow_but_under_three_seconds_is_left_to_finish(tmp_path):
+    server = call_server(tmp_path)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(HOLD_MICS_BACK)
+        await the_mic_ends(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+
+        await page.evaluate("window.skew += 2000")
+        await outlast(page, 0.6)
+
+        assert await page.evaluate("window.mics.length") == 2
+        await page.evaluate("window.letMicsOpen()")
+        await frames_arrive_again(sizes)
+        assert await page.evaluate("window.mics.length") == 2
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_a_call_stays_on_when_frames_stop_the_first_reopen_hangs_and_the_device_change_comes_late(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+    sizes = frames_to(server)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(THE_NEXT_MIC_HANGS)
+        await page.evaluate(THE_MIC_STOPS_SENDING)
+        await page.wait_for_function("() => window.hung", timeout=5000)
+        await outlast(page, 1.5)
+        await page.evaluate(MICS_TAKE, 1000)
+
+        await the_default_device_changes(page, server)
+
+        await frames_arrive_again(sizes)
+        assert not of_type(received, "call_end") and server.call is not None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_new_devices_are_named_even_when_the_reopen_after_the_change_hangs(tmp_path):
     server = call_server(tmp_path)
     received = messages_to(server)
 
     async def act(page):
         await watched(page)
         await start_call(page, server)
-        await heard(page, "start")
-        await page.evaluate("""() => {
-          navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("gone", "NotFoundError"); };
-        }""")
+        await page.evaluate(NAMED_DEVICES, ["Old mic", "Old speaker"])
+        await page.evaluate(THE_NEXT_MIC_HANGS)
 
         await the_default_device_changes(page, server)
 
-        await call_is_over(page, server)
-        await heard(page, "start", "end")
-        assert [m["cause"] for m in of_type(received, "call_end")] == ["mic"]
-        assert device_names(received) == [UNNAMED]
+        await wait_for(lambda: len(device_names(received)) == 2, ENGINE_WAIT_S)
+        assert device_names(received) == [UNNAMED, {"input": "Old mic", "output": "Old speaker"}]
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
-THE_MIC_STOPS_SENDING = "() => window.orbPage.ptt.ctx.suspend()"
+@pytest.mark.timeout(60)
+def test_a_call_that_ends_with_an_abandoned_reopen_and_its_retry_still_in_flight_leaves_no_mic_open(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.evaluate(A_SKEWABLE_CLOCK)
+        await page.evaluate(HOLD_MICS_BACK)
+        await the_mic_ends(page, server)
+        await page.wait_for_function(MICS_OPENED, arg=2, timeout=5000)
+        await page.evaluate("window.skew += 3000")
+        await page.wait_for_function(MICS_OPENED, arg=3, timeout=5000)
+
+        await server.end_call(server.call)
+        await gone(page, "call-indicator")
+        await settle_after_letting_mics_open(page)
+
+        assert not any(await page.evaluate(LIVE_MICS))
+
+    asyncio.run(run_page(tmp_path, [], act, server))
 
 
 @pytest.mark.timeout(60)
