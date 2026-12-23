@@ -117,7 +117,8 @@ def _continues(reply: dict) -> bool:
 
 def _joins_running_turn(entry: dict, reply_continues: bool, server: str) -> bool:
     typed_between_steps = entry.get("promptSource") == "queued" and reply_continues
-    return _is_notification(entry) or typed_between_steps or (_is_queued(entry) and not _from_channel(entry, server))
+    from_peer = _origin(entry).get("kind") == "peer"
+    return _is_notification(entry) or from_peer or typed_between_steps or (_is_queued(entry) and not _from_channel(entry, server))
 
 
 META_MESSAGE_ORIGINS = frozenset({"channel", "peer"})
