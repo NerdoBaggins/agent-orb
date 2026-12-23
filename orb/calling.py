@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from orb import wake
-from orb.call import (IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble, quiet_enough_to_resume, record_data,
-                      record_from, talks_over, with_echo_result)
+from orb.call import (IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble, level_dbfs, quiet_enough_to_resume,
+                      record_data, record_from, speech_score, talks_over, with_echo_result)
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
@@ -174,7 +174,7 @@ class Call:
                     return [*heard, Trouble(trouble)]
                 if self.muted:
                     break
-                heard += self.take_in(window, speech_p)
+                heard += self.take_in(window, speech_score(window, speech_p))
         return heard
 
     def take_in(self, window: np.ndarray, speech_p: float) -> list[Began | Probing | Noise | Clip]:
@@ -346,6 +346,7 @@ class EchoTest:
         self.windows: Windows | None = None
         self.onset: Onset | None = None
         self.windows_heard, self.speech, self.trouble = 0, False, None
+        self.levels: dict[str, float | None] = {}
         self.using_vad = asyncio.Lock()
 
     def begin(self, phase: str) -> None:
@@ -354,6 +355,7 @@ class EchoTest:
 
     def listen(self) -> None:
         self.windows, self.onset, self.windows_heard, self.speech = Windows(), Onset(), 0, False
+        self.levels[self.phase] = None
         self.ready.set()
 
     def stop_listening(self) -> None:
@@ -374,7 +376,11 @@ class EchoTest:
                 if self.onset is not onset:
                     return
                 self.windows_heard += 1
-                self.speech = onset.fed(speech_p) or self.speech
+                score = speech_score(window, speech_p)
+                if score >= wake.SPEECH_P:
+                    loudest = self.levels[self.phase]
+                    self.levels[self.phase] = level_dbfs(window) if loudest is None else max(loudest, level_dbfs(window))
+                self.speech = onset.fed(score) or self.speech
 
     async def close(self) -> None:
         async with self.using_vad:

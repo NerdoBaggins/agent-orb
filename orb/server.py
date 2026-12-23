@@ -42,7 +42,7 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         wants_stream, widgets_on)
 from orb import calling, waking
 from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call,
-                      heard_enough, prompts_while_silent, reply_carries_on, start_notice, verdict)
+                      heard_enough, loudest_speech, prompts_while_silent, reply_carries_on, start_notice, verdict)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -319,7 +319,7 @@ class OrbServer:
         self.call: calling.Call | None = None
         self.offer: CallOffer | None = None
         self.echo_test: calling.EchoTest | None = None
-        self.unheard: tuple[web.WebSocketResponse, Pair] | None = None
+        self.unheard: tuple[web.WebSocketResponse, Pair, dict[str, float | None]] | None = None
         self.calls_loading = 0
         self.engine_loads: set[asyncio.Task] = set()
         self.speech_held = False
@@ -2524,7 +2524,7 @@ class OrbServer:
                 if why is not None:
                     await test.close()
         if why is not None:
-            await self.tell_echo_result(window, pair, f"the echo test did not start: {why}")
+            await self.tell_echo_result(window, pair, f"the echo test did not start: {why}", {})
             return
         self.echo_test = test
         test.task = self.spawn(self.run_echo_test(test))
@@ -2573,21 +2573,22 @@ class OrbServer:
         await self.send_to(window, {"type": "echo_test", "phase": "done",
                                     "result": f"the echo test stopped because {why}; nothing was changed"})
 
-    async def tell_echo_result(self, window: web.WebSocketResponse, pair: Pair, result: str) -> None:
-        log.info("echo test with %r and %r: %s", pair.input, pair.output, result)
+    async def tell_echo_result(self, window: web.WebSocketResponse, pair: Pair, result: str,
+                               levels: dict[str, float | None]) -> None:
+        log.info("echo test with %r and %r: %s (loudest speech: %s)", pair.input, pair.output, result, loudest_speech(levels))
         await self.send_to(window, {"type": "echo_test", "phase": "done", "result": result})
 
     async def answer_headphones(self, window: web.WebSocketResponse, heard: bool, current: Pair) -> None:
         if self.unheard is None or window is not self.unheard[0]:
             return
-        (_, tested), self.unheard = self.unheard, None
+        (_, tested, levels), self.unheard = self.unheard, None
         if not heard:
             result = ECHO_TOO_QUIET
         elif current != tested:
             result = ECHO_PAIR_CHANGED
         else:
             result = await self.save_echo_result(tested, True) or "passed"
-        await self.tell_echo_result(window, tested, result)
+        await self.tell_echo_result(window, tested, result, levels)
 
     async def save_echo_result(self, pair: Pair, passed: bool) -> str | None:
         try:
@@ -2603,11 +2604,11 @@ class OrbServer:
             if self.echo_test is test:
                 self.echo_test = None
         if result is not None:
-            await self.tell_echo_result(test.window, test.pair, result)
+            await self.tell_echo_result(test.window, test.pair, result, test.levels)
             return
         log.info("echo test with %r and %r: the first passage was not heard; asking about headphones",
                  test.pair.input, test.pair.output)
-        self.unheard = (test.window, test.pair)
+        self.unheard = (test.window, test.pair, test.levels)
         await self.send_to(test.window, {"type": "echo_test", "phase": "unheard"})
 
     async def echo_test_result(self, test: calling.EchoTest) -> str | None:

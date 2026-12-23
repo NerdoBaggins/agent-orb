@@ -1,3 +1,4 @@
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
@@ -11,6 +12,7 @@ from orb.wake import SPEECH_P
 
 WINDOW_SAMPLES = 480
 ONSET_WINDOWS = 8
+SPEECH_FLOOR_DBFS = -70.0
 PROBE_QUIET_S = 0.3
 PROBE_AFTER_S = 0.8
 RESUME_QUIET_S = 0.15
@@ -97,6 +99,20 @@ class Windows:
         whole = audio.size - audio.size % WINDOW_SAMPLES
         self.rest = audio[whole:]
         return [audio[start:start + WINDOW_SAMPLES] for start in range(0, whole, WINDOW_SAMPLES)]
+
+
+def level_dbfs(window: np.ndarray) -> float:
+    rms = float(np.sqrt(np.mean(np.square(window, dtype=np.float64))))
+    return 20 * math.log10(rms) if rms else -math.inf
+
+
+def speech_score(window: np.ndarray, detected_p: float) -> float:
+    return detected_p if level_dbfs(window) >= SPEECH_FLOOR_DBFS else 0.0
+
+
+def loudest_speech(levels: dict[str, float | None]) -> str:
+    said = ", ".join(f"{passage} {'none' if level is None else f'{level:.0f} dBFS'}" for passage, level in levels.items())
+    return said or "no passage played"
 
 
 class Onset:
