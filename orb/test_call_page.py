@@ -6,6 +6,7 @@ import pytest
 from aiohttp import ClientSession
 
 from orb import calling
+from orb import server as server_module
 from orb.calling import read_record
 from orb.config import load_for
 from orb.server import audio_frame
@@ -859,6 +860,32 @@ def test_holding_to_talk_while_the_orb_says_how_to_enroll_records_the_phrase(tmp
         await hold(page)
 
         await wait_for(lambda: sum(frame.size for frame in server.recording or []) >= 8000, ENGINE_WAIT_S)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_holding_to_talk_while_the_enrollment_gets_ready_is_refused_and_the_reply_plays_on(tmp_path, monkeypatch):
+    server = call_server(tmp_path)
+    server.tts.seconds_per_word = 1.0
+    held, _, release = held_back(server_module.Voiceprint)
+    monkeypatch.setattr(server_module, "Voiceprint", held)
+
+    async def act(page):
+        enrolling = asyncio.create_task(server.begin_enrolling())
+        await page.wait_for_function("() => window.orbPage.orb.enrolling?.loading", timeout=10000)
+        await server.speak_text("one two three four five six seven eight nine ten eleven twelve")
+        await page.wait_for_function("() => window.orbPage.player.sources.size > 0", timeout=10000)
+
+        await page.keyboard.down("Space")
+
+        await page.wait_for_function("() => document.getElementById('notice').textContent.includes(\"can't listen\")",
+                                     timeout=5000)
+        assert await page.evaluate("window.orbPage.player.sources.size > 0")
+        assert not server.speaking.done() and server.recording is None
+        await page.keyboard.up("Space")
+        release.set()
+        await enrolling
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
