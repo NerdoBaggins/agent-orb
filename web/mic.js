@@ -23,14 +23,13 @@ function outsideTurn(o) {
 }
 
 function micView(o) {
-  const busy = o.state !== "idle";
+  const busy = o.state !== "idle" && !(o.enrolling && o.state === "speaking");
   const working = o.state === "thinking";
   const outside = outsideTurn(o);
   const doing = (working || outside) && o.session.doing;
   const pending = speechPending(o);
   const calling = !!o.call?.on;
   const how = calling ? `${o.pttKey} or this button stops the agent`
-    : o.enrolling ? `enrolling ${o.enrolling.index + 1} of ${o.enrolling.total}: hold and read — “${o.enrolling.phrase}”`
     : o.voice ? holdHint(o) : speechHint(o);
   return {
     disabled: !calling && (working ? !o.voice : !busy && !((o.attached || o.enrolling) && o.voice)),
@@ -40,7 +39,7 @@ function micView(o) {
     caption: o.stopping ? "stopping…" : (STATE_WORDS[o.state] || (outside ? "working…" : "")),
     stopHidden: !working && !outside && !o.paused,
     hint: working && o.waiting ? `waiting for ${o.waiting} to finish` : doing ? `working: ${o.session.doing}` : outside ? "working…" : how,
-    hintShown: !!o.enrolling || (working && !!o.waiting) || !!doing || outside || pending,
+    hintShown: (working && !!o.waiting) || !!doing || outside || pending,
     hintLoading: !doing && !outside && pending,
   };
 }

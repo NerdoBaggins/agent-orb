@@ -90,7 +90,16 @@
       <div id="caption"></div>
       <textarea id="typed" rows="1" aria-label="Type to the agent" placeholder="Type to the agent" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" hidden></textarea>
       <div id="call-indicator" role="status" hidden>in a call<span id="call-muted" hidden> · mic muted</span></div>
-      <div id="call-offer" role="group" aria-labelledby="call-offer-question" hidden>
+      <div id="enroll-box" class="ask" role="group" aria-labelledby="enroll-title" hidden>
+        <p id="enroll-title">Learning your voice</p>
+        <p id="enroll-how"></p>
+        <p id="enroll-phrase"></p>
+        <div class="row">
+          <span id="enroll-count"></span>
+          <button id="enroll-cancel" type="button">Cancel</button>
+        </div>
+      </div>
+      <div id="call-offer" class="ask" role="group" aria-labelledby="call-offer-question" hidden>
         <p id="call-offer-question">Anyone in the room can give the agent prompts during a call. Should it answer only to your voice?</p>
         <p id="call-offer-enroll" hidden>A yes means reading five phrases aloud first.</p>
         <div class="row">

@@ -153,16 +153,17 @@ body.typing iframe { pointer-events: none; }
 #call[hidden], #call-indicator[hidden], #call-muted[hidden] { display: none; }
 #call-indicator { color: var(--orb-accent); font-size: 11px; letter-spacing: 0.04em; }
 #call-muted { color: var(--orb-warn); }
-#call-offer {
+.ask {
   display: flex; flex-direction: column; align-items: center; gap: 6px; box-sizing: border-box; width: min(90cqw, 360px);
   padding: 10px 14px; text-align: center; font-size: 13px; background: var(--orb-surface); border: 1px solid var(--orb-line); border-radius: 8px;
 }
-#call-offer p { margin: 0; }
-#call-offer-enroll { color: var(--orb-dim); font-size: 11px; }
-#call-offer button {
+.ask p { margin: 0; }
+#call-offer-enroll, #enroll-count { color: var(--orb-dim); font-size: 11px; }
+#enroll-phrase { font-size: 18px; }
+.ask button {
   padding: 4px 12px; font: inherit; color: var(--orb-fg); background: none; border: 1px solid var(--orb-accent); border-radius: 6px; cursor: pointer;
 }
-#call-offer[hidden], #call-offer-enroll[hidden] { display: none; }
+.ask[hidden], #call-offer-enroll[hidden] { display: none; }
 body[data-state="listening"] #mic { border-color: var(--orb-ok); color: var(--orb-ok); box-shadow: 0 0 14px color-mix(in srgb, var(--orb-ok) 45%, transparent); }
 body.orb-hidden #notice { display: none; }
 #notice.error { color: var(--orb-err); }

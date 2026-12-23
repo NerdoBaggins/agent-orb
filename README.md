@@ -819,8 +819,9 @@ shows it), and the orb listens for the phrase while idle:
 - For `follow_up_s` after the reply to something asked by the wake word, speech needs no wake word. A reply to the
   button, or to a turn typed in the terminal, opens no follow-up, nor does a reply with your own words queued behind it.
 - `voice_auth: true` answers only the enrolled voice. Enroll with the orb open: `orb voice enroll` shows five
-  phrases to read while holding the button. With it on and nothing enrolled, the wake word stays off and the orb
-  says so.
+  phrases to read while holding the button, one at a time in a box with a count, and says what to do when its voice
+  is on. `Cancel` in the box ends it with nothing saved. With `voice_auth` on and nothing enrolled, the wake word
+  stays off and the orb says so.
 - A wake, voice-activity or voiceprint engine that fails, or bad settings, turn the wake word off for the session
   with the reason shown; push-to-talk is unaffected.
 
