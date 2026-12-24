@@ -41,9 +41,9 @@ def state_after(tmp_path, keys, settled=lambda server: True):
     starts = []
     start = server.ptt_start
 
-    async def counted_start():
+    async def counted_start(mic):
         starts.append(True)
-        await start()
+        await start(mic)
 
     server.ptt_start = counted_start
 
@@ -250,9 +250,9 @@ def test_a_key_hold_whose_open_the_orb_starts_speaking_during_is_refused_with_a_
     starts = []
     start = server.ptt_start
 
-    async def counted_start():
+    async def counted_start(mic):
         starts.append(True)
-        await start()
+        await start(mic)
 
     server.ptt_start = counted_start
 
