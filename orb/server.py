@@ -2035,7 +2035,8 @@ class OrbServer:
         return [{"mic": entry.mic, "made": entry.made} for entry in enrolled]
 
     async def delete_voiceprint(self, mic) -> None:
-        fewest = 1 if await asyncio.to_thread(calling.voice_auth_shown, self.config["wake"], self.home) else 0
+        saved = await asyncio.to_thread(calling.voice_auth_shown, self.config["wake"], self.home)
+        fewest = 1 if saved or (self.call is not None and self.call.voice_auth) else 0
         try:
             await asyncio.to_thread(waking.delete_voiceprint, self.home, self.voiceprint_engine_name(), mic, fewest)
         except waking.NotListed:
