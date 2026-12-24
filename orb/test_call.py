@@ -189,9 +189,11 @@ def test_an_echo_is_a_sentence_of_the_reply_or_an_in_order_run_of_what_has_playe
     ("don't delete the old branch", "SPEECH"),
     ("yes delete the old branch", "SPEECH"),
     ("delete the old branch please", "SPEECH"),
+    ("delete old branch", "SPEECH"),
     ("delete the old branch", "ECHO"),
 ])
-def test_an_answer_that_adds_a_word_of_its_own_to_the_questions_words_is_speech(text, verdict, playing):
+def test_a_short_answer_is_an_echo_only_as_a_run_of_the_questions_words_with_none_added_changed_or_skipped(
+        text, verdict, playing):
     question = ("I found an old branch.", "Should I delete the old branch?")
     assert call.verdict(text, question, playing) == call.Verdict[verdict]
 
