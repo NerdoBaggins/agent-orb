@@ -4850,8 +4850,11 @@ def test_the_older_unnamed_voiceprint_can_be_deleted(tmp_path):
     run(go())
 
 
-def test_the_last_voiceprint_cannot_be_deleted_during_a_call_that_answers_only_to_the_users_voice(tmp_path):
-    configure(tmp_path, record_auth=True)
+@pytest.mark.parametrize("only_the_users_voice, left", [(True, [ON_THE_DESK]), (False, [])],
+                         ids=["answering-only-to-the-user", "answering-to-anyone"])
+def test_during_a_call_the_last_voiceprint_stays_only_if_the_call_answers_only_to_the_users_voice(
+        tmp_path, only_the_users_voice, left):
+    configure(tmp_path, record_auth=only_the_users_voice)
     write_voiceprints(tmp_path / "home", ON_THE_DESK)
 
     async def go():
@@ -4859,10 +4862,11 @@ def test_the_last_voiceprint_cannot_be_deleted_during_a_call_that_answers_only_t
         async with await client_for(server) as c:
             ws = await in_a_call(server, c)
             await ws.send_json({"type": "voiceprint_delete", "mic": "Desk mic"})
-            seen = await gather(ws, [], message("notice", level="error"), message("call"))
+            seen = await gather(ws, [], message("call"))
 
-            assert "last voiceprint was not deleted" in notices(seen)
-            assert saved_voiceprints(tmp_path) == [ON_THE_DESK] and server.call.voice_auth
+            assert saved_voiceprints(tmp_path) == left
+            assert ("last voiceprint was not deleted" in notices(seen)) is only_the_users_voice
+            assert server.call is not None and server.call.voice_auth is only_the_users_voice
     run(go())
 
 
