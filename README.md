@@ -26,7 +26,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 - **Push to talk**: hold the button, or Space with the window focused, and speak; the reply is read aloud.
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
 - **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
-- **Call mode**: optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
+- **Call mode** (beta): optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
 - **Mute and stop**: `M` silences replies without closing the orb (in a call it mutes the microphone, and the menu's `Mute` silences replies); `Escape` ends the speech or the agent's turn (during a call, only the speech; with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
 - **Transcript**: every exchange, typed or spoken, with the agent's steps folded in (`T`).
@@ -161,7 +161,7 @@ What you set once is under `Look and speech` in the settings panel:
 | Theme | every installed theme |
 | Voice | the current engine's voices, when it offers them; each engine keeps its own choice |
 
-The settings panel also has a `Calls` group, described in [Call mode](#call-mode).
+The settings panel also has a `Calls (beta)` group, described in [Call mode](#call-mode).
 
 Everything you change in either place is saved for this repo only, except `answer only to my voice` and the echo test's
 result, which hold for every repo on this machine.
@@ -267,6 +267,8 @@ Where it types: iTerm2 writes into the session's pty and leaves the windows alon
 to the front and types through System Events; Windows writes key events into the session's console.
 
 ## Call mode
+
+Call mode is in beta: it works, but expect rough edges, and it may change between releases.
 
 In a call the microphone stays open and you speak without holding anything: a pause of 1.5 seconds (`wake.silence_s`)
 sends what you said. It is off until you turn it on, with `call mode` under `Calls` in the settings panel or in your config:
