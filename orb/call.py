@@ -20,6 +20,7 @@ RESUME_QUIET_S = 0.15
 ECHO_HEARD_SHARE = 0.8
 ECHO_MIN_WORDS = 3
 ECHO_MATCH_PERCENT = 70
+ECHO_PARTIAL_MIN_WORDS = 8
 LATE_ECHO_S = 1.0
 NOT_WORDS = frozenset({"uh", "um", "hum", "hmm"})
 ACKNOWLEDGEMENTS = re.compile(r"okay|ok|yeah|right|m+h+m+|u+hh+u+h+")
@@ -190,7 +191,8 @@ def is_echo(text: str, sentences: Sequence[str], playing: int) -> bool:
     if len(heard) < ECHO_MIN_WORDS:
         return False
     played = words_of(" ".join(sentences[:playing + 1]))
-    return any(100 * words_in_order(heard, played[start:start + len(heard)]) >= ECHO_MATCH_PERCENT * len(heard)
+    percent = ECHO_MATCH_PERCENT if len(heard) >= ECHO_PARTIAL_MIN_WORDS else 100
+    return any(100 * words_in_order(heard, played[start:start + len(heard)]) >= percent * len(heard)
                for start in range(len(played)))
 
 
