@@ -229,7 +229,7 @@ plugin's folder (the skill tells the agent where that is).
 | `orb widget on\|off <name>` | show or hide one of your widgets over the orb, saved for this repo; with no orb open, sets it for the next one |
 | `orb command <name> [argument…]` | run a built-in Claude Code command your `commands` list allows, such as `orb command compact keep the open questions`, in the attached session once its turn ends; the orb says whether it ran (see [Built-in commands](#built-in-commands)) |
 | `orb voice on\|off\|toggle [--agent claude\|copilot]` | mute or unmute the orb's speech without closing it; with no orb open, sets it for the next one |
-| `orb voice enroll [--agent claude\|copilot]` | enroll your voiceprint in the open orb (five phrases, hold to read) |
+| `orb voice enroll [--agent claude\|copilot]` | enroll a voiceprint for the microphone in use, in the open orb (five phrases, hold to read) |
 | `orb log [-n N] [--agent claude\|copilot]` | the newest lines (60 unless you say) of this repo's orb log |
 | `orb engines [stop]` | the speech engines this copy's orbs share, and the orbs attached to each; `stop` closes them all (see [Shared engines](#shared-engines)) |
 | `orb doctor [--no-engines]` | read-only checks: tools, browser, config, skin, theme, actions, widgets, agent links, Claude Code's notice wording, engine host, engines, wake word, server capture |
@@ -314,9 +314,15 @@ heard, and the call says so when it starts. Run the test again after changing wh
 
 **Who it answers.** Anyone in the room can give the agent prompts during a call unless `answer only to my voice` is
 on. The first call asks: `Only my voice` or `Anyone`. Your voice has to be enrolled first: the first call's question
-takes you through five phrases, and later `orb voice enroll` does, outside a call, after which you tick the box.
-`wake.voice_auth` (see [Wake word](#wake-word)) turns it on as well, and then the box cannot be unticked. "Stop",
-"cancel" and "end call" work from any voice either way.
+takes you through five phrases. `wake.voice_auth` (see [Wake word](#wake-word)) turns it on as well, and then the box
+cannot be unticked. "Stop", "cancel" and "end call" work from any voice either way.
+
+**Voiceprints.** Under `Calls` in the settings, `Enroll on <microphone>` reads the five phrases, outside a call, for
+the microphone in use; `orb voice enroll` does the same. Each microphone has one voiceprint, and enrolling again
+replaces it. A voiceprint works best on the microphone it was made on, but a voice that matches any of them is accepted
+on every microphone. The list shows each with when it was made and a `Delete` button. The last one cannot be deleted
+while the orb answers only to your voice. A call on a microphone with no voiceprint of its own still starts, and the
+window says so. Voiceprints stay on this computer. With server capture there is one, listed as `server capture`.
 
 ## Where your things live
 
@@ -336,7 +342,7 @@ optional extra folders you name in your config, for example a synced folder shar
 | Themes | — | `~/.config/orb/themes/<name>/` | `theme_dirs` | `default` |
 | Speech engines | — | `~/.config/voice-engines/<kind>/<name>/`, shared with other tools | — | `moonshine`, `kokoro`, `silero`, `resemblyzer` |
 | Settings | `~/.config/orb/repos/<repo id>/config.json` | `~/.config/orb/config.json` | — | the defaults in [Config](#config) |
-| Voiceprint | — | `~/.config/orb/voiceprint/<engine>.json`, readable by you only | — | — |
+| Voiceprints, one for each microphone | — | `~/.config/orb/voiceprint/<engine>.json`, readable by you only | — | — |
 | Calls: whether to answer only your voice, and which mic and speaker pairs passed the echo test | — | `~/.config/orb/call.json` | — | — |
 
 When the same name exists in more than one place, the first found wins:
@@ -824,10 +830,11 @@ shows it), and the orb listens for the phrase while idle:
   precedence.
 - For `follow_up_s` after the reply to something asked by the wake word, speech needs no wake word. A reply to the
   button, or to a turn typed in the terminal, opens no follow-up, nor does a reply with your own words queued behind it.
-- `voice_auth: true` answers only the enrolled voice. Enroll with the orb open: `orb voice enroll` shows five
-  phrases to read while holding the button, one at a time in a box with a count, and says what to do when its voice
-  is on. `Cancel` in the box ends it with nothing saved. With `voice_auth` on and nothing enrolled, the wake word
-  stays off and the orb says so.
+- `voice_auth: true` answers only a voice that matches one of your [voiceprints](#call-mode). Enroll with the orb
+  open, from the settings or with `orb voice enroll`: five phrases to read while holding the button, one at a time in
+  a box with a count, and it says what to do when its voice is on. `Cancel` in the box ends it with nothing saved.
+  With `voice_auth` on and nothing enrolled, the wake word stays off and the orb says so; reopen the orb after
+  enrolling. A voiceprint added or deleted while the wake word runs counts from the next phrase.
 - A wake, voice-activity or voiceprint engine that fails, or bad settings, turn the wake word off for the session
   with the reason shown; push-to-talk is unaffected.
 

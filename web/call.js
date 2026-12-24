@@ -45,13 +45,40 @@ function muteKeyMessage(call, speak) {
   return call?.on ? { type: "call_mute", on: !call.muted } : { type: "voice", on: !speak };
 }
 
+function micName(mic) {
+  return mic.replace(/^Default - /, "") || "unknown microphone";
+}
+
+function enrollWords(mic, voiceprints) {
+  if (!mic) return "Enroll my voice";
+  const again = voiceprints.some((voiceprint) => voiceprint.mic === mic);
+  return `${again ? "Enroll again" : "Enroll"} on ${micName(mic)}`;
+}
+
+function voiceprintRow({ mic, made }, kept, remove) {
+  const row = document.createElement("li");
+  const who = document.createElement("span");
+  const when = document.createElement("small");
+  const button = document.createElement("button");
+  who.textContent = micName(mic);
+  when.textContent = new Date(made).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  who.append(when);
+  button.type = "button";
+  button.textContent = "Delete";
+  button.setAttribute("aria-label", `Delete the voiceprint for ${micName(mic)}`);
+  button.disabled = kept;
+  button.addEventListener("click", () => remove(mic));
+  row.append(who, button);
+  return row;
+}
+
 async function defaultDeviceLabels() {
   const devices = await navigator.mediaDevices.enumerateDevices();
   const label = (kind) => devices.find((d) => d.kind === kind && d.deviceId === "default")?.label ?? "";
   return { input: label("audioinput"), output: label("audiooutput") };
 }
 
-function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut }) {
+function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut, showOrb }) {
   const button = $("call");
   let own = null;
   let tones = null;
@@ -60,6 +87,35 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   let told = NO_DEVICES;
   let deviceChanges = 0;
   let namingAgain = null;
+  let enrollMic = "";
+  let enrollNamings = 0;
+
+  async function micLabel() {
+    if (orb.serverCapture || !navigator.mediaDevices) return "";
+    return (await defaultDeviceLabels()).input;
+  }
+
+  function showEnrollButton() {
+    $("voiceprint-enroll").textContent = enrollWords(orb.serverCapture ? "" : enrollMic, orb.call?.voiceprints ?? []);
+  }
+
+  async function nameEnrollMic() {
+    const asOf = ++enrollNamings;
+    const label = await micLabel();
+    if (asOf !== enrollNamings) return;
+    enrollMic = label;
+    showEnrollButton();
+  }
+
+  function showVoiceprints(call) {
+    const kept = call.voiceprints.length === 1 && call.voice_auth;
+    const remove = (mic) => send({ type: "voiceprint_delete", mic });
+    $("voiceprints").replaceChildren(...call.voiceprints.map((voiceprint) => voiceprintRow(voiceprint, kept, remove)));
+    $("voiceprints-none").hidden = call.voiceprints.length > 0;
+    $("voiceprint-last").hidden = !kept;
+    showEnrollButton();
+    nameEnrollMic();
+  }
 
   function showSettings() {
     const call = orb.call;
@@ -71,6 +127,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     $("call-voice-auth-note").hidden = !call.voice_auth_fixed_by;
     $("call-voice-auth-note").textContent = call.voice_auth_fixed_by
       ? `Set by ${call.voice_auth_fixed_by}; change it there.` : "";
+    showVoiceprints(call);
   }
 
   function echoStatus(text) {
@@ -273,6 +330,10 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
   setting("call-voice-auth", "voice_auth", (input) => input.checked);
   setting("call-idle", "idle_s", (input) => Number(input.value));
   $("echo-test").addEventListener("click", startEcho);
+  $("voiceprint-enroll").addEventListener("click", () => {
+    send({ type: "enroll" });
+    showOrb();
+  });
   $("echo-headphones-yes").addEventListener("click", () => answerHeadphones(true));
   $("echo-headphones-no").addEventListener("click", () => answerHeadphones(false));
   setInterval(keepCallMic, CALL_MIC_CHECK_MS);
@@ -286,6 +347,8 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
     start,
     offer,
     play,
+    micLabel,
+    nameEnrollMic,
     micSettings: () => (echo?.phase ? echoMic(echo.phase) : callMic(own ? { on: true } : null)),
     owns: () => own !== null || echo !== null,
     sendsFrames: () => own === "asked" || !!echo?.sending,
@@ -311,6 +374,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut })
       if (own === "asked") ptt.release_mic();
     },
     devicesChanging() {
+      nameEnrollMic();
       deviceChanges += 1;
       clearTimeout(namingAgain);
       cancelEcho("The audio devices changed; run the test again.");

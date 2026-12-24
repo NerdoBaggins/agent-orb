@@ -223,6 +223,14 @@ def start_notice(talk_over: bool, voice_auth: bool) -> str | None:
     return " ".join(warnings) or None
 
 
+NO_VOICEPRINT_HERE = ("This microphone has no voiceprint, so I may not recognize you. "
+                      "Add one in the settings, under Calls.")
+
+
+def voiceprint_notice(mic: str, enrolled_mics: set[str]) -> str | None:
+    return NO_VOICEPRINT_HERE if mic and mic not in enrolled_mics else None
+
+
 def quiet_enough_to_resume(quiet_s: float) -> bool:
     return quiet_s >= RESUME_QUIET_S
 

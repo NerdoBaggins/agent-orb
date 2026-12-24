@@ -284,6 +284,13 @@ body.corner-on-orb #tab-list { right: 8px; }
 :where(#prefs) input { accent-color: var(--orb-accent); }
 :where(#prefs) input[type="number"], :where(#prefs) button { background: none; border: 1px solid var(--orb-dim); border-radius: 4px; color: var(--orb-fg); font: inherit; font-size: 13px; padding: 2px 6px; }
 :where(#prefs) input[type="number"] { width: 6em; }
+#voiceprints { list-style: none; margin: 6px 0; padding: 0; }
+#voiceprints li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
+#voiceprints span { min-width: 0; overflow-wrap: anywhere; }
+#voiceprints small { display: block; color: var(--orb-dim); }
+#voiceprints button { flex: none; }
+#voiceprints button:disabled { opacity: 0.45; }
+#voiceprint-enroll { display: block; max-width: 100%; margin-bottom: 6px; text-align: left; overflow-wrap: anywhere; }
 :where(.bar-options) { display: block; }
 .bar-engines { margin: 6px 0 0; font-size: 12px; color: var(--orb-dim); }
 .settings-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }

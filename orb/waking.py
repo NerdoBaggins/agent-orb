@@ -1,7 +1,11 @@
 """The wake word in one orb: its engines, the trigger, the prebuffer, the recording that follows a firing or
 follow-up speech, and the voiceprint check. The server feeds it frames and acts on what it answers."""
 import json
+import logging
+import threading
 import time
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -9,11 +13,35 @@ import numpy as np
 from orb import wake
 from orb.pages import plain_name
 from orb.engines import EngineError, Vad, Voiceprint, Wake, unreported
+from orb.finite import is_finite
 from orb.state import config_root, write_json
 from orb.wake import FollowUp, Health, Prebuffer, Recording, Settings, Trigger
 
 AFRESH_FRAME_SAMPLES = 1280
 AFRESH_FRAMES = 25
+DEFAULT_DEVICE_PREFIX = "Default - "
+SERVER_CAPTURE_MIC = "server capture"
+CHANGING_VOICEPRINTS = threading.Lock()
+log = logging.getLogger("orb")
+
+
+@dataclass(frozen=True)
+class Enrolled:
+    mic: str
+    made: str
+    vector: list[float]
+
+
+class NotListed(LookupError):
+    pass
+
+
+class LastKept(RuntimeError):
+    pass
+
+
+def mic_name(mic: str) -> str:
+    return mic.removeprefix(DEFAULT_DEVICE_PREFIX) or "unknown microphone"
 
 
 def voiceprint_path(home: Path, engine: str) -> Path:
@@ -22,20 +50,83 @@ def voiceprint_path(home: Path, engine: str) -> Path:
     return config_root(home) / "voiceprint" / f"{engine}.json"
 
 
-def load_voiceprint(home: Path, engine: str) -> list[float] | None:
+def written_entries(path: Path) -> list:
+    """Every entry the file holds, usable or not, so that a rewrite keeps them all."""
     try:
-        data = json.loads(voiceprint_path(home, engine).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        written_at = path.stat().st_mtime
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    if "voiceprints" in data:
+        return data["voiceprints"] if isinstance(data["voiceprints"], list) else []
+    if "vector" not in data:
+        return []
+    made = datetime.fromtimestamp(written_at).astimezone().isoformat(timespec="seconds")
+    return [{"mic": "", "made": made, "vector": data["vector"]}]
+
+
+def entry_mic(entry):
+    return entry.get("mic") if isinstance(entry, dict) else None
+
+
+def usable(entry) -> Enrolled | None:
+    if not isinstance(entry, dict):
         return None
-    vector = data.get("vector") if isinstance(data, dict) else None
-    return vector if isinstance(vector, list) and vector else None
+    mic, made, vector = entry.get("mic"), entry.get("made"), entry.get("vector")
+    if not (isinstance(mic, str) and isinstance(made, str)):
+        return None
+    if not (isinstance(vector, list) and vector and all(is_finite(value) for value in vector)):
+        return None
+    return Enrolled(mic, made, vector)
 
 
-def save_voiceprint(home: Path, engine: str, vector: list[float]) -> Path:
-    path = voiceprint_path(home, engine)
+def load_voiceprints(home: Path, engine: str) -> list[Enrolled]:
+    if not (isinstance(engine, str) and plain_name(engine)):
+        return []
+    read = (usable(entry) for entry in written_entries(voiceprint_path(home, engine)))
+    return sorted((entry for entry in read if entry), key=lambda entry: entry.mic.casefold())
+
+
+def write_entries(path: Path, engine: str, entries: list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(path, {"engine": engine, "vector": vector})
+    write_json(path, {"engine": engine, "voiceprints": entries})
+
+
+def save_voiceprint(home: Path, engine: str, mic: str, vector: list[float]) -> Path:
+    path = voiceprint_path(home, engine)
+    with CHANGING_VOICEPRINTS:
+        others = [entry for entry in written_entries(path) if entry_mic(entry) != mic]
+        made = datetime.now().astimezone().isoformat(timespec="seconds")
+        write_entries(path, engine, [*others, {"mic": mic, "made": made, "vector": vector}])
     return path
+
+
+def delete_voiceprint(home: Path, engine: str, mic: str, fewest: int = 0) -> None:
+    """Raises NotListed for a microphone with no voiceprint, and LastKept rather than leave fewer than `fewest`."""
+    with CHANGING_VOICEPRINTS:
+        if not any(entry.mic == mic for entry in load_voiceprints(home, engine)):
+            raise NotListed(mic)
+        path = voiceprint_path(home, engine)
+        others = [entry for entry in written_entries(path) if entry_mic(entry) != mic]
+        if sum(usable(entry) is not None for entry in others) < fewest:
+            raise LastKept(mic)
+        write_entries(path, engine, others)
+
+
+def match_voice(home: Path, engine: str, vector, threshold: float) -> tuple[bool, float]:
+    """Scores a clip's vector against every voiceprint in the file as it is now; the best one decides."""
+    scored = [(wake.cosine(vector, entry.vector), entry.mic) for entry in load_voiceprints(home, engine)
+              if len(entry.vector) == len(vector)]
+    if not scored:
+        log.info("voice auth: no usable voiceprint, refused")
+        return False, 0.0
+    similarity, mic = max(scored)
+    accepted = similarity >= threshold
+    log.info("voice auth: similarity %.2f with the voiceprint of %s, %s", similarity, mic_name(mic),
+             "accepted" if accepted else "refused")
+    return accepted, similarity
 
 
 class WakeOff(RuntimeError):
@@ -43,9 +134,9 @@ class WakeOff(RuntimeError):
 
 
 class Waker:
-    def __init__(self, settings: Settings, wake_engine: Wake, vad: Vad, voiceprint: Voiceprint | None, enrolled: list[float] | None):
-        self.settings = settings
-        self.wake, self.vad, self.voiceprint, self.enrolled = wake_engine, vad, voiceprint, enrolled
+    def __init__(self, settings: Settings, wake_engine: Wake, vad: Vad, voiceprint: Voiceprint | None, home: Path):
+        self.settings, self.home = settings, home
+        self.wake, self.vad, self.voiceprint = wake_engine, vad, voiceprint
         self.trigger = Trigger(settings.threshold)
         self.prebuffer = Prebuffer()
         self.follow_up = FollowUp(settings.follow_up_s)
@@ -119,8 +210,8 @@ class Waker:
     def authorized(self, samples: np.ndarray) -> tuple[bool, float | None]:
         if not self.settings.voice_auth:
             return True, None
-        similarity = wake.cosine(self.voiceprint.embed(samples), self.enrolled)
-        return similarity >= self.settings.voice_auth_threshold, similarity
+        return match_voice(self.home, self.settings.voiceprint, self.voiceprint.embed(samples),
+                           self.settings.voice_auth_threshold)
 
     def strip(self, text: str) -> str:
         return wake.strip_phrase(text, self.phrase)
@@ -141,11 +232,9 @@ def build(section: dict | None, home: Path, env=None, report=unreported) -> Wake
     except wake.WakeConfigError as e:
         raise WakeOff(str(e))
     kwargs = {"report": report} | ({} if env is None else {"env": env})
-    enrolled = None
-    if settings.voice_auth:
-        enrolled = load_voiceprint(home, settings.voiceprint)
-        if enrolled is None:
-            raise WakeOff(f"voice_auth is on but no voiceprint is enrolled for {settings.voiceprint}; run `orb voice enroll`")
+    if settings.voice_auth and not load_voiceprints(home, settings.voiceprint):
+        raise WakeOff(f"voice_auth is on but no voiceprint is enrolled for {settings.voiceprint}; "
+                      "add one in the settings, under Calls")
     own = {k: v for k, v in section.items() if k not in wake.DEFAULTS}
     try:
         wake_engine = Wake(lambda name: {**own, "engine": name or settings.engine, "model": settings.model}, home, **kwargs)
@@ -153,4 +242,4 @@ def build(section: dict | None, home: Path, env=None, report=unreported) -> Wake
         voiceprint = Voiceprint(lambda name: {"engine": name or settings.voiceprint}, home, **kwargs) if settings.voice_auth else None
     except EngineError as e:
         raise WakeOff(str(e))
-    return Waker(settings, wake_engine, vad, voiceprint, enrolled)
+    return Waker(settings, wake_engine, vad, voiceprint, home)
