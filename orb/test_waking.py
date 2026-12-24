@@ -1,14 +1,17 @@
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
 
+from orb import waking
 from orb.audio import SAMPLE_RATE
-from orb.waking import WakeOff, build, delete_voiceprint, load_voiceprints, save_voiceprint, voiceprint_path
-
+from orb.waking import (LastKept, WakeOff, build, delete_voiceprint, load_voiceprints, save_voiceprint,
+                        voiceprint_path)
 
 
 def frame(first=0.0, second=0.0, third=0.0):
@@ -122,6 +125,49 @@ def test_each_microphone_keeps_its_own_voiceprint_listed_by_name_without_case(tm
     assert kept(tmp_path) == [("airpods", SECOND_VOICE), ("Studio", FIRST_VOICE)]
 
 
+def test_voiceprints_are_listed_by_the_microphone_name_shown_without_case(tmp_path):
+    write_voiceprints(tmp_path, *((mic, FIRST_VOICE) for mic in
+                                  ("USB mic", "Default - Ray-Ban", "webcam", "", "MacBook mic", "Default - airpods")))
+
+    assert [mic for mic, _ in kept(tmp_path)] == [
+        "Default - airpods", "MacBook mic", "Default - Ray-Ban", "", "USB mic", "webcam"]
+
+
+def test_enrolling_a_microphone_again_dates_its_voiceprint_to_now(tmp_path):
+    write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE), made="2020-03-04T05:07:00+00:00")
+    before = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    save_voiceprint(tmp_path, "fake", "Desk mic", SECOND_VOICE)
+
+    (saved,) = load_voiceprints(tmp_path, "fake")
+    assert before <= datetime.fromisoformat(saved.made) <= datetime.now(timezone.utc) + timedelta(seconds=1)
+
+
+def test_a_save_and_a_delete_at_the_same_moment_lose_neither_change(tmp_path, monkeypatch):
+    write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE), ("Glasses", SECOND_VOICE))
+    write = waking.write_entries
+    saving, deleted = threading.Event(), threading.Event()
+
+    def the_save_held_until_the_delete_is_done_or_a_second_passes(*args):
+        if not saving.is_set():
+            saving.set()
+            deleted.wait(1)
+        write(*args)
+
+    def delete():
+        delete_voiceprint(tmp_path, "fake", "Desk mic")
+        deleted.set()
+
+    monkeypatch.setattr(waking, "write_entries", the_save_held_until_the_delete_is_done_or_a_second_passes)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        save = pool.submit(save_voiceprint, tmp_path, "fake", "Webcam", THIRD_VOICE)
+        assert saving.wait(5)
+        removal = pool.submit(delete)
+        save.result(5), removal.result(5)
+
+    assert kept(tmp_path) == [("Glasses", SECOND_VOICE), ("Webcam", THIRD_VOICE)]
+
+
 @pytest.mark.parametrize("content", [None, "{nope", "[1]", '{"engine": "fake", "voiceprints": 5}'],
                          ids=["missing", "not-json", "not-an-object", "not-a-list"])
 def test_a_missing_or_damaged_voiceprint_file_holds_no_voiceprint(tmp_path, content):
@@ -149,7 +195,7 @@ def test_an_older_one_vector_file_is_an_unnamed_microphones_voiceprint_and_is_ke
 
         save_voiceprint(tmp_path, "fake", "Desk mic", FIRST_VOICE)
 
-        first, added = load_voiceprints(tmp_path, "fake")
+        added, first = load_voiceprints(tmp_path, "fake")
         assert first == old and (added.mic, added.vector) == ("Desk mic", FIRST_VOICE)
         assert accepted(waker, SAID_BY_SECOND, SAID_BY_FIRST) == [True, True]
     finally:
@@ -164,13 +210,15 @@ def test_an_older_one_vector_file_is_an_unnamed_microphones_voiceprint_and_is_ke
     {"mic": "Broken", "made": "2026-03-04T05:07:00+00:00", "vector": []},
     {"mic": "Broken", "made": "2026-03-04T05:07:00+00:00", "vector": ["a"]},
 ], ids=["not-an-object", "no-mic", "no-time", "a-vector-that-is-no-list", "an-empty-vector", "a-vector-of-words"])
-def test_a_malformed_entry_is_skipped_when_read_and_kept_when_another_microphone_is_saved(tmp_path, malformed):
+def test_a_malformed_entry_is_not_read_or_counted_as_the_one_to_keep_and_survives_a_save(tmp_path, malformed):
     path = write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE))
     data = json.loads(path.read_text(encoding="utf-8"))
     data["voiceprints"].insert(0, malformed)
     path.write_text(json.dumps(data), encoding="utf-8")
 
     assert kept(tmp_path) == [("Desk mic", FIRST_VOICE)]
+    with pytest.raises(LastKept):
+        delete_voiceprint(tmp_path, "fake", "Desk mic", fewest=1)
 
     save_voiceprint(tmp_path, "fake", "Glasses", SECOND_VOICE)
 
