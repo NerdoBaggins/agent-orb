@@ -4866,6 +4866,23 @@ def test_the_last_voiceprint_cannot_be_deleted_during_a_call_that_answers_only_t
     run(go())
 
 
+def test_the_last_voiceprint_stays_while_the_running_call_needs_it_though_the_saved_setting_was_unticked_elsewhere(tmp_path):
+    configure(tmp_path, record_auth=True)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws = await in_a_call(server, c)
+            write_record(tmp_path / "home", Record(voice_auth=False, echo_passed=()))
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Desk mic"})
+            seen = await gather(ws, [], message("call"))
+
+            assert saved_voiceprints(tmp_path) == [ON_THE_DESK]
+            assert "last voiceprint was not deleted" in notices(seen)
+    run(go())
+
+
 def test_a_call_that_starts_while_a_reply_is_playing_says_the_microphone_has_no_voiceprint(tmp_path):
     configure(tmp_path, record_auth=True, pairs=(Pair("Glasses", "Speakers"),))
     write_voiceprints(tmp_path / "home", ON_THE_DESK)
