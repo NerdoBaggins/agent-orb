@@ -170,14 +170,30 @@ def test_a_refused_voices_stop_does_not_count_when_the_first_sentence_being_play
     pytest.param("I want the blue one please", ASKING, False, id="answer-repeating-the-question"),
     pytest.param("all forty tests passed on the first banana mango kiwi", ASKING, True, id="seven-words-in-ten"),
     pytest.param("all forty tests passed on the banana mango kiwi plum", ASKING, False, id="six-words-in-ten"),
+    pytest.param("all forty tests passed on the banana", ASKING, False, id="seven-words-one-not-matching"),
+    pytest.param("all forty tests passed on the banana mango", ASKING, True, id="eight-words-two-not-matching"),
     pytest.param("all forty chests passed on the first fry", ASKING, True, id="misheard-words"),
     pytest.param("one blue the or theme red", ASKING, False, id="out-of-order"),
     pytest.param("build forty try red one", ASKING, False, id="scattered-not-a-run"),
     pytest.param("update the changelog afterwards", ASKING, False, id="from-a-sentence-not-yet-played"),
     pytest.param("update the changelog afterwards", ASKING + 1, True, id="from-that-sentence-once-playing"),
 ])
-def test_an_echo_is_a_sentence_of_the_reply_or_mostly_an_in_order_run_of_what_has_played(text, playing, echo):
+def test_an_echo_is_a_sentence_of_the_reply_or_an_in_order_run_of_what_has_played_whole_if_short_mostly_if_long(
+        text, playing, echo):
     assert call.is_echo(text, REPLY, playing) is echo
+
+
+@pytest.mark.parametrize("playing", [1, 2], ids=["while-the-question-plays", "after-it-has-been-read"])
+@pytest.mark.parametrize("text, verdict", [
+    ("keep the old branch", "SPEECH"),
+    ("don't delete the old branch", "SPEECH"),
+    ("yes delete the old branch", "SPEECH"),
+    ("delete the old branch please", "SPEECH"),
+    ("delete the old branch", "ECHO"),
+])
+def test_an_answer_that_adds_a_word_of_its_own_to_the_questions_words_is_speech(text, verdict, playing):
+    question = ("I found an old branch.", "Should I delete the old branch?")
+    assert call.verdict(text, question, playing) == call.Verdict[verdict]
 
 
 def test_a_paused_clip_is_probed_at_300ms_of_quiet_or_800ms_after_the_pause_then_at_each_later_quiet():
