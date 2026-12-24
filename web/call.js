@@ -377,6 +377,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut, s
       nameEnrollMic();
       deviceChanges += 1;
       clearTimeout(namingAgain);
+      if (!own) namingAgain = setTimeout(nameEnrollMic, CALL_NAMES_AGAIN_MS);
       cancelEcho("The audio devices changed; run the test again.");
       if (own === "asked" && (told.input || told.output)) tellDevices("call_devices", NO_DEVICES);
     },

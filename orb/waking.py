@@ -86,7 +86,7 @@ def load_voiceprints(home: Path, engine: str) -> list[Enrolled]:
     if not (isinstance(engine, str) and plain_name(engine)):
         return []
     read = (usable(entry) for entry in written_entries(voiceprint_path(home, engine)))
-    return sorted((entry for entry in read if entry), key=lambda entry: entry.mic.casefold())
+    return sorted((entry for entry in read if entry), key=lambda entry: mic_name(entry.mic).casefold())
 
 
 def write_entries(path: Path, engine: str, entries: list) -> None:
