@@ -281,9 +281,12 @@ def check_wake(section: dict, home: Path, engines: bool) -> list[Check]:
         checks.append(check_engine("wake", {**own, "engine": settings.engine, "model": settings.model}, home))
         checks.append(check_engine("vad", {"engine": settings.vad}, home))
     if settings.voice_auth:
-        enrolled = waking.load_voiceprint(home, settings.voiceprint)
-        checks.append(Check("voiceprint", enrolled is not None,
-                            f"enrolled for {settings.voiceprint}" if enrolled else f"none enrolled for {settings.voiceprint}; run `orb voice enroll` with the orb open"))
+        enrolled = waking.load_voiceprints(home, settings.voiceprint)
+        mics = ", ".join(waking.mic_name(entry.mic) for entry in enrolled)
+        checks.append(Check("voiceprint", bool(enrolled),
+                            f"{len(enrolled)} enrolled for {settings.voiceprint}: {mics}" if enrolled else
+                            f"none enrolled for {settings.voiceprint}; enroll in the orb's settings, under Calls, "
+                            "or run `orb voice enroll` with it open"))
         if engines:
             checks.append(check_engine("voiceprint", {"engine": settings.voiceprint}, home))
     return checks

@@ -596,9 +596,11 @@
       if (!(await this.ensure())) return;
       if (this.ctx && this.ctx.state === "suspended") await this.ctx.resume();
       if (!this.wanted || this.holding) return;
+      const enrolling = orb.enrolling ? { input: await callUi.micLabel() } : {};
+      if (!this.wanted || this.holding) return;
       if (this.refusal()) { refuse(this.refusal()); return; }
       this.holding = true;
-      send({ type: "ptt_start" });
+      send({ type: "ptt_start", ...enrolling });
     },
     release() {
       this.wanted = false;
@@ -609,7 +611,8 @@
     },
   };
 
-  const callUi = callPart({ $, orb, send, connected, ptt, notice, changed: () => { updateMic(); showVoice(orb.speak); }, isShortcut });
+  const callUi = callPart({ $, orb, send, connected, ptt, notice, changed: () => { updateMic(); showVoice(orb.speak); }, isShortcut,
+    showOrb: () => { if (panelsUi.mode === "panel") panelsUi.setMode("split"); } });
 
   function reopenMicOnNewDevice() {
     if (callUi.owns()) { callUi.devicesChanged(); return; }
@@ -1513,7 +1516,7 @@
       this.activate(p.name);
       transcriptUi.render();
       releasesUi.render();
-      if (p.name === "settings") settingsUi.refresh();
+      if (p.name === "settings") { settingsUi.refresh(); callUi.nameEnrollMic(); }
     },
     data(name, data, at) {
       const p = orb.panels.get(name);

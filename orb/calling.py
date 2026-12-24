@@ -17,7 +17,7 @@ from orb.call import (NEAR_MISS_WINDOWS, WINDOW_SAMPLES, IdleClock, Onset, Pair,
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
-from orb.waking import load_voiceprint
+from orb.waking import load_voiceprints, match_voice
 
 MIC_SILENCE_S = 20.0
 MIC_GAP_LOGGED_S = 1.0
@@ -114,10 +114,12 @@ class Trouble:
 
 class Call:
     def __init__(self, owner, settings: wake.Settings, vad: Vad, voiceprint: Voiceprint | None,
-                 enrolled: list[float] | None, record: Record, pair: Pair, idle_s: float):
+                 home: Path, record: Record, pair: Pair, idle_s: float):
         self.owner, self.settings, self.record, self.pair = owner, settings, record, pair
+        self.named_mic = pair.input
+        self.home = home
         self.vad, self.vad_process = vad, vad.process
-        self.require_voice(voiceprint, enrolled)
+        self.require_voice(voiceprint)
         self.windows, self.onset, self.prebuffer = Windows(), Onset(), wake.Prebuffer()
         self.recording: wake.Recording | None = None
         self.probe: Probe | None = None
@@ -145,14 +147,14 @@ class Call:
     def holding_clip(self) -> bool:
         return not self.no_clip_pending.is_set()
 
-    def require_voice(self, voiceprint: Voiceprint | None, enrolled: list[float] | None) -> None:
-        self.voiceprint, self.enrolled = voiceprint, enrolled
+    def require_voice(self, voiceprint: Voiceprint | None) -> None:
+        self.voiceprint = voiceprint
         self.voiceprint_process = voiceprint.process if voiceprint else None
 
     async def stop_requiring_voice(self) -> None:
         async with self.using_voiceprint:
             voiceprint = self.voiceprint
-            self.require_voice(None, None)
+            self.require_voice(None)
             if voiceprint is not None:
                 await asyncio.to_thread(voiceprint.close)
 
@@ -282,9 +284,8 @@ class Call:
             trouble = engine_trouble(self.voiceprint, self.voiceprint_process)
             if trouble:
                 return False, trouble
-            similarity = wake.cosine(vector, self.enrolled)
-        accepted = similarity >= self.settings.voice_auth_threshold
-        log.info("voice auth: similarity %.2f, %s", similarity, "accepted" if accepted else "refused")
+            accepted, _ = await asyncio.to_thread(match_voice, self.home, self.settings.voiceprint, vector,
+                                                  self.settings.voice_auth_threshold)
         return accepted, None
 
     @contextlib.contextmanager
@@ -309,11 +310,10 @@ class Call:
                 await asyncio.to_thread(self.voiceprint.close)
 
 
-def load_voice_check(settings: wake.Settings, home: Path) -> tuple[Voiceprint, list[float]]:
-    enrolled = load_voiceprint(home, settings.voiceprint)
-    if enrolled is None:
+def load_voice_check(settings: wake.Settings, home: Path) -> Voiceprint:
+    if not load_voiceprints(home, settings.voiceprint):
         raise Refused(f"voice authentication is on but no voiceprint is enrolled for {settings.voiceprint}; "
-                      "run `orb voice enroll`")
+                      "add one in the settings, under Calls")
     try:
         voiceprint = Voiceprint(lambda name: {"engine": name or settings.voiceprint}, home)
     except EngineError as e:
@@ -321,7 +321,7 @@ def load_voice_check(settings: wake.Settings, home: Path) -> tuple[Voiceprint, l
     if voiceprint.fallback_reason:
         voiceprint.close()
         raise Refused(f"the voiceprint engine did not load: {voiceprint.fallback_reason}")
-    return voiceprint, enrolled
+    return voiceprint
 
 
 def detector_settings(section: dict | None) -> wake.Settings:
@@ -337,14 +337,14 @@ def load(section: dict | None, idle_s: float, home: Path, owner, pair: Pair) -> 
     except ConfigError as e:
         raise Refused(str(e))
     settings = detector_settings(section)
-    voiceprint, enrolled = load_voice_check(settings, home) if voice_auth_on(section, record) else (None, None)
+    voiceprint = load_voice_check(settings, home) if voice_auth_on(section, record) else None
     try:
         vad = load_vad(settings, home)
     except Refused:
         if voiceprint is not None:
             voiceprint.close()
         raise
-    return Call(owner, settings, vad, voiceprint, enrolled, record, pair, idle_s)
+    return Call(owner, settings, vad, voiceprint, home, record, pair, idle_s)
 
 
 def load_vad(settings: wake.Settings, home: Path) -> Vad:

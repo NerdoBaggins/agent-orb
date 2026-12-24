@@ -11,6 +11,9 @@ that has one adds it under Unreleased.
   word, or with a key you set as `call_key`, and speak without holding anything. On a microphone and speaker that pass
   the echo test on the settings page, talking over a reply pauses it. Anyone in the room can give prompts unless
   `answer only to my voice` is on. Skins can draw a new `call` state; `pulse` does.
+- A voiceprint for each microphone, listed, added and deleted under `Calls` in the settings. A voice matching any of
+  them is accepted, by calls and the wake word, on every microphone. A voiceprint you already have is kept, as
+  "unknown microphone".
 - `render.max_megapixels` (default 1.5) sets how many pixels the orb canvas may hold. On a machine with GPU to spare, raise
   it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).

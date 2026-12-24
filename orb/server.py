@@ -43,7 +43,7 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
 from orb import calling, waking
 from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call,
                       heard_enough, loudest_speech, prompts_while_silent, refused_over_a_reply, reply_carries_on,
-                      start_notice, verdict, words_of)
+                      start_notice, verdict, voiceprint_notice, words_of)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
@@ -69,7 +69,7 @@ ENROLL_SPOKEN = "I will learn your voice: hold the talk button and read each phr
 ENROLL_OVER = {"type": "enroll", "done": True}
 TALK_POLL_S = 0.05
 CALL_MESSAGES = ("call_start", "call_end", "call_mute", "call_devices", "call_setting", "call_offer", "speak_paused",
-                 "echo_test", "echo_test_ready", "echo_test_end", "echo_test_headphones")
+                 "voiceprint_delete", "echo_test", "echo_test_ready", "echo_test_end", "echo_test_headphones")
 PREROLL_FRAMES = 4
 BASE64_BLOCK = 3
 JSON_CHAR_MAX_BYTES = len(json.dumps("\U0010ffff")) - len(json.dumps(""))
@@ -310,7 +310,7 @@ class OrbServer:
         self.repo_root, self.agent, self.port, self.token, self.home, self.link = repo_root, agent, port, token, home, link
         self.capture, self.capture_off = capture, capture_off
         self.preroll: deque[np.ndarray] = deque(maxlen=PREROLL_FRAMES)
-        self.pressed_at = 0.0
+        self.pressed_at, self.pressed_mic = 0.0, ""
         self.config = load_for(repo_root, home)
         self.stt, self.tts = stt, tts
         if tts is not None:
@@ -1639,7 +1639,7 @@ class OrbServer:
     def wake_recording(self) -> bool:
         return self.waker is not None and self.waker.recording is not None
 
-    async def ptt_start(self) -> None:
+    async def ptt_start(self, mic: str = "") -> None:
         """The button takes precedence over the wake word: a wake recording in progress is dropped for it."""
         if self.call is not None or self.echo_test is not None:
             return
@@ -1649,12 +1649,29 @@ class OrbServer:
             await self.stop_speaking()
         if (self.busy and not self.waiting_for_agent and not self.wake_recording) or not self.stt or self.recording is not None:
             return
+        if self.capture is not None:
+            mic = waking.SERVER_CAPTURE_MIC
+        if self.enrolling is not None and not await self.admit_phrase(mic):
+            return
         if self.waker:
             self.waker.cancel()
             self.waker.follow_up.close()
         self.recording = list(self.preroll) if self.capture is not None else []
-        self.pressed_at = time.monotonic()
+        self.pressed_at, self.pressed_mic = time.monotonic(), mic
         await self.set_state("listening")
+
+    async def admit_phrase(self, mic: str) -> bool:
+        claimed = self.enrolling["mic"]
+        if not mic:
+            await self.notify("info", "that phrase was not counted: I can't tell which microphone it was; read it again")
+            await self.broadcast({"type": "enroll", **self.enroll_snapshot()})
+            await self.set_state(self.resume_state())
+            return False
+        if claimed is not None and mic != claimed:
+            await self.stop_enrolling(f"the microphone changed from {waking.mic_name(claimed)} to {waking.mic_name(mic)}; "
+                                      "nothing was saved")
+            return False
+        return True
 
     async def audio_frame(self, data: bytes, window: web.WebSocketResponse) -> None:
         if self.call is not None:
@@ -1851,8 +1868,6 @@ class OrbServer:
 
     async def heard_wake_clip(self, samples: np.ndarray) -> None:
         ok, similarity = await asyncio.to_thread(self.waker.authorized, samples)
-        if similarity is not None:
-            log.info("voice auth: similarity %.2f, %s", similarity, "accepted" if ok else "refused")
         if not ok:
             self.transcript.append({"kind": "refused", "text": f"a voice that is not the enrolled one (similarity {similarity:.2f})"})
             await self.notify("info", "that wasn't the enrolled voice")
@@ -1997,13 +2012,41 @@ class OrbServer:
 
     async def enroll_endpoint(self, request: web.Request) -> web.Response:
         """Starts enrolling the user's voiceprint: the window shows a phrase, the user holds the button and reads it,
-        five times; the mean embedding is saved for the voiceprint engine the config names."""
+        five times; the mean embedding is saved for the microphone and the voiceprint engine the config names."""
+        try:
+            await self.enroll_or_say_why()
+        except calling.Refused as e:
+            raise web.HTTPBadRequest(text=str(e))
+        return web.json_response({"phrases": len(ENROLL_PHRASES)})
+
+    async def enroll_or_say_why(self) -> None:
         try:
             await self.begin_enrolling()
         except calling.Refused as e:
             await self.notify("error", f"enrollment did not start: {e}")
-            raise web.HTTPBadRequest(text=str(e))
-        return web.json_response({"phrases": len(ENROLL_PHRASES)})
+            raise
+
+    async def enroll_from_a_window(self) -> None:
+        with contextlib.suppress(calling.Refused):
+            await self.enroll_or_say_why()
+
+    def voiceprints_shown(self) -> list[dict]:
+        enrolled = waking.load_voiceprints(self.home, self.voiceprint_engine_name())
+        return [{"mic": entry.mic, "made": entry.made} for entry in enrolled]
+
+    async def delete_voiceprint(self, mic) -> None:
+        fewest = 1 if await asyncio.to_thread(calling.voice_auth_shown, self.config["wake"], self.home) else 0
+        try:
+            await asyncio.to_thread(waking.delete_voiceprint, self.home, self.voiceprint_engine_name(), mic, fewest)
+        except waking.NotListed:
+            await self.notify("error", "no voiceprint was deleted: none is listed for that microphone")
+        except waking.LastKept:
+            change = ("wake.voice_auth in the orb's config sets that" if self.voice_auth_fixed()
+                      else 'untick "answer only to my voice" first')
+            await self.notify("error", f"the last voiceprint was not deleted, because the orb answers only to your voice; {change}")
+        except (OSError, ValueError) as e:
+            await self.notify("error", f"the voiceprint was not deleted: {e}")
+        await self.broadcast({"type": "call", **self.call_snapshot()})
 
     def voiceprint_engine_name(self) -> str:
         return (self.config["wake"] or {}).get("voiceprint", "resemblyzer")
@@ -2013,7 +2056,8 @@ class OrbServer:
             raise calling.Refused("end the call before enrolling; during a call the phrases would be sent as prompts")
         if self.enrolling is not None and self.enrolling["saving"]:
             raise calling.Refused("the voiceprint just read is still being saved")
-        self.enrolling = {"engine": self.voiceprint_engine_name(), "embeddings": [], "ready": False, "saving": False}
+        self.enrolling = {"engine": self.voiceprint_engine_name(), "mic": None, "embeddings": [], "ready": False,
+                          "saving": False}
         self.end_echo_test("voice enrollment started")
         return self.enrolling
 
@@ -2093,14 +2137,15 @@ class OrbServer:
             await self.stop_enrolling(f"the voiceprint engine failed ({engine.failure or engine.fallback_reason}); nothing was saved")
             return
         embeddings = [*enrollment["embeddings"], vector.tolist()]
+        enrollment["mic"] = self.pressed_mic
         if len(embeddings) < len(ENROLL_PHRASES):
             enrollment["embeddings"] = embeddings
             await self.broadcast({"type": "enroll", **self.enroll_snapshot()})
         else:
             enrollment["saving"] = True
             try:
-                path = await asyncio.to_thread(waking.save_voiceprint, self.home, enrollment["engine"],
-                                               voiceprint_from(embeddings))
+                await asyncio.to_thread(waking.save_voiceprint, self.home, enrollment["engine"], enrollment["mic"],
+                                        voiceprint_from(embeddings))
             except OSError as e:
                 await self.stop_enrolling(f"the voiceprint could not be saved: {e}")
                 return
@@ -2108,12 +2153,17 @@ class OrbServer:
             offer = self.offer if self.offer is not None and self.offer.accepted else None
             if offer:
                 use = "the call will answer only to this voice"
+            elif self.waker is not None and self.waker.settings.voice_auth:
+                use = "the wake word and calls answer to it from now on"
             elif self.voice_auth_fixed():
                 use = "reopen the orb for the wake word to use it"
+            elif calling.voice_auth_shown(self.config["wake"], self.home):
+                use = "calls answer to it from now on; the wake word does not use it"
             else:
                 use = 'it is used once "answer only to my voice" is ticked under Calls; the wake word does not use it'
             await self.broadcast(ENROLL_OVER)
-            await self.notify("info", f"voiceprint enrolled ({path}); {use}")
+            await self.notify("info", f"voiceprint enrolled for {waking.mic_name(enrollment['mic'])}; {use}")
+            await self.broadcast({"type": "call", **self.call_snapshot()})
             await self.set_state(self.resume_state())
             if offer is not None and self.offer is offer:
                 await self.settle_offer(offer, voice_auth=True)
@@ -2436,7 +2486,7 @@ class OrbServer:
         return {"enabled": settings["on"], "on": call is not None, "muted": call is not None and call.muted,
                 "talk_over": call is not None and call.talk_over, "idle_s": settings["idle_s"],
                 "voice_auth": call.voice_auth if call else calling.voice_auth_shown(self.config["wake"], self.home),
-                "key": self.config["call_key"], **fixed}
+                "voiceprints": self.voiceprints_shown(), "key": self.config["call_key"], **fixed}
 
     def voice_auth_fixed(self) -> bool:
         return (self.config["wake"] or {}).get("voice_auth") is True
@@ -2475,10 +2525,10 @@ class OrbServer:
         if not on and self.voice_auth_fixed():
             raise calling.Refused("voice authentication stays on: wake.voice_auth in the orb's config sets it; change it there")
         engine = self.voiceprint_engine_name()
-        if on and await asyncio.to_thread(waking.load_voiceprint, self.home, engine) is None:
+        if on and not await asyncio.to_thread(waking.load_voiceprints, self.home, engine):
             after = " after you end the call" if self.call is not None else ""
             raise calling.Refused(f"voice authentication stays off: no voiceprint is enrolled for {engine}; "
-                                  f"run `orb voice enroll`{after}")
+                                  f"add one in the settings, under Calls{after}")
         call = self.call
         if call is not None:
             await self.set_call_voice_auth(call, on)
@@ -2681,6 +2731,8 @@ class OrbServer:
             await self.answer_headphones(window, message.get("heard") is True, pair)
         elif kind == "call_setting":
             await self.set_call_setting(message.get("name"), message.get("value"))
+        elif kind == "voiceprint_delete":
+            await self.delete_voiceprint(message.get("mic"))
         elif kind == "call_start" and not owns:
             await self.start_call(window, pair)
         elif kind == "call_offer":
@@ -2698,8 +2750,8 @@ class OrbServer:
 
     async def offer_voice_auth(self, window: web.WebSocketResponse) -> None:
         self.offer = CallOffer(window)
-        enrolled = await asyncio.to_thread(waking.load_voiceprint, self.home, self.voiceprint_engine_name())
-        await self.send_to(window, {"type": "call_offer", "enroll": enrolled is None})
+        enrolled = await asyncio.to_thread(waking.load_voiceprints, self.home, self.voiceprint_engine_name())
+        await self.send_to(window, {"type": "call_offer", "enroll": not enrolled})
 
     async def answer_offer(self, window: web.WebSocketResponse, accept: bool) -> None:
         offer = self.offer
@@ -2709,7 +2761,7 @@ class OrbServer:
             await self.settle_offer(offer, voice_auth=False)
             return
         offer.accepted = True
-        if await asyncio.to_thread(waking.load_voiceprint, self.home, self.voiceprint_engine_name()) is not None:
+        if await asyncio.to_thread(waking.load_voiceprints, self.home, self.voiceprint_engine_name()):
             await self.settle_offer(offer, voice_auth=True)
             return
         try:
@@ -2764,24 +2816,34 @@ class OrbServer:
 
     async def use_call_devices(self, call: calling.Call, pair: Pair) -> None:
         held_the_pause = self.paused_by is not None and self.paused_by is call.recording
-        call.pair = pair
+        moved = pair.input not in ("", call.named_mic)
+        call.pair, call.named_mic = pair, pair.input or call.named_mic
         log.info("call devices are now %r and %r, %s", pair.input, pair.output,
                  "talk-over on" if call.talk_over else "listening between replies")
         if held_the_pause and not call.talk_over:
             await self.carry_on_without(call)
         await self.broadcast({"type": "call", **self.call_snapshot()})
+        missing = await self.missing_voiceprint_notice(call) if moved else None
+        if missing:
+            await self.notify("info", missing)
+
+    async def missing_voiceprint_notice(self, call: calling.Call) -> str | None:
+        if not call.voice_auth:
+            return None
+        enrolled = await asyncio.to_thread(waking.load_voiceprints, self.home, call.settings.voiceprint)
+        return voiceprint_notice(call.pair.input, {entry.mic for entry in enrolled})
 
     async def set_call_voice_auth(self, call: calling.Call, on: bool) -> None:
         if on and not call.voice_auth:
             try:
-                voiceprint, enrolled = await asyncio.to_thread(calling.load_voice_check, call.settings, self.home)
+                voiceprint = await asyncio.to_thread(calling.load_voice_check, call.settings, self.home)
             except calling.Refused as e:
                 await self.notify("error", f"voice authentication stays off: {e}")
                 return
             if self.call is not call:
                 await asyncio.to_thread(voiceprint.close)
                 return
-            call.require_voice(voiceprint, enrolled)
+            call.require_voice(voiceprint)
         elif not on and not call.settings.voice_auth:
             await call.stop_requiring_voice()
         await self.broadcast({"type": "call", **self.call_snapshot()})
@@ -2815,13 +2877,15 @@ class OrbServer:
         log.info("call started with %r and %r, %s", pair.input, pair.output,
                  "talk-over on" if call.talk_over else "listening between replies")
         await self.set_aside_other_listening()
+        missing = await self.missing_voiceprint_notice(call)
         await self.broadcast({"type": "call", **self.call_snapshot()})
         await self.send_to(window, {"type": "sound", "name": "start"})
         self.spawn(self.watch_call(call))
-        notice = start_notice(call.talk_over, call.voice_auth)
-        if notice:
-            await self.notify("info", notice)
-            self.speak_after_the_current_speech(call, notice)
+        spoken = start_notice(call.talk_over, call.voice_auth)
+        if spoken or missing:
+            await self.notify("info", " ".join(part for part in (spoken, missing) if part))
+        if spoken:
+            self.speak_after_the_current_speech(call, spoken)
 
     async def open_call(self, window: web.WebSocketResponse, pair: Pair) -> calling.Call:
         why = self.refusal_before_loading()
@@ -2843,7 +2907,7 @@ class OrbServer:
     async def match_saved_voice_auth(self, call: calling.Call) -> None:
         wanted = calling.voice_auth_shown(self.config["wake"], self.home)
         if wanted and not call.voice_auth:
-            call.require_voice(*await asyncio.to_thread(calling.load_voice_check, call.settings, self.home))
+            call.require_voice(await asyncio.to_thread(calling.load_voice_check, call.settings, self.home))
         elif call.voice_auth and not wanted:
             await call.stop_requiring_voice()
 
@@ -3086,7 +3150,10 @@ class OrbServer:
         elif kind == "seen":
             await self.mark_seen()
         elif kind == "ptt_start":
-            await self.ptt_start()
+            mic = message.get("input")
+            await self.ptt_start(mic if isinstance(mic, str) else "")
+        elif kind == "enroll":
+            self.spawn(self.enroll_from_a_window())
         elif kind == "ptt_stop":
             self.spawn(self.ptt_stop())
         elif kind == "enroll_cancel":
