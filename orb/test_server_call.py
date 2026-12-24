@@ -20,8 +20,8 @@ from orb.calling import read_record, write_record
 from orb.config import load_for
 from orb.server import SilentRender
 from orb.state import config_root
-from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeTts, FakeWakeEngine, InterruptibleLink, client_for, make,
-                             next_message, run, wait_for, wake_frame, waker_for)
+from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeTts, FakeWakeEngine, InterruptibleLink, client_for, finish,
+                             make, next_message, run, wait_for, wake_frame, waker_for)
 from orb.test_waking import write_voiceprints
 from orb.waking import load_voiceprints, save_voiceprint
 
@@ -4719,6 +4719,157 @@ def test_a_call_moved_to_a_microphone_with_no_voiceprint_says_so_on_screen_only(
             assert server.call is not None and server.call.pair.input == moved_to
             assert says_there_is_no_voiceprint_here(seen) is told
             assert server.tts.rendered == spoken and not any_of(seen, message("speak_start"))
+    run(go())
+
+
+def test_with_server_capture_the_voiceprint_is_saved_for_the_server_capture_whatever_the_page_names(
+        tmp_path, monkeypatch):
+    configure(tmp_path)
+    monkeypatch.setattr(server_module, "TAP_S", 0.0)
+
+    async def go():
+        capture = FakeCapture()
+        capture.tail_s = 0
+        server = server_for(tmp_path, capture=capture)
+        pump = asyncio.create_task(server.pump_capture())
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            capture.frame(1.0)
+            await wait_for(lambda: server.preroll)
+            await enrolling_from_the_window(server, ws)
+            for number in range(1, 6):
+                await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
+                await gather(ws, [], message("state", state="listening"))
+                await ws.send_json({"type": "ptt_stop"})
+                told = ENROLL_DONE if number == 5 else message("enroll", index=number)
+                await gather(ws, [], told, message("state", state="idle"))
+                await round_trip(server, ws)
+
+            assert saved_voiceprints(tmp_path) == [("server capture", [0.0, 1.0, 0.0, 0.0])]
+        finish(capture, pump)
+    run(go())
+
+
+@pytest.mark.parametrize("named", [{"mic": "Webcam"}, {}], ids=["a-mic-not-listed", "no-mic-named"])
+def test_deleting_a_microphone_with_no_voiceprint_says_so_and_changes_nothing(tmp_path, named):
+    configure(tmp_path)
+    before = write_voiceprints(tmp_path / "home", ("", [0.0, 1.0, 0.0, 0.0]), ON_THE_DESK).read_bytes()
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ws.send_json({"type": "voiceprint_delete", **named})
+            seen = await gather(ws, [], message("notice", level="error"), message("call"))
+            seen += await round_trip(server, ws)
+
+            assert "no voiceprint was deleted" in notices(seen)
+            assert (tmp_path / "home" / ".config" / "orb" / "voiceprint" / "fake.json").read_bytes() == before
+    run(go())
+
+
+def test_a_delete_that_cannot_be_written_says_why_and_the_voiceprint_stays_listed(tmp_path, monkeypatch):
+    configure(tmp_path)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK, ON_THE_GLASSES)
+
+    def full_disk(*args):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(server_module.waking, "write_json", full_disk)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Glasses"})
+            seen = await gather(ws, [], message("notice", level="error"), message("call"))
+
+            assert "no space left" in notices(seen)
+            listed = [m for m in seen if message("call")(m)][-1]
+            assert [entry["mic"] for entry in listed["voiceprints"]] == ["Desk mic", "Glasses"]
+    run(go())
+
+
+def test_two_deletes_at_once_while_voice_authentication_is_on_leave_one_voiceprint(tmp_path, monkeypatch):
+    configure(tmp_path, record_auth=True)
+    write_voiceprints(tmp_path / "home", ON_THE_DESK, ON_THE_GLASSES)
+    write = server_module.waking.write_entries
+    first_writing, another_writing = threading.Event(), threading.Event()
+
+    def held_until_another_writes_or_a_second_passes(*args):
+        if first_writing.is_set():
+            another_writing.set()
+        else:
+            first_writing.set()
+            another_writing.wait(1)
+        write(*args)
+
+    monkeypatch.setattr(server_module.waking, "write_entries", held_until_another_writes_or_a_second_passes)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            other, _ = await window(c)
+            await ws.send_json({"type": "voiceprint_delete", "mic": "Desk mic"})
+            await other.send_json({"type": "voiceprint_delete", "mic": "Glasses"})
+            seen = await round_trip(server, ws)
+            await round_trip(server, other)
+            seen += await round_trip(server, ws)
+
+            assert len(saved_voiceprints(tmp_path)) == 1
+            (refusal,) = [m for m in seen if message("notice")(m)]
+            assert "last voiceprint" in refusal["text"]
+    run(go())
+
+
+@pytest.mark.parametrize("wake_word, record_auth, said", [
+    pytest.param(True, False, "the wake word and calls answer to it from now on", id="the-wake-word-running-with-voice-auth"),
+    pytest.param(False, True, "calls answer to it from now on; the wake word does not use it",
+                 id="only-my-voice-already-ticked"),
+    pytest.param(False, False,
+                 'it is used once "answer only to my voice" is ticked under Calls; the wake word does not use it',
+                 id="not-ticked"),
+])
+def test_the_notice_after_enrolling_names_the_microphone_and_says_what_will_use_it(tmp_path, wake_word, record_auth, said):
+    configure(tmp_path, record_auth=record_auth)
+
+    async def go():
+        waker = waker_for(voice_auth=True, home=tmp_path / "home", voiceprint="fake") if wake_word else None
+        server = server_for(tmp_path, waker=waker)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await enrolling_from_the_window(server, ws)
+            await read_phrases(server, ws, "Default - Desk mic", range(1, 5))
+            await read_phrase(server, ws, "Default - Desk mic")
+
+            (told,) = [m for m in await gather(ws, [], about_enrollment) if about_enrollment(m)]
+
+            assert told["text"] == f"voiceprint enrolled for Desk mic; {said}"
+    run(go())
+
+
+async def moved_to(server, ws, mic):
+    await ws.send_json({"type": "call_devices", "input": mic, "output": "Speakers"})
+    return says_there_is_no_voiceprint_here(await round_trip(server, ws))
+
+
+def test_the_no_voiceprint_notice_is_not_repeated_when_the_same_microphone_drops_and_comes_back(tmp_path):
+    mics = ("Desk mic", "Glasses")
+    configure(tmp_path, record_auth=True, pairs=tuple(Pair(mic, "Speakers") for mic in mics))
+    write_voiceprints(tmp_path / "home", ON_THE_DESK)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await join(server, ws, "Desk mic")
+
+            assert await moved_to(server, ws, "Glasses")
+            assert not await moved_to(server, ws, "")
+            assert not await moved_to(server, ws, "Glasses")
+            assert not await moved_to(server, ws, "Desk mic")
+            assert await moved_to(server, ws, "Glasses")
     run(go())
 
 

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from orb.state import config_root
 from orb.test_menu_page import open_menu, open_settings
 from orb.test_panel_bridge import SNAPSHOT_APPLIED, everything_sent_is_handled, frame_named, run_page
 from orb.test_popout_page import asked, is_open, orb_with_widget, pop_out, text_becomes
-from orb.test_server import TOKEN, InterruptibleLink, wait_for, waker_for
+from orb.test_server import TOKEN, FakeCapture, InterruptibleLink, wait_for, waker_for
 from orb.test_server_call import call_load_held_back, chunk, configure, held_back, server_for
 from orb.test_waking import write_voiceprints
 from orb.waking import load_voiceprints
@@ -1489,8 +1490,10 @@ def test_the_settings_list_each_voiceprint_by_microphone_with_its_local_time_and
     server = call_server(tmp_path)
     received = messages_to(server)
     vector = [1.0, 0.0, 0.0, 0.0]
+    made = "2020-03-04T05:07:00+05:45"
     write_voiceprints(tmp_path / "home", ("studio", vector), ("Default - Glasses", vector), ("", vector), ("airpods", vector),
-                      made="2020-03-04T05:07:00+05:45")
+                      made=made)
+    local_minute = f":{datetime.fromisoformat(made).astimezone().minute:02d}"
 
     async def act(page):
         await open_settings(page)
@@ -1499,7 +1502,7 @@ def test_the_settings_list_each_voiceprint_by_microphone_with_its_local_time_and
         for number, mic in enumerate(["unknown microphone", "airpods", "Glasses", "studio"]):
             text = await rows.nth(number).inner_text()
             assert mic in text and "Default - " not in text, text
-            assert "2020" in text and ":22" in text and "+05:45" not in text, text
+            assert "2020" in text and local_minute in text and "+05:45" not in text, text
             assert await delete_of(rows.nth(number), mic).count() == 1
 
         await delete_of(rows.nth(2), "Glasses").click(timeout=5000)
@@ -1623,6 +1626,126 @@ def test_each_held_phrase_sends_the_label_the_microphone_has_at_that_press(tmp_p
         await page.keyboard.up("Space")
 
         assert [m.get("input") for m in of_type(received, "ptt_start")] == ["Default - Desk mic", "Default - Glasses"]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_with_server_capture_the_enroll_button_names_no_browser_microphone(tmp_path):
+    server = call_server(tmp_path, capture=FakeCapture())
+    write_voiceprints(tmp_path / "home", ("server capture", [1.0, 0.0, 0.0, 0.0]))
+
+    async def act(page):
+        await page.add_init_script(f'({NAMED_DEVICES})(["Default - Desk mic", "Speakers"])')
+        await page.reload()
+        await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
+        await open_settings(page)
+        await rows_become(page, 1)
+
+        await the_default_device_changes(page, server)
+
+        assert await page.text_content(setting("voiceprint-enroll")) == "Enroll my voice"
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_with_server_capture_a_held_phrase_sends_no_browser_microphone_label(tmp_path):
+    server = call_server(tmp_path, capture=FakeCapture())
+    received = messages_to(server)
+
+    async def act(page):
+        await microphone_named(page, "Default - Desk mic")
+        await server.begin_enrolling()
+        await reading_the_first_phrase(page)
+        await page.wait_for_function("() => window.orbPage.orb.state === 'idle'", timeout=10000)
+
+        await page.keyboard.down("Space")
+
+        await wait_for(lambda: of_type(received, "ptt_start"), ENGINE_WAIT_S)
+        await page.keyboard.up("Space")
+        assert of_type(received, "ptt_start") == [{"type": "ptt_start", "input": ""}]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_the_list_says_there_are_no_voiceprints_only_when_it_is_empty(tmp_path):
+    server = call_server(tmp_path)
+    write_voiceprints(tmp_path / "home", ("studio", [1.0, 0.0, 0.0, 0.0]))
+
+    async def act(page):
+        await open_settings(page)
+        await rows_become(page, 1)
+        empty = page.locator("#builtin-settings").get_by_text("No voiceprints yet.")
+        assert not await empty.is_visible()
+
+        await delete_of(voiceprint_rows(page).nth(0), "studio").click(timeout=5000)
+
+        await rows_become(page, 0)
+        assert await empty.is_visible()
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+HELD_DEVICE_LIST = """() => {
+  window.heldLists = [];
+  navigator.mediaDevices.enumerateDevices = () => new Promise((resolve) => window.heldLists.push(() => resolve([])));
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_releasing_while_the_microphones_label_is_still_being_read_records_nothing(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await server.begin_enrolling()
+        await reading_the_first_phrase(page)
+        await page.wait_for_function("() => window.orbPage.orb.state === 'idle'", timeout=10000)
+        await page.evaluate(HELD_DEVICE_LIST)
+        await page.keyboard.down("Space")
+        await page.wait_for_function("() => window.heldLists.length === 1", timeout=5000)
+        await page.keyboard.up("Space")
+
+        await page.evaluate("() => window.heldLists.forEach((resolve) => resolve())")
+
+        await everything_sent_is_handled(page, server)
+        assert not of_type(received, "ptt_start") and server.recording is None
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_push_to_talk_outside_enrolling_names_no_microphone_and_does_not_wait_for_the_device_list(tmp_path):
+    server = call_server(tmp_path)
+    received = messages_to(server)
+
+    async def act(page):
+        await page.evaluate(HELD_DEVICE_LIST)
+
+        await page.keyboard.down("Space")
+
+        await wait_for(lambda: of_type(received, "ptt_start"), ENGINE_WAIT_S)
+        await page.keyboard.up("Space")
+        assert of_type(received, "ptt_start") == [{"type": "ptt_start"}]
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
+def test_clicking_enroll_while_a_panel_fills_the_window_splits_it_to_show_the_box(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await open_settings(page)
+        await page.dblclick("#tabs .tab", timeout=5000)
+        await page.wait_for_selector("#stage.mode-panel", timeout=5000)
+
+        await page.click(setting("voiceprint-enroll"), timeout=5000)
+
+        await page.wait_for_selector("#stage.mode-split", timeout=5000)
+        await reading_the_first_phrase(page)
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
