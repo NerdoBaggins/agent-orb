@@ -156,6 +156,42 @@ def test_an_older_one_vector_file_is_an_unnamed_microphones_voiceprint_and_is_ke
         waker.close()
 
 
+@pytest.mark.parametrize("malformed", [
+    "nonsense",
+    {"made": "2026-03-04T05:07:00+00:00", "vector": [1.0]},
+    {"mic": "Broken", "vector": [1.0]},
+    {"mic": "Broken", "made": "2026-03-04T05:07:00+00:00", "vector": "x"},
+    {"mic": "Broken", "made": "2026-03-04T05:07:00+00:00", "vector": []},
+    {"mic": "Broken", "made": "2026-03-04T05:07:00+00:00", "vector": ["a"]},
+], ids=["not-an-object", "no-mic", "no-time", "a-vector-that-is-no-list", "an-empty-vector", "a-vector-of-words"])
+def test_a_malformed_entry_is_skipped_when_read_and_kept_when_another_microphone_is_saved(tmp_path, malformed):
+    path = write_voiceprints(tmp_path, ("Desk mic", FIRST_VOICE))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["voiceprints"].insert(0, malformed)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    assert kept(tmp_path) == [("Desk mic", FIRST_VOICE)]
+
+    save_voiceprint(tmp_path, "fake", "Glasses", SECOND_VOICE)
+
+    assert malformed in json.loads(path.read_text(encoding="utf-8"))["voiceprints"]
+    assert kept(tmp_path) == [("Desk mic", FIRST_VOICE), ("Glasses", SECOND_VOICE)]
+
+
+@pytest.mark.parametrize("other_length", [[1.0, 0.0], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]], ids=["shorter", "longer"])
+def test_a_voiceprint_of_another_length_than_the_clips_vector_is_left_out_of_the_match(tmp_path, other_length):
+    write_voiceprints(tmp_path, ("Odd", other_length))
+    waker = build(fake_section(voice_auth=True), tmp_path)
+    try:
+        assert accepted(waker, SAID_BY_FIRST) == [False]
+
+        write_voiceprints(tmp_path, ("Odd", other_length), ("Desk mic", FIRST_VOICE))
+
+        assert accepted(waker, SAID_BY_FIRST, SAID_BY_SECOND) == [True, False]
+    finally:
+        waker.close()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
 def test_the_voiceprint_file_is_the_users_only(tmp_path):
     path = save_voiceprint(tmp_path, "fake", "Desk mic", FIRST_VOICE)

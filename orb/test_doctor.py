@@ -71,6 +71,21 @@ def test_wake_checks_cover_the_engines_and_the_voiceprint(tmp_path, home):
     assert {c.name: c for c in run(repo, home, engines=False)}["voiceprint"].ok
 
 
+def test_the_voiceprint_check_names_how_many_are_enrolled_and_their_microphones(tmp_path, home):
+    from orb.waking import save_voiceprint
+    repo = tmp_path / "repo"
+    repo.mkdir(), (home / ".config" / "orb").mkdir(parents=True)
+    (home / ".config" / "orb" / "config.json").write_text(json.dumps({
+        "stt": {"engine": "fake"}, "tts": {"engine": "fake"},
+        "wake": {"engine": "fake", "model": "hey_test", "vad": "fake", "voiceprint": "fake", "voice_auth": True}}), encoding="utf-8")
+    for mic in ("studio", "Default - Glasses"):
+        save_voiceprint(home, "fake", mic, [1.0, 0.0])
+
+    detail = {c.name: c for c in run(repo, home)}["voiceprint"].detail
+
+    assert detail == "2 enrolled for fake: Glasses, studio"
+
+
 def test_bad_wake_settings_are_one_failing_check(tmp_path, monkeypatch):
     repo, home = tmp_path / "repo", tmp_path / "home"
     repo.mkdir(), (home / ".config" / "orb").mkdir(parents=True)
