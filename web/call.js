@@ -12,6 +12,7 @@ const CALL_MIC_RECONNECTING = "The microphone stopped; reconnecting.";
 const CALL_MIC_CHECK_MS = 250;
 const CALL_NAMES_AGAIN_MS = 2000;
 const NO_DEVICES = { input: "", output: "" };
+const SERVER_CAPTURE_MIC = "server capture";
 
 function callMic(call) {
   return call?.on
@@ -96,7 +97,9 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut, s
   }
 
   function showEnrollButton() {
-    $("voiceprint-enroll").textContent = enrollWords(orb.serverCapture ? "" : enrollMic, orb.call?.voiceprints ?? []);
+    const voiceprints = orb.call?.voiceprints ?? [];
+    const captured = voiceprints.some((voiceprint) => voiceprint.mic === SERVER_CAPTURE_MIC) ? SERVER_CAPTURE_MIC : "";
+    $("voiceprint-enroll").textContent = enrollWords(orb.serverCapture ? captured : enrollMic, voiceprints);
   }
 
   async function nameEnrollMic() {

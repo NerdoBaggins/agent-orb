@@ -558,6 +558,8 @@ class OrbServer:
         if name == "releases":
             self.panels[name]["data"] = await asyncio.to_thread(releases.load, PLUGIN_ROOT / "CHANGELOG.md")
         await self.broadcast(self.panel_message(name))
+        if name == "settings":
+            await self.broadcast({"type": "call", **self.call_snapshot()})
         return web.json_response({"ok": True, "name": name, "url": self.panel_url(name)})
 
     @staticmethod
