@@ -949,7 +949,8 @@ def test_a_page_put_in_the_modal_by_a_click_there_gets_nothing_done_by_that_clic
 def test_a_key_press_in_the_modals_page_sends(tmp_path):
     async def check(server, page):
         await pop_out_file(page, "by_key.html")
-        await arrived_frame(page, "by_key.html")
+        frame = await arrived_frame(page, "by_key.html")
+        await frame.wait_for_function("document.hasFocus()", timeout=SETTLE_MS)
         await page.keyboard.press("Tab")
         await page.keyboard.press("Enter")
         await wait_for(lambda: server.link.sent, timeout=SETTLE_MS / 1000)
