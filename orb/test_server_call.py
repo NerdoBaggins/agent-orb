@@ -959,7 +959,7 @@ def test_words_from_a_later_sentence_are_an_echo_only_once_playback_was_held_in_
     passed_device(tmp_path)
 
     async def go():
-        server = server_for(tmp_path, stt_text="warnings remain in parser")
+        server = server_for(tmp_path, stt_text="remain in the parser")
         async with await client_for(server) as c:
             ws, _ = await window(c)
             await start_call(server, ws)
