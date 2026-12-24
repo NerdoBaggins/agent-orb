@@ -2814,11 +2814,11 @@ def test_enrollment_takes_five_clips_and_saves_their_mean_as_the_voiceprint(tmp_
             assert (await ws.receive_json()) == {"type": "enroll", "loading": True}
             first = await ws.receive_json()
             assert first["type"] == "enroll" and first["index"] == 0 and first["total"] == 5 and first["phrase"]
-            for i in range(5):
+            for i, third in enumerate((0.1, 0.3, 0.3, 0.6, 0.8)):
                 await ws.send_json({"type": "ptt_start", "input": "Desk mic"})
                 await until_state(ws, "listening")
                 for _ in range(5):
-                    await ws.send_bytes(wake_frame(third=0.6))
+                    await ws.send_bytes(wake_frame(third=third))
                 await ws.send_json({"type": "ptt_stop"})
                 await until_state(ws, "transcribing")
                 progress = await ws.receive_json()
@@ -2830,7 +2830,8 @@ def test_enrollment_takes_five_clips_and_saves_their_mean_as_the_voiceprint(tmp_
                     assert saved["type"] == "notice" and "enrolled" in saved["text"]
                 await until_state(ws, "idle")
             (saved,) = load_voiceprints(tmp_path / "home", "fake")
-            assert (saved.mic, saved.vector) == ("Desk mic", [0.0, 0.0, 1.0, 0.0])
+            assert saved.mic == "Desk mic"
+            assert saved.vector == pytest.approx([1 / 7 ** 0.5, 2 / 7 ** 0.5, 1 / 7 ** 0.5, 1 / 7 ** 0.5])
             assert server.stt.received == []
     run(go())
 

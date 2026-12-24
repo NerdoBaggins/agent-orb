@@ -1490,29 +1490,33 @@ def test_the_settings_list_each_voiceprint_by_microphone_with_its_local_time_and
     server = call_server(tmp_path)
     received = messages_to(server)
     vector = [1.0, 0.0, 0.0, 0.0]
-    made = "2020-03-04T05:07:00+05:45"
-    write_voiceprints(tmp_path / "home", ("studio", vector), ("Default - Glasses", vector), ("", vector), ("airpods", vector),
-                      made=made)
-    local_minute = f":{datetime.fromisoformat(made).astimezone().minute:02d}"
+    years = {"studio": 2020, "Default - Glasses": 2023, "": 2022, "airpods": 2021}
+    path = write_voiceprints(tmp_path / "home", *((mic, vector) for mic in years))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for entry in data["voiceprints"]:
+        entry["made"] = f"{years[entry['mic']]}-03-04T05:07:00+05:45"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    local_minute = f":{datetime.fromisoformat('2020-03-04T05:07:00+05:45').astimezone().minute:02d}"
 
     async def act(page):
         await open_settings(page)
         await rows_become(page, 4)
         rows = voiceprint_rows(page)
-        for number, mic in enumerate(["unknown microphone", "airpods", "Glasses", "studio"]):
+        shown_as = [("airpods", "2021"), ("Glasses", "2023"), ("studio", "2020"), ("unknown microphone", "2022")]
+        for number, (mic, year) in enumerate(shown_as):
             text = await rows.nth(number).inner_text()
             assert mic in text and "Default - " not in text, text
-            assert "2020" in text and local_minute in text and "+05:45" not in text, text
+            assert year in text and local_minute in text and "+05:45" not in text, text
             assert await delete_of(rows.nth(number), mic).count() == 1
 
-        await delete_of(rows.nth(2), "Glasses").click(timeout=5000)
+        await delete_of(rows.nth(1), "Glasses").click(timeout=5000)
 
         await rows_become(page, 3)
         assert {m["mic"] for m in of_type(received, "voiceprint_delete")} == {"Default - Glasses"}
         assert "Glasses" not in await page.inner_text(setting("voiceprints"))
-        assert [entry.mic for entry in load_voiceprints(tmp_path / "home", "fake")] == ["", "airpods", "studio"]
+        assert [entry.mic for entry in load_voiceprints(tmp_path / "home", "fake")] == ["airpods", "studio", ""]
 
-        await delete_of(rows.nth(0), "unknown microphone").click(timeout=5000)
+        await delete_of(rows.nth(2), "unknown microphone").click(timeout=5000)
 
         await rows_become(page, 2)
         assert [entry.mic for entry in load_voiceprints(tmp_path / "home", "fake")] == ["airpods", "studio"]
@@ -1559,7 +1563,7 @@ async def microphone_named(page, label):
 
 
 @pytest.mark.timeout(60)
-def test_the_enroll_button_names_the_microphone_in_use_and_follows_a_device_change(tmp_path):
+def test_the_enroll_button_names_the_microphone_in_use_and_follows_a_device_change_and_a_delete(tmp_path):
     server = call_server(tmp_path)
     write_voiceprints(tmp_path / "home", ("Default - Glasses", [1.0, 0.0, 0.0, 0.0]))
     button = setting("voiceprint-enroll")
@@ -1577,11 +1581,76 @@ def test_the_enroll_button_names_the_microphone_in_use_and_follows_a_device_chan
             await the_default_device_changes(page, server)
             await text_becomes(page, button, words)
 
+        await microphone_named(page, "Default - Glasses")
+        await the_default_device_changes(page, server)
+        await text_becomes(page, button, "Enroll again on Glasses")
+        await delete_of(voiceprint_rows(page).nth(0), "Glasses").click(timeout=5000)
+        await text_becomes(page, button, "Enroll on Glasses")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+NAMES_CHANGE_SHORTLY_AFTER_THE_DEVICES = """(microphone) => {
+  navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+  setTimeout(() => { window.names = [microphone, "Speakers"]; }, 100);
+}"""
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("in_a_call", [False, True], ids=["outside-a-call", "during-a-call"])
+def test_the_enroll_button_takes_a_microphone_name_that_changes_shortly_after_the_devices_do(tmp_path, in_a_call):
+    server = call_server(tmp_path)
+    button = setting("voiceprint-enroll")
+
+    async def act(page):
+        await page.add_init_script(f'({NAMED_DEVICES})(["Default - Desk mic", "Speakers"])')
+        await page.reload()
+        await page.wait_for_function(SNAPSHOT_APPLIED, timeout=10000)
+        if in_a_call:
+            await start_call(page, server)
+        await open_settings(page)
+        await text_becomes(page, button, "Enroll on Desk mic")
+
+        await page.evaluate(NAMES_CHANGE_SHORTLY_AFTER_THE_DEVICES, "Default - Webcam")
+
+        await text_becomes(page, button, "Enroll on Webcam")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+HELD_NAMINGS = """() => {
+  window.heldNamings = [];
+  navigator.mediaDevices.enumerateDevices = () => new Promise((resolve) => window.heldNamings.push((microphone) => resolve(
+    ["audioinput", "audiooutput"].map((kind, i) => ({ kind, deviceId: "default", label: [microphone, "Speakers"][i] })))));
+}"""
+
+
+@pytest.mark.timeout(60)
+def test_an_out_of_date_microphone_name_that_arrives_late_does_not_replace_a_newer_one(tmp_path):
+    server = call_server(tmp_path)
+    button = setting("voiceprint-enroll")
+
+    async def act(page):
+        await open_settings(page)
+        await microphone_named(page, "Default - Desk mic")
+        await the_default_device_changes(page, server)
+        await text_becomes(page, button, "Enroll on Desk mic")
+        await page.evaluate(HELD_NAMINGS)
+        await the_default_device_changes(page, server)
+        await the_default_device_changes(page, server)
+        await page.wait_for_function("() => window.heldNamings.length === 2", timeout=5000)
+
+        await page.evaluate("() => window.heldNamings[1]('Default - Webcam')")
+        await text_becomes(page, button, "Enroll on Webcam")
+        await page.evaluate("() => window.heldNamings[0]('Default - Glasses')")
+
+        assert await page.text_content(button) == "Enroll on Webcam"
+
     asyncio.run(run_page(tmp_path, [], act, server))
 
 
 @pytest.mark.timeout(60)
-def test_the_enroll_button_opens_a_usable_box_and_the_phrase_held_there_is_saved_for_this_microphone(tmp_path):
+def test_the_enroll_button_opens_a_usable_box_and_the_phrases_held_there_save_and_list_this_microphone(tmp_path):
     server = call_server(tmp_path)
     received = messages_to(server)
 
@@ -1596,13 +1665,19 @@ def test_the_enroll_button_opens_a_usable_box_and_the_phrase_held_there_is_saved
         await reading_the_first_phrase(page)
         assert [m["type"] for m in of_type(received, "enroll")][:1] == ["enroll"]
         assert (await page.text_content("#enroll-phrase")).strip()
-        await page.wait_for_function("() => window.orbPage.orb.state === 'idle'", timeout=10000)
-        await hold_the_talk_button(page)
-        await wait_for(lambda: sum(frame.size for frame in server.recording or []) >= 8000, ENGINE_WAIT_S)
-        await page.mouse.up()
-        await text_becomes(page, "#enroll-count", "2 of 5")
-        await page.click("#enroll-cancel", timeout=5000)
+        for index in range(5):
+            await page.wait_for_function(
+                "(index) => window.orbPage.orb.enrolling?.index === index && window.orbPage.orb.state === 'idle'",
+                arg=index, timeout=10000)
+            await hold_the_talk_button(page)
+            await wait_for(lambda: sum(frame.size for frame in server.recording or []) >= 8000, ENGINE_WAIT_S)
+            await page.mouse.up()
+
         await gone(page, "enroll-box")
+        await rows_become(page, 1)
+        assert "Desk mic" in await voiceprint_rows(page).nth(0).inner_text()
+        assert [m["input"] for m in of_type(received, "ptt_start")] == ["Default - Desk mic"] * 5
+        assert [entry.mic for entry in load_voiceprints(tmp_path / "home", "fake")] == ["Default - Desk mic"]
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
@@ -1751,11 +1826,14 @@ def test_clicking_enroll_while_a_panel_fills_the_window_splits_it_to_show_the_bo
 
 
 @pytest.mark.timeout(60)
-def test_voice_authentication_set_in_the_wake_settings_is_shown_on_and_fixed_saying_where(tmp_path):
+def test_voice_authentication_set_in_the_wake_settings_is_shown_on_and_fixed_and_keeps_the_last_voiceprint(tmp_path):
     server = call_server(tmp_path, wake={"voice_auth": True})
+    write_voiceprints(tmp_path / "home", ("studio", [1.0, 0.0, 0.0, 0.0]))
 
     async def act(page):
         await open_settings(page)
+        await rows_become(page, 1)
+        assert await delete_of(voiceprint_rows(page).nth(0), "studio").is_disabled()
         assert await page.is_checked(setting("call-voice-auth"))
         assert await page.is_disabled(setting("call-voice-auth"))
         assert "wake.voice_auth" in await page.text_content(setting("call-voice-auth-note"))
