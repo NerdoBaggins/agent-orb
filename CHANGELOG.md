@@ -18,6 +18,11 @@ that has one adds it under Unreleased.
   it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
 
+- Panels that ask you to choose share one way of doing it: a panel marks up its questions, options and Send button, and
+  the orb does the picking, the single send and the lock until the update. Picks stay when a send is refused and when
+  the panel reloads before they are decided. A panel saved with code of its own for this keeps it until the agent
+  rewrites it.
+
 ### Fixed
 
 - The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
