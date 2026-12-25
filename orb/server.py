@@ -42,14 +42,14 @@ from orb.config import (LABEL_PLACES, WIDGET_PANE_KEYS, WIDGET_PLACE_KEYS, Confi
                         wants_stream, widgets_on)
 from orb import calling, waking
 from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIET, Pair, Verdict, asks_for_a_call,
-                      heard_enough, loudest_speech, prompts_while_silent, refused_over_a_reply, reply_carries_on,
+                      heard_enough, loudest_speech, prompt_notice, prompts_while_silent, refused_over_a_reply, reply_carries_on,
                       start_notice, verdict, voiceprint_notice, words_of)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
-from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
+from orb.feed import answered_since, claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
 from orb.gate import custom_title, first_prompt, read_transcript_from
-from orb.state import compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
+from orb.state import Ask, read_permission, compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
 WEB = PLUGIN_ROOT / "web"
 SERVER_STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "speaking")
@@ -176,6 +176,20 @@ class ClaudeLink:
 
     def waiting(self) -> str | None:
         return None
+
+    def asking(self) -> Ask | None:
+        """The permission prompt the session is stopped on, as far as the hooks and transcript can tell: nothing says
+        it was approved until the call it asked about returns."""
+        self.refresh()
+        ask = read_permission(self.state, self.session_id)
+        if ask is None:
+            return None
+        turn = read_turn(self.state, "claude", self.session_id)
+        if turn and turn.at > ask.at:
+            return None
+        if interrupted_since(self.transcript, ask.at) or answered_since(self.transcript, ask):
+            return None
+        return ask
 
     def doing(self) -> str | None:
         return claude_doing(self.transcript)
@@ -3066,6 +3080,36 @@ class OrbServer:
                 await self.end_call(call, "the call's microphone stopped sending audio")
             elif call.idle.expired(now):
                 await self.end_call(call)
+            else:
+                await self.tell_of_a_prompt(call)
+                await self.sound_while_working(call)
+
+    def nothing_to_hear(self, call: calling.Call) -> bool:
+        """Neither the user nor the orb is speaking."""
+        return (self.state in ("idle", "thinking") and not call.holding_clip and not self.speech_held
+                and (self.speaking is None or self.speaking.done()))
+
+    async def tell_of_a_prompt(self, call: calling.Call) -> None:
+        """Says that the agent has stopped to ask the user something on screen, and reminds them of it."""
+        try:
+            ask = await asyncio.to_thread(self.link.asking)
+        except (agents.LinkError, OSError, ValueError) as e:
+            log.warning("permission prompt: %s", e)
+            return
+        if self.call is not call or not self.nothing_to_hear(call):
+            return
+        news = call.prompts.news(ask and ask.at, calling.clock())
+        if news is None:
+            return
+        text = prompt_notice(news, self.link.name, ask.tool)
+        await self.send_to(call.owner, {"type": "sound", "name": "asking"})
+        await self.notify("info", text)
+        self.speak_after_the_current_speech(call, text)
+
+    async def sound_while_working(self, call: calling.Call) -> None:
+        working = bool(self.pending) or self.session["busy"] or self.typed_command is not None
+        if call.pulse.due(working and self.nothing_to_hear(call) and self.voice, calling.clock()) and self.call is call:
+            await self.send_to(call.owner, {"type": "sound", "name": "working"})
 
     async def end_call(self, call: calling.Call, why: str | None = None) -> None:
         if self.call is not call:

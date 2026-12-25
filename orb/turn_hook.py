@@ -1,6 +1,7 @@
 """Hook for the events that open or close a turn, in Claude Code and in Copilot: records which, so the orb server knows
 whether the session is busy without reading its log. Also records when a manual compaction begins, which the transcript
-shows only once it has finished. Stdlib only; run with `uv run --no-project`.
+shows only once it has finished, and when Claude Code asks for permission, which the transcript never shows. It prints
+nothing, so it never answers for the user. Stdlib only; run with `uv run --no-project`.
 """
 import json
 import os
@@ -11,7 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from orb.hook_deadline import deadline  # noqa: E402
-from orb.state import hook_agent, project_root, record_compaction, record_project, record_turn  # noqa: E402
+from orb.state import (  # noqa: E402
+    hook_agent, project_root, record_compaction, record_permission, record_project, record_turn)
 
 
 def hooks_version(argv: list[str]) -> int:
@@ -34,6 +36,7 @@ def main() -> int:
             now = datetime.now(timezone.utc)
             for write in (lambda: record_turn(payload, project, Path.home(), now, hook_agent(os.environ), hooks_version(sys.argv[1:])),
                           lambda: record_compaction(payload, project, Path.home(), now),
+                          lambda: record_permission(payload, project, Path.home(), now, hook_agent(os.environ)),
                           lambda: record_project(payload, project, Path.home())):
                 try:
                     write()
