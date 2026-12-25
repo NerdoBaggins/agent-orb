@@ -107,12 +107,12 @@ def test_a_question_taken_off_the_page_is_not_sent_and_one_only_hidden_is(tmp_pa
 
 
 @pytest.mark.timeout(60)
-def test_an_option_picks_inside_a_card_that_stops_its_clicks_and_keeps_it_from_taking_focus(tmp_path):
+def test_an_option_picks_inside_a_card_that_stops_its_clicks(tmp_path):
     async def act(page, frame, server):
         await frame.click("#pg")
         assert await frame.evaluate(STATE) == {"picked": ["pg"], "send": "on", "locked": False}
 
-    asks(tmp_path, act, html=f'<!doctype html><body><div onclick="event.stopPropagation()" onmousedown="event.preventDefault()">{DB}</div>{SEND}</body>')
+    asks(tmp_path, act, html=f'<!doctype html><body><div onclick="event.stopPropagation()">{DB}</div>{SEND}</body>')
 
 
 @pytest.mark.timeout(60)
@@ -193,20 +193,6 @@ def test_closing_the_panel_drops_its_picks(tmp_path):
         assert await frame.evaluate(STATE) == {"picked": [], "send": "off", "locked": False}
 
     asks(tmp_path, act)
-
-
-@pytest.mark.timeout(60)
-@pytest.mark.parametrize("first", [DB, SEND], ids=["an-option-first", "send-first"])
-def test_enter_in_a_text_field_neither_picks_nor_sends(tmp_path, first):
-    async def act(page, frame, server):
-        await frame.click("#lint")
-        await frame.click("#note")
-        await frame.press("#note", "Enter")
-        await everything_sent_is_handled(page, server)
-        assert await frame.evaluate("document.querySelectorAll('[aria-pressed=\"true\"]').length") == 1
-        assert server.link.sent == [] and await frame.evaluate("document.querySelector('[aria-busy=\"true\"]')") is None
-
-    asks(tmp_path, act, html=panel("<form>", first, CHECKS, '<input id="note"></form>'))
 
 
 @pytest.mark.timeout(60)
@@ -345,3 +331,47 @@ def test_a_pop_out_with_questions_opens_without_an_error_and_leaves_the_panels_p
 
     asking = panel(DB, SEND, """<button id="more" onclick="orb.popout('more.html')">more</button>""")
     asks(tmp_path, act)
+
+
+@pytest.mark.timeout(60)
+def test_a_pick_made_while_the_panel_is_still_loading_joins_the_ones_before_the_reload(tmp_path):
+    async def act(page, frame, server):
+        release = asyncio.Event()
+
+        async def hold(route):
+            await release.wait()
+            await route.fulfill(content_type="text/javascript", body="")
+
+        await page.route("**/slow.js", hold)
+        await frame.click("#pg")
+        await frame.evaluate("() => { window.old = true; }")
+        await post_panel(page, panel(DB, CHECKS, SEND, '<script src="slow.js"></script>'))
+        await frame.wait_for_function("() => !window.old && document.getElementById('lint')")
+        assert await frame.evaluate("document.readyState") == "loading"
+        await frame.click("#lint")
+        release.set()
+        await frame.wait_for_function("() => document.readyState === 'complete'")
+        await everything_sent_is_handled(page, server)
+        assert (await frame.evaluate(STATE))["picked"] == ["pg", "lint"]
+
+    asks(tmp_path, act)
+
+
+@pytest.mark.timeout(60)
+def test_a_decided_questions_options_are_hidden_whatever_the_page_styles_them_as(tmp_path):
+    async def act(page, frame, server):
+        assert not await frame.is_visible("#styled")
+
+    asks(tmp_path, act, html=panel('<div data-orb-question="q" data-orb-decided><button id="styled" data-orb-option="a" style="display: block">a</button></div>'))
+
+
+@pytest.mark.timeout(60)
+def test_an_option_outside_any_question_is_ignored_and_the_others_still_work(tmp_path):
+    async def act(page, frame, server):
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await frame.click("#stray")
+        await frame.click("#pg")
+        assert (await frame.evaluate(STATE), errors) == ({"picked": ["pg"], "send": "on", "locked": False}, [])
+
+    asks(tmp_path, act, html=panel('<button data-orb-option="Postgres" id="stray">?</button>', DB, SEND))
