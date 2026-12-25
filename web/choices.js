@@ -3,32 +3,40 @@
   if (typeof module === "object" && module.exports) module.exports = createChoices;
   else bindChoices(root);
 })(typeof window !== "undefined" ? window : globalThis, function () {
-  function createChoices({ send, recallAcrossReload, keepAcrossReload, changed, offered }) {
+  function createChoices({ send, keep, changed, offered }) {
     const picks = new Map();
-    const before = recallAcrossReload();
-    const notShownSinceReload = new Map(before ? before.picks : []);
+    const notShownSinceReload = new Map();
+    let sentBeforeReload = false;
     let locked = false;
 
-    const save = () => keepAcrossReload({ picks: [...(before && before.sent ? [] : notShownSinceReload), ...picks], sent: locked });
+    const save = () => keep({ picks: [...(sentBeforeReload ? [] : notShownSinceReload), ...picks], sent: locked });
     const update = () => { save(); changed(); };
     const sendable = () => [...picks]
       .map(([question, options]) => [question, options.filter((option) => offered(question, option))])
       .filter(([, options]) => options.length);
 
+    const picked = (question, options) => {
+      if (locked) return;
+      notShownSinceReload.delete(question);
+      if (options.length) picks.set(question, options);
+      else picks.delete(question);
+      update();
+    };
+
     return {
       save,
+      recall(kept) {
+        sentBeforeReload = kept.sent;
+        for (const [question, options] of kept.picks) if (!picks.has(question)) notShownSinceReload.set(question, options);
+        changed();
+      },
       get locked() { return locked; },
       get count() { return sendable().length; },
-      picked: (question, option) => (picks.get(question) || []).includes(option),
-      pick(question, option, many) {
-        if (locked) return;
+      isPicked: (question, option) => (picks.get(question) || []).includes(option),
+      pick: (question, option) => picked(question, (picks.get(question) || []).includes(option) ? [] : [option]),
+      pickAmongSeveral(question, option) {
         const had = picks.get(question) || [];
-        const rest = many ? had.filter((o) => o !== option) : [];
-        const now = had.includes(option) ? rest : [...rest, option];
-        notShownSinceReload.delete(question);
-        if (now.length) picks.set(question, now);
-        else picks.delete(question);
-        update();
+        picked(question, had.includes(option) ? had.filter((o) => o !== option) : [...had, option]);
       },
       shown(question, option) {
         const options = notShownSinceReload.get(question);
@@ -62,36 +70,22 @@
     const doc = root.document;
     const flat = (text) => text.replace(/\s+/g, " ").trim();
     const questionOf = (el) => flat(el.getAttribute("data-orb-question"));
-    const optionOf = (el) => flat(el.getAttribute("data-orb-option")) || flat(el.textContent);
-    const openQuestion = (option) => {
-      const el = option.closest("[data-orb-question]");
-      return el && !el.hasAttribute("data-orb-decided") ? el : null;
-    };
+    const optionOf = (el) => flat(el.getAttribute("data-orb-option"));
+    const boxOf = (option) => option.closest("[data-orb-question]");
 
-    const recallAcrossReload = () => {
-      try {
-        const { picks, sent } = JSON.parse(root.name).orbChoices;
-        return { picks: picks.map(([question, options]) => [String(question), options.map(String)]), sent: !!sent };
-      } catch {
-        return null;
-      }
-    };
-    const offered = (question, option) => [...doc.querySelectorAll("[data-orb-option]")].some((el) => {
-      const asked = openQuestion(el);
-      return asked && questionOf(asked) === question && optionOf(el) === option;
-    });
-    const reloaded = recallAcrossReload() !== null;
-    const keepAcrossReload = (kept) => { root.name = JSON.stringify({ orbChoices: kept }); };
-    const choices = createChoices({ send: (text) => root.orb.send(text), recallAcrossReload, keepAcrossReload, changed: draw, offered });
+    const tellOrb = (message) => root.parent.postMessage({ orb: "choices", page: root.location.href, ...message }, "*");
+    const offered = (question, option) => [...doc.querySelectorAll("[data-orb-option]")].some((el) =>
+      boxOf(el) && questionOf(boxOf(el)) === question && optionOf(el) === option);
+    const choices = createChoices({ send: (text) => root.orb.send(text), keep: (kept) => tellOrb({ kept }), changed: draw, offered });
 
     function draw() {
       for (const el of doc.querySelectorAll("[data-orb-question][data-orb-decided]")) choices.decided(questionOf(el));
       for (const el of doc.querySelectorAll("[data-orb-option]")) {
-        const asked = openQuestion(el);
+        const asked = boxOf(el);
         if (!asked) continue;
         const question = questionOf(asked), option = optionOf(el);
         choices.shown(question, option);
-        el.setAttribute("aria-pressed", String(choices.picked(question, option)));
+        el.setAttribute("aria-pressed", String(choices.isPicked(question, option)));
         el.setAttribute("aria-disabled", String(choices.locked));
       }
       for (const el of doc.querySelectorAll("[data-orb-send]")) {
@@ -103,19 +97,26 @@
     }
 
     doc.addEventListener("click", (ev) => {
-      const control = ev.target.closest("[data-orb-option], [data-orb-send], button, a, input, select, textarea, summary");
+      const control = ev.target.closest("[data-orb-option], [data-orb-send]");
       if (!control) return;
-      const option = control.hasAttribute("data-orb-option");
-      if (!option && !control.hasAttribute("data-orb-send")) return;
       ev.preventDefault();
-      if (!option) { choices.submit(); return; }
-      const asked = openQuestion(control);
-      if (asked) choices.pick(questionOf(asked), optionOf(control), asked.hasAttribute("data-orb-many"));
+      const pressedEnterInAField = ev.detail === 0 && doc.activeElement !== control;
+      if (pressedEnterInAField) return;
+      if (control.hasAttribute("data-orb-send")) { choices.submit(); return; }
+      const asked = boxOf(control);
+      if (!asked) return;
+      const pick = asked.hasAttribute("data-orb-many") ? choices.pickAmongSeveral : choices.pick;
+      pick(questionOf(asked), optionOf(control));
     }, { capture: true });
     new root.MutationObserver(draw).observe(doc, {
-      childList: true, subtree: true, attributeFilter: ["data-orb-question", "data-orb-option", "data-orb-decided", "data-orb-send"],
+      childList: true, subtree: true, attributeFilter: ["data-orb-question", "data-orb-option", "data-orb-decided"],
     });
-    if (reloaded) root.addEventListener("load", () => choices.save());
+    root.addEventListener("message", (ev) => {
+      if (ev.source !== root.parent || ev.data?.orb !== "choices") return;
+      choices.recall(ev.data.kept);
+      choices.save();
+    });
+    root.addEventListener("DOMContentLoaded", () => tellOrb({}));
   }
 
   return { createChoices, bindChoices };
