@@ -73,9 +73,9 @@ def split_sentences(text: str, min_words: int = 3) -> list[str]:
 
 
 def split_opening(sentence: str) -> list[str]:
-    if len(sentence.split()) <= LONG_SENTENCE_WORDS:
+    words = sentence.split()
+    if len(words) <= LONG_SENTENCE_WORDS:
         return [sentence]
-    words = sentence.replace("\u2014", "\u2014 ").split()
     pieces: list[str] = []
     limit = OPENING_WORDS
     while len(words) > limit:
@@ -94,4 +94,4 @@ def _cut(words: list[str], limit: int) -> int:
 
 
 def _ends_a_clause(word: str) -> bool:
-    return word == "-" or word.rstrip("\"')]\u201d\u2019").endswith((",", ";", ":", "\u2014", "\u2013"))
+    return word == "-" or word.rstrip("\"')]\u201d\u2019").endswith((",", ";", ":", ".", "!", "?", "\u2014", "\u2013"))
