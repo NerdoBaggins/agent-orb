@@ -189,21 +189,14 @@ a panel that still has its own code for it, replace that code with this markup.
 - One `data-orb-send` button serves the whole panel. Put it and the questions in the panel itself, not in a pop-out,
   which no update reaches. Questions may also be drawn by the page's script. Send leaves out a question
   that is no longer in the page, so a view that is off screen is hidden (`hidden`), never removed.
-- What the user gets: clicking an option only picks it, and clicking again changes or clears it. Send, enabled once
-  something is picked, submits every pick in one request that reads `My choices:` and then `- <question> → <option>`
-  on a line each, with `; ` between several. Explain buttons still send at once, since they ask a question rather than
-  record a choice.
-- Pressing Send locks picking until the panel's update reloads it, which may be after the turn running now; the reply
-  does not lift it. If the send is rejected with an error (Stop drops a send still waiting), the lock lifts and the
-  picks stay; after an `interrupted` rejection the agent may still have the picks, so the panel waits for its update.
+- Send submits every pick in one request, and the picks stay locked until the panel reloads; the reply does not lift that.
+  Explain buttons still send at once.
 - Answer every Send by updating the panel in one write of its file, in the turn that processes it, even when the
   reply only asks a question back. On each decided item put `data-orb-decided` (`data-orb-decided="against"` for a
   choice against your recommendation) beside its `data-orb-question`, which marks it in `--orb-ok` (`--orb-warn`) and
   hides its options, and add a line saying what was chosen and when. Its explain button stays, and undecided items are
   left as they were. That reload ends the lock; a one-off panel is shown again under the same name, a saved one reloads
   by itself.
-- A pick lasts through a reload of the panel until its item is decided or the user clears it, so an item you leave
-  undecided comes back still picked, ready to change or send again.
 
 ## Widgets: the user's own boxes over the orb
 
