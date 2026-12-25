@@ -11,9 +11,9 @@ import numpy as np
 
 from orb import wake
 from orb.audio import SAMPLE_RATE
-from orb.call import (NEAR_MISS_WINDOWS, WINDOW_SAMPLES, IdleClock, Onset, Pair, Probe, Record, Windows, engine_trouble,
-                      level_dbfs, quiet_enough_to_resume, record_data, record_from, speech_score, talks_over,
-                      with_echo_result)
+from orb.call import (NEAR_MISS_WINDOWS, WINDOW_SAMPLES, IdleClock, Onset, Pair, Probe, PromptWatch, Record, Windows, WorkingPulse,
+                      engine_trouble, level_dbfs, quiet_enough_to_resume, record_data, record_from, speech_score,
+                      talks_over, with_echo_result)
 from orb.config import ConfigError
 from orb.engines import EngineError, Vad, Voiceprint
 from orb.state import config_root, write_json
@@ -132,6 +132,8 @@ class Call:
         self.no_clip_pending.set()
         self.using_vad, self.using_voiceprint = asyncio.Lock(), asyncio.Lock()
         self.idle = IdleClock(idle_s, clock())
+        self.pulse = WorkingPulse(clock())
+        self.prompts = PromptWatch()
         self.mic_at = clock()
         self.handling_message = self.muted = self.closed = False
 

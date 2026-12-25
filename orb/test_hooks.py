@@ -14,6 +14,7 @@ import pytest
 
 from orb import hook_deadline, session_hook, stop_hook, turn_hook
 from orb.gate import CHANNEL_SERVER, read_transcript_after
+from orb.state import input_digest, permission_file, read_permission
 from orb.state import COMPACTION_HOOKS_VERSION, compaction_file, server_file, session_file, session_project, state_dir, turn_file, write_json
 
 
@@ -560,3 +561,19 @@ def test_the_stop_hook_reports_a_reply_whose_answer_it_cannot_parse_as_a_failed_
     def unparsable(path, body):
         raise json.JSONDecodeError("Expecting value", "<html>", 0)
     assert stop_hook_with(tmp_path, monkeypatch, ["r7"], [orb_message("r7")], unparsable)[0] == "post-failed"
+
+
+def test_the_turn_hook_records_a_permission_prompt_without_its_command_and_answers_nothing(run_hook, capfd):
+    state = run_hook(turn_hook, "PermissionRequest", "claude", tool_name="Bash", tool_input={"command": "rm -r build"})
+
+    asked = read_permission(state, "s1")
+    assert (asked.tool, asked.digest) == ("Bash", input_digest({"command": "rm -r build"}))
+    assert "rm -r build" not in permission_file(state).read_text(encoding="utf-8")
+    assert read_permission(state, "another") is None
+    assert capfd.readouterr().out == ""
+    assert not turn_file(state, "claude").exists()
+
+
+def test_the_turn_hook_records_no_permission_prompt_under_copilot(run_hook):
+    state = run_hook(turn_hook, "PermissionRequest", "copilot", tool_name="Bash", tool_input={})
+    assert not permission_file(state).exists()

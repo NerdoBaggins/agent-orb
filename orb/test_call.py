@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from orb import call
-from orb.call import Pair, Record
+from orb.call import Pair, PromptNews, PromptWatch, Record, WorkingPulse, prompt_notice
 from orb.calling import read_record, write_record
 from orb.config import ConfigError
 from orb.state import config_root
@@ -262,3 +262,63 @@ def test_an_engine_that_restarted_or_failed_is_reported_with_why():
     assert call.engine_trouble(engine("vad", fallback_reason="mine is missing; using silero"), started) is None
     assert "vad" in call.engine_trouble(engine("vad", process=object()), started)
     assert "it timed out" in call.engine_trouble(engine("vad", failure="it timed out"), started)
+
+
+def test_work_is_sounded_after_each_full_quiet_stretch_of_it():
+    pulse = WorkingPulse(100.0)
+
+    due = [pulse.due(True, 100.0 + after) for after in (7.9, 8.0, 8.1, 15.9, 16.0)]
+
+    assert due == [False, True, False, False, True]
+
+
+def test_anything_else_to_hear_starts_the_quiet_stretch_again():
+    pulse = WorkingPulse(100.0)
+
+    assert not pulse.due(False, 107.0)
+    assert not pulse.due(True, 114.9)
+    assert pulse.due(True, 115.0)
+
+
+def test_a_prompt_is_told_as_it_is_put_then_after_a_minute_then_after_twice_as_long_each_time():
+    watch = PromptWatch()
+    assert watch.news(None, 100.0) is None
+
+    told = {at: watch.news("asked", at) for at in (101.0, 160.9, 161.0, 280.9, 281.0, 520.9, 521.0)}
+
+    assert {at: news for at, news in told.items() if news} == {
+        101.0: PromptNews.ASKED, 161.0: PromptNews.MAYBE_WAITING, 281.0: PromptNews.MAYBE_WAITING,
+        521.0: PromptNews.MAYBE_WAITING}
+
+
+def test_a_new_prompt_is_told_at_once_and_its_reminders_start_over():
+    watch = PromptWatch()
+    watch.news(None, 100.0)
+    for at in (101.0, 161.0):
+        watch.news("first", at)
+
+    assert [watch.news("second", at) for at in (170.0, 229.9, 230.0)] == [PromptNews.ASKED, None, PromptNews.MAYBE_WAITING]
+
+
+def test_an_answered_prompt_is_not_reminded_of():
+    watch = PromptWatch()
+    watch.news(None, 100.0)
+    watch.news("asked", 101.0)
+
+    assert watch.news(None, 200.0) is None
+
+
+def test_a_prompt_put_before_the_call_is_only_maybe_waiting():
+    assert PromptWatch().news("asked", 100.0) is PromptNews.MAYBE_WAITING
+
+
+@pytest.mark.parametrize("tool, asked, maybe", [
+    ("Bash", "needs your permission to run a command", "need your permission to run a command"),
+    ("Edit", "needs your permission to change a file", "need your permission to change a file"),
+    ("AskUserQuestion", "has a question for you", "have a question for you"),
+    ("ExitPlanMode", "has a plan for you to approve", "have a plan for you to approve"),
+    ("mcp__github__create_issue", "needs your permission to use a tool", "need your permission to use a tool"),
+])
+def test_the_prompt_notice_names_the_agent_and_what_it_stopped_for(tool, asked, maybe):
+    assert prompt_notice(PromptNews.ASKED, "Claude Code", tool) == f"Claude Code {asked}. Answer on the screen."
+    assert prompt_notice(PromptNews.MAYBE_WAITING, "Claude Code", tool) == f"Claude Code may still {maybe}. Check the screen."

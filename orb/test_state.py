@@ -335,13 +335,13 @@ def test_a_turn_recorded_by_another_session_in_the_repo_is_not_this_sessions(tmp
     assert recorded_turn(tmp_path, hook("UserPromptSubmit", session="other"), session="s1")[1] is None
 
 
-def test_the_plugin_runs_the_turn_hook_on_every_event_that_opens_or_closes_a_turn_or_begins_a_compaction():
+def test_the_plugin_runs_the_turn_hook_on_every_event_that_opens_or_closes_a_turn_begins_a_compaction_or_asks_permission():
     import json
     from orb import PLUGIN_ROOT
     hooks = json.loads((PLUGIN_ROOT / "hooks" / "hooks.json").read_text())["hooks"]
     with_turn_hook = {event for event, groups in hooks.items()
                       if any("orb/turn_hook.py" in h["command"] for g in groups for h in g["hooks"])}
-    assert with_turn_hook == state.TURN_OPENS | state.TURN_CLOSES | {state.COMPACTION_BEGINS}
+    assert with_turn_hook == state.TURN_OPENS | state.TURN_CLOSES | {state.COMPACTION_BEGINS, state.PERMISSION_ASKED}
 
 
 def test_stop_progress_comes_back_as_it_was_recorded(tmp_path):

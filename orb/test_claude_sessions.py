@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 import pytest
 from pathlib import Path
@@ -9,7 +10,8 @@ from pathlib import Path
 from orb import agents
 from orb.gate import first_prompt
 from orb.server import ClaudeLink
-from orb.state import record_session, state_dir
+from orb.state import (input_digest, permission_file, record_session, session_file, state_dir, turn_file,
+                       write_json)
 
 GONE_PID = 2**31 - 1
 
@@ -133,3 +135,36 @@ def test_an_unreadable_git_file_is_no_checkout(tmp_path):
         assert agents.git_common_dir(tmp_path / "wt") is None
     finally:
         marker.chmod(0o600)
+
+
+def asked_about(tmp_path, *entries, turn_after=None):
+    state = tmp_path / "state"
+    state.mkdir()
+    transcript = tmp_path / "t.jsonl"
+    at = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    call = {"type": "assistant", "timestamp": "2026-01-01T11:59:59+00:00",
+            "message": {"content": [{"type": "tool_use", "id": "c1", "name": "Bash", "input": {"command": "make"}}]}}
+    transcript.write_text("".join(json.dumps(entry) + "\n" for entry in (call, *entries)), encoding="utf-8")
+    write_json(session_file(state), {"sessionId": "s1", "transcriptPath": str(transcript)})
+    write_json(permission_file(state), {"sessionId": "s1", "tool": "Bash", "digest": input_digest({"command": "make"}),
+                                        "at": at.isoformat()})
+    if turn_after:
+        write_json(turn_file(state, "claude"), {"sessionId": "s1", "busy": False, "at": "2026-01-01T12:00:05+00:00"})
+    return ClaudeLink(state).asking()
+
+
+def result_of(call_id, at="2026-01-01T12:00:03+00:00"):
+    return {"type": "user", "timestamp": at, "message": {"content": [{"type": "tool_result", "tool_use_id": call_id}]}}
+
+
+INTERRUPT = {"type": "user", "timestamp": "2026-01-01T12:00:03+00:00",
+             "message": {"content": "[Request interrupted by user for tool use]"}}
+
+
+def test_a_permission_prompt_waits_while_the_call_it_asked_about_has_no_result(tmp_path):
+    assert asked_about(tmp_path, result_of("another")).tool == "Bash"
+
+
+@pytest.mark.parametrize("entries, turn_after", [((result_of("c1"),), False), ((INTERRUPT,), False), ((), True)])
+def test_a_permission_prompt_is_over_once_its_call_returns_or_its_turn_ends(tmp_path, entries, turn_after):
+    assert asked_about(tmp_path, *entries, turn_after=turn_after) is None
