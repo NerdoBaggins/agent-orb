@@ -602,6 +602,24 @@ def test_the_start_and_end_call_sounds_play_out_while_the_reply_is_held(tmp_path
 
 
 @pytest.mark.timeout(60)
+def test_the_working_tone_and_the_prompt_chime_play_their_notes(tmp_path):
+    server = call_server(tmp_path)
+
+    async def act(page):
+        await watched(page)
+        await start_call(page, server)
+        await page.wait_for_function("(count) => window.sounded.length >= count", arg=2, timeout=5000)
+
+        for name, notes in (("working", [392]), ("asking", [880, 659.25, 880])):
+            await page.evaluate("window.sounded = []")
+            await server.broadcast({"type": "sound", "name": name})
+            await page.wait_for_function("(count) => window.sounded.length >= count", arg=len(notes), timeout=5000)
+            assert await page.evaluate("window.sounded") == pytest.approx(notes, abs=0.01)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+
+
+@pytest.mark.timeout(60)
 def test_stop_is_on_screen_while_a_reply_is_held_and_pressing_it_tells_the_server_and_takes_it_away(tmp_path):
     server = call_server(tmp_path)
     received = messages_to(server)

@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 
 from orb.gate import CHANNEL_SERVER, is_meta_noise, openers, orb_request_id
+from orb.state import Ask, input_digest
 
 FEED_LIMIT = 80
 STEP_LIMIT = 100
@@ -131,6 +132,22 @@ def interrupted_since(entries: list[dict] | None, since: datetime) -> bool:
         if entry.get("type") == "user" and not entry.get("isSidechain") and _text(entry).strip().startswith(INTERRUPTED):
             return True
     return False
+
+
+def answered_since(entries: list[dict] | None, ask: Ask) -> bool:
+    """True when the transcript logged, after the permission prompt, a result for the call it asked about: it ran or
+    was refused. A call approved and still running has none yet, and a subagent's call never appears here."""
+    returned = set()
+    for entry in reversed(entries or []):
+        written = _written_at(entry)
+        if written and written <= ask.at:
+            break
+        returned.update(block.get("tool_use_id") for block in _blocks(entry)
+                        if isinstance(block, dict) and block.get("type") == "tool_result")
+    return bool(returned) and any(
+        isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id") in returned
+        and block.get("name") == ask.tool and input_digest(block.get("input")) == ask.digest
+        for entry in entries for block in _blocks(entry))
 
 
 def command_ran_since(entries: list[dict] | None, name: str, since: datetime) -> bool:

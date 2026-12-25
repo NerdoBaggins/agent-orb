@@ -1,7 +1,9 @@
 const CALL_USUAL_MIC = { deviceId: { exact: "default" }, channelCount: 1, echoCancellation: true, noiseSuppression: true };
 const CALL_USUAL_CHUNK = 1280;
 const CALL_CHUNK = 480;
-const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25] };
+const CALL_TONES = { start: [523.25, 783.99], end: [783.99, 523.25], working: [392], asking: [880, 659.25, 880] };
+const CALL_TONE_GAINS = { working: 0.05 };
+const CALL_TONE_GAIN = 0.15;
 const CALL_TONE_S = 0.09;
 const DEVICE_SETTLE_MS = 500;
 const CALL_SETTLE_MS = 1000;
@@ -268,7 +270,7 @@ function callPart({ $, orb, send, connected, ptt, notice, changed, isShortcut, s
     callTones(name).forEach((hz, i) => {
       const oscillator = tones.createOscillator();
       const gain = tones.createGain();
-      gain.gain.value = 0.15;
+      gain.gain.value = CALL_TONE_GAINS[name] ?? CALL_TONE_GAIN;
       oscillator.frequency.value = hz;
       oscillator.connect(gain).connect(tones.destination);
       const at = tones.currentTime + i * CALL_TONE_S;
