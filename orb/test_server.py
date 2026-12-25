@@ -1134,6 +1134,36 @@ def test_reply_is_rendered_per_sentence_and_streamed_then_idle_after_played(tmp_
     run(go())
 
 
+LONG_OPENING = ("The build finished without any errors on the first try, and every one of the tests that "
+                "were added for the new feature passed as well.")
+LONG_LATER = LONG_OPENING.replace("The build", "Then the build")
+
+
+@pytest.mark.parametrize("stream, rendered", [
+    (False, ["The build finished without any errors on the first try,",
+             "and every one of the tests that were added for the new feature passed as well.", LONG_LATER]),
+    (True, [LONG_OPENING, LONG_LATER]),
+])
+def test_only_a_long_first_sentence_that_is_not_streamed_is_rendered_in_pieces(tmp_path, stream, rendered):
+    async def go():
+        server = streaming_server(tmp_path, stream=stream)
+        asked = []
+        render, render_stream = server.tts.render, server.tts.render_stream
+        server.tts.render = lambda text: asked.append(text) or render(text)
+        server.tts.render_stream = lambda text: asked.append(text) or render_stream(text)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            speaking = asyncio.create_task(server.speak(f"{LONG_OPENING} {LONG_LATER}"))
+            await messages_until(ws, {"type": "speak_end"})
+            await ws.send_json({"type": "played"})
+            await speaking
+            assert asked == rendered
+            assert server.reply_sentences == [LONG_OPENING, LONG_LATER] and len(server.sentence_ends) == 2
+        server.tts.close()
+    run(go())
+
+
 def streaming_server(tmp_path, stream=True, **settings):
     server = make(tmp_path, voice=True)
     server.tts = Tts(lambda n: {"engine": "fake", **settings}, server.call_for, server.home, launch=start)
@@ -1546,6 +1576,45 @@ def test_a_reply_that_is_not_streamed_sends_each_sentence_the_moment_it_is_rende
             await speaking
             assert sent_when_broadcast == [1, 2]
         server.tts.close()
+    run(go())
+
+
+def test_a_long_first_sentence_starts_playing_before_the_rest_of_it_is_rendered(tmp_path):
+    async def go():
+        server = streaming_server(tmp_path, stream=False)
+        sent_when_broadcast = renders_started_at_each_broadcast(server)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            speaking = asyncio.create_task(server.speak(LONG_OPENING))
+            seen = await messages_until(ws, {"type": "speak_end"})
+            await ws.send_json({"type": "played"})
+            await speaking
+            assert {"type": "speak_start", "sentences": 1} in seen
+            assert sent_when_broadcast == [1, 2]
+        server.tts.close()
+    run(go())
+
+
+def test_a_failure_in_the_first_piece_of_a_long_sentence_is_reported(tmp_path):
+    async def go():
+        server = make(tmp_path, voice=True)
+        failures, render = ["voxtral timed out; kokoro answered this one", None], server.tts.render
+
+        def failing_first(text):
+            server.tts.failure = failures.pop(0)
+            return render(text)
+
+        server.tts.render = failing_first
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            speaking = asyncio.create_task(server.speak(LONG_OPENING))
+            seen = await messages_until(ws, {"type": "speak_end"})
+            await ws.send_json({"type": "played"})
+            await speaking
+            assert [m["text"] for m in seen if isinstance(m, dict) and m["type"] == "notice"] == [
+                "speech: voxtral timed out; kokoro answered this one"]
     run(go())
 
 

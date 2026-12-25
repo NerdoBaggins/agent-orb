@@ -33,7 +33,7 @@ from aiohttp import WSMsgType, web
 
 from orb import PLUGIN_ROOT, actions, agents, engine_client, engines, feeds, folders, logs, loopback, pages, panels, releases, skins, themes, widgets
 from orb import commands, terminal
-from orb.audio import SAMPLE_RATE, TAP_S, speakable, split_sentences
+from orb.audio import SAMPLE_RATE, TAP_S, speakable, split_opening, split_sentences
 from orb.clips import LOSSY_SHARE, gap_notice, lost_share
 from orb.capture import Capture, Ended, Frame, Reopening
 from orb.side import side_intent, status_sentence
@@ -2215,15 +2215,16 @@ class OrbServer:
         try:
             async with self.streamed_render() if streamed else contextlib.nullcontext():
                 await tell({"type": "speak_start", "sentences": len(sentences)})
-                for sentence in sentences:
-                    async with contextlib.aclosing(self.rendered(sentence, render, limit)) as pieces:
-                        async for samples, rate in pieces:
-                            if not samples.size:
-                                continue
-                            seconds += samples.size / rate
-                            await send(lead.push(audio_frame(samples, rate), samples.size / rate))
+                for index, sentence in enumerate(sentences):
+                    for part in [sentence] if index or streamed else split_opening(sentence):
+                        async with contextlib.aclosing(self.rendered(part, render, limit)) as pieces:
+                            async for samples, rate in pieces:
+                                if not samples.size:
+                                    continue
+                                seconds += samples.size / rate
+                                await send(lead.push(audio_frame(samples, rate), samples.size / rate))
+                        await self.report_tts_failure()
                     self.sentence_ends.append(seconds)
-                    await self.report_tts_failure()
                 await send(lead.release())
             rendered = time.monotonic() - started
             await tell({"type": "speak_end"})

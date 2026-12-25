@@ -1,6 +1,6 @@
 import pytest
 
-from orb.audio import CODE_BLOCK, speakable, split_sentences
+from orb.audio import CODE_BLOCK, speakable, split_opening, split_sentences
 
 
 def test_split_sentences_splits_on_terminators_and_newlines():
@@ -14,6 +14,37 @@ def test_split_sentences_merges_short_fragments():
 
 def test_split_sentences_of_empty_text_is_empty():
     assert split_sentences("  \n ") == []
+
+
+def words(first: int, last: int) -> str:
+    return " ".join(f"w{n}" for n in range(first, last + 1))
+
+
+def test_a_sentence_of_up_to_twenty_words_is_left_whole():
+    sentence = f"{words(1, 6)}, {words(7, 20)}."
+    assert split_opening(sentence) == [sentence]
+
+
+@pytest.mark.parametrize("sentence, pieces", [
+    (f"{words(1, 5)}, {words(6, 9)}; {words(10, 24)}.", [f"{words(1, 5)}, {words(6, 9)};", f"{words(10, 24)}."]),
+    (f"{words(1, 15)}, {words(16, 26)}.", [f"{words(1, 15)},", f"{words(16, 26)}."]),
+    (f"{words(1, 8)} - {words(9, 24)}.", [f"{words(1, 8)} -", f"{words(9, 24)}."]),
+    (f"{words(1, 7)} because {words(8, 24)}.", [words(1, 7), f"because {words(8, 24)}."]),
+    (f"{words(1, 30)}.", [words(1, 12), f"{words(13, 30)}."]),
+    (f"Yes, {words(1, 30)}.", [f"Yes, {words(1, 11)}", f"{words(12, 30)}."]),
+])
+def test_a_long_sentence_is_cut_at_punctuation_then_a_joining_word_then_a_word_count(sentence, pieces):
+    assert split_opening(sentence) == pieces
+
+
+def test_each_piece_of_a_very_long_sentence_may_be_twice_the_one_before():
+    pieces = split_opening(f"{words(1, 100)}.")
+    assert [len(piece.split()) for piece in pieces] == [12, 24, 48, 16]
+    assert " ".join(pieces) == f"{words(1, 100)}."
+
+
+def test_neither_side_of_a_cut_is_only_a_few_words():
+    assert split_opening(f"w1, {words(2, 19)}, {words(20, 21)}.") == [f"w1, {words(2, 12)}", f"{words(13, 19)}, {words(20, 21)}."]
 
 
 @pytest.mark.parametrize("text, spoken", [
