@@ -21,6 +21,11 @@ that has one adds it under Unreleased.
   quiet voice can be turned up once
   ([#417](https://github.com/NerdoBaggins/agent-orb/issues/417)).
 
+### Changed
+
+- A reply that opens with a long sentence starts being spoken sooner: without speech streaming, that sentence is now
+  rendered in shorter pieces ([#722](https://github.com/NerdoBaggins/agent-orb/issues/722)).
+
 ### Fixed
 
 - `orb open` opens the window again when the running server's window count changes while it looks, where it could say
