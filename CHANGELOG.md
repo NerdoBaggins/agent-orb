@@ -26,10 +26,9 @@ that has one adds it under Unreleased.
 - A reply that opens with a long sentence starts being spoken sooner: without speech streaming, that sentence is now
   rendered in shorter pieces ([#722](https://github.com/NerdoBaggins/agent-orb/issues/722)).
 
-- Panels that ask you to choose share one way of doing it: a panel marks up its questions, options and Send button, and
-  the orb does the picking, the single send and the lock until the update. Picks stay when a send is refused and when
-  the panel reloads before they are decided. A panel saved with code of its own for this keeps it until the agent
-  rewrites it.
+- Panels that ask you to choose share one way of doing it: you pick, change your mind, and send everything in one request.
+  A panel saved with code of its own for this keeps it until the agent next changes that panel
+  ([#728](https://github.com/NerdoBaggins/agent-orb/issues/728)).
 
 ### Fixed
 
