@@ -100,8 +100,6 @@
       const control = ev.target.closest("[data-orb-option], [data-orb-send]");
       if (!control) return;
       ev.preventDefault();
-      const pressedEnterInAField = ev.detail === 0 && doc.activeElement !== control;
-      if (pressedEnterInAField) return;
       if (control.hasAttribute("data-orb-send")) { choices.submit(); return; }
       const asked = boxOf(control);
       if (!asked) return;
@@ -116,7 +114,7 @@
       choices.recall(ev.data.kept);
       choices.save();
     });
-    root.addEventListener("DOMContentLoaded", () => tellOrb({}));
+    tellOrb({});
   }
 
   return { createChoices, bindChoices };
