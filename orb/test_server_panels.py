@@ -579,7 +579,9 @@ def test_every_page_loads_the_shared_assets_from_the_shared_base(tmp_path):
         async with await client_for(server) as c:
             html = await (await c.get((await (await show(c, "one")).json())["url"])).text()
             assert f'href="{server.shared_base}panel.css"' in html and f'src="{server.shared_base}panel.js"' in html
-            assert (await c.get(f"{server.shared_base}panel.js")).status == 200
+            assert html.index("panel.js") < html.index(f'src="{server.shared_base}choices.js"')
+            for script in ("panel.js", "choices.js"):
+                assert (await c.get(f"{server.shared_base}{script}")).status == 200
     run(go())
 
 
