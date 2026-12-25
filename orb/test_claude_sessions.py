@@ -140,8 +140,8 @@ NOON = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 BASH = {"command": "make", "description": "Build"}
 
 
-def called(call_id="c1", name="Bash", tool_input=BASH, at="2026-01-01T11:59:59+00:00", cwd="/repo"):
-    return {"type": "assistant", "timestamp": at, "cwd": cwd,
+def called(call_id="c1", name="Bash", tool_input=BASH, at="2026-01-01T11:59:59+00:00"):
+    return {"type": "assistant", "timestamp": at,
             "message": {"content": [{"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
 
 
@@ -188,12 +188,9 @@ def test_a_permission_prompt_is_over_once_its_turn_ends(asked_about):
     assert link.asking() is None
 
 
-@pytest.mark.parametrize("tool, key", [("Edit", "file_path"), ("NotebookEdit", "notebook_path")])
-@pytest.mark.parametrize("written", ["a.txt", "./a.txt", os.path.join(os.sep, "repo", "a.txt")])
-def test_a_call_that_names_its_file_from_the_working_folder_is_the_one_the_prompt_asked_about(asked_about, tool, key, written):
-    link = asked_about(called(name=tool, tool_input={"replace_all": False, key: written}, cwd=os.path.join(os.sep, "repo")),
-                       result_of("c1"), tool=tool,
-                       tool_input={key: os.path.join(os.sep, "repo", "a.txt"), "replace_all": False})
+def test_a_call_and_its_prompt_match_whatever_order_and_types_their_input_has(asked_about):
+    link = asked_about(called(name="mcp__x__read", tool_input={"file_path": None, "url": "https://x.test/a"}), result_of("c1"),
+                       tool="mcp__x__read", tool_input={"url": "https://x.test/a", "file_path": None})
     assert link.asking() is None
 
 
