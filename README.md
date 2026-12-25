@@ -292,6 +292,19 @@ audio from the microphone. Until then the window keeps trying to get one back, a
 A call needs the speech engines loaded and the browser's microphone, so it is refused while
 [server capture](#server-capture) is on. The wake word does not listen during a call.
 
+**While the agent works.** So that a long turn is not dead silence, the call plays a short, soft low tone after every 8
+seconds in which the agent is working and there is nothing else to hear. It stops while you speak and while the orb does.
+
+**When Claude Code needs you.** If Claude Code stops to ask permission, to ask you a question or to have a plan
+approved, the call plays a three-note chime, says what it is waiting for and shows the same words in the window. You
+answer in Claude Code; nothing you say in the call approves it. It waits until neither you nor the orb is speaking. While
+the prompt seems open you are reminded after a minute, then after twice as long each time. Claude Code does not report an
+approval until the approved step has finished, so a reminder says it "may still" be waiting, and the working tone carries
+on either way. This needs the plugin's `PermissionRequest` hook, so in a session that was
+already running when you updated, run `/reload-plugins` or restart it. Copilot's permission prompts are not announced.
+
+`Mute` in the menu silences the working tone and the spoken words; the chime and the window's notice stay.
+
 **During a call.** What you say while the agent works is sent when its turn ends. Saying only "stop" (once or several
 times) or "cancel" stops the speech and the agent's turn, as do the Stop button, the round button and Space. `Escape`
 ends the speech and does not stop the agent. A "stop" or "end call" acts once you have been quiet for
