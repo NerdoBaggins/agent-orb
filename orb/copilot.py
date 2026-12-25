@@ -388,7 +388,6 @@ class CopilotLink:
         return waiting_on(read_events(pending["log"], pending["context"]), pending["message_id"])
 
     def asking(self) -> None:
-        """Copilot's permission prompts are not followed."""
         return None
 
     def activity(self) -> dict:

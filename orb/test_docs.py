@@ -2,7 +2,7 @@ import importlib.util
 import json
 import re
 
-from orb import PLUGIN_ROOT, actions, doctor, engines, feeds, logs, pages, wake
+from orb import PLUGIN_ROOT, actions, call, doctor, engines, feeds, logs, pages, wake
 from orb.config import DEFAULTS, SIZE_MAX, SIZE_MIN
 from orb.server import WINDOW_GRACE_S
 
@@ -29,6 +29,11 @@ def test_the_readme_and_the_skill_state_the_window_grace_the_server_uses():
     sentence = f"{WINDOW_GRACE_S:g} seconds"
     assert f"the server exits {sentence} after its last window goes" in flat(README)
     assert f"Closing the window by hand does the same after {sentence}." in flat(SKILL)
+
+
+def test_the_readme_states_how_often_a_call_sounds_work_and_when_it_first_reminds():
+    assert f"after every {call.WORKING_EVERY_S:.0f} seconds in which the agent is working" in flat(README)
+    assert call.REMIND_AFTER_S == 60 and "you are reminded after a minute" in flat(README)
 
 
 def test_the_readme_states_the_feed_interval_floor_and_run_timeout_the_code_uses():

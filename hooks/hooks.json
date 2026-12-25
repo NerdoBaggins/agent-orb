@@ -71,7 +71,8 @@
           {
             "type": "command",
             "command": "uv run --no-project --python \">=3.11\" python \"${CLAUDE_PLUGIN_ROOT}/orb/turn_hook.py\" --hooks-version 1",
-            "timeout": 20
+            "timeout": 20,
+            "onFailure": "continue"
           }
         ]
       }

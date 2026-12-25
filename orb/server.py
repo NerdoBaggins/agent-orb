@@ -49,7 +49,7 @@ from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
 from orb.feed import answered_since, claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
 from orb.gate import custom_title, first_prompt, read_transcript_from
-from orb.state import Ask, read_permission, compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
+from orb.state import Ask, last_permission_prompt, compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
 WEB = PLUGIN_ROOT / "web"
 SERVER_STATES = ("idle", "wake_word", "listening", "transcribing", "thinking", "speaking")
@@ -178,10 +178,8 @@ class ClaudeLink:
         return None
 
     def asking(self) -> Ask | None:
-        """The permission prompt the session is stopped on, as far as the hooks and transcript can tell: nothing says
-        it was approved until the call it asked about returns."""
         self.refresh()
-        ask = read_permission(self.state, self.session_id)
+        ask = last_permission_prompt(self.state, self.session_id)
         if ask is None:
             return None
         turn = read_turn(self.state, "claude", self.session_id)
@@ -3085,20 +3083,14 @@ class OrbServer:
                 await self.sound_while_working(call)
 
     def nothing_to_hear(self, call: calling.Call) -> bool:
-        """Neither the user nor the orb is speaking."""
         return (self.state in ("idle", "thinking") and not call.holding_clip and not self.speech_held
                 and (self.speaking is None or self.speaking.done()))
 
     async def tell_of_a_prompt(self, call: calling.Call) -> None:
-        """Says that the agent has stopped to ask the user something on screen, and reminds them of it."""
-        try:
-            ask = await asyncio.to_thread(self.link.asking)
-        except (agents.LinkError, OSError, ValueError) as e:
-            log.warning("permission prompt: %s", e)
-            return
+        ask = await asyncio.to_thread(self.link.asking)
         if self.call is not call or not self.nothing_to_hear(call):
             return
-        news = call.prompts.news(ask and ask.at, calling.clock())
+        news = call.prompts.news(ask, calling.clock())
         if news is None:
             return
         text = prompt_notice(news, self.link.name, ask.tool)

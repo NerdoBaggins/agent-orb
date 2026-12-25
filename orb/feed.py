@@ -1,6 +1,7 @@
 """The session as the orb shows it: what was typed, what the agent answered, the steps between, and whether a turn is
 running. Pure functions over a Claude Code transcript or a Copilot event log, so a turn typed in the terminal is as
 visible as one the orb sent."""
+import os
 import re
 from datetime import datetime
 
@@ -134,9 +135,12 @@ def interrupted_since(entries: list[dict] | None, since: datetime) -> bool:
     return False
 
 
+def _with_whole_paths(tool_input: dict, entry: dict) -> dict:
+    return {key: os.path.normpath(os.path.join(entry.get("cwd", ""), value)) if key in ("file_path", "notebook_path") else value
+            for key, value in tool_input.items()}
+
+
 def answered_since(entries: list[dict] | None, ask: Ask) -> bool:
-    """True when the transcript logged, after the permission prompt, a result for the call it asked about: it ran or
-    was refused. A call approved and still running has none yet, and a subagent's call never appears here."""
     returned = set()
     for entry in reversed(entries or []):
         written = _written_at(entry)
@@ -146,7 +150,7 @@ def answered_since(entries: list[dict] | None, ask: Ask) -> bool:
                         if isinstance(block, dict) and block.get("type") == "tool_result")
     return bool(returned) and any(
         isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id") in returned
-        and block.get("name") == ask.tool and input_digest(block.get("input")) == ask.digest
+        and block.get("name") == ask.tool and input_digest(_with_whole_paths(block["input"], entry)) == ask.digest
         for entry in entries for block in _blocks(entry))
 
 
