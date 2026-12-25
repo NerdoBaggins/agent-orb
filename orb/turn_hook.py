@@ -1,7 +1,6 @@
 """Hook for the events that open or close a turn, in Claude Code and in Copilot: records which, so the orb server knows
 whether the session is busy without reading its log. Also records when a manual compaction begins, which the transcript
-shows only once it has finished, and when Claude Code asks for permission, which the transcript never shows. It prints
-nothing, so it never answers for the user. Stdlib only; run with `uv run --no-project`.
+shows only once it has finished. Stdlib only; run with `uv run --no-project`.
 """
 import json
 import os

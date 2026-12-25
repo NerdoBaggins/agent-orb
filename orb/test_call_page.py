@@ -602,7 +602,7 @@ def test_the_start_and_end_call_sounds_play_out_while_the_reply_is_held(tmp_path
 
 
 @pytest.mark.timeout(60)
-def test_the_working_tone_and_the_prompt_chime_play_their_notes(tmp_path):
+def test_the_working_tone_and_the_prompt_chime_play_their_notes_and_the_tone_is_the_quieter(tmp_path):
     server = call_server(tmp_path)
 
     async def act(page):
@@ -610,11 +610,22 @@ def test_the_working_tone_and_the_prompt_chime_play_their_notes(tmp_path):
         await start_call(page, server)
         await page.wait_for_function("(count) => window.sounded.length >= count", arg=2, timeout=5000)
 
+        await page.evaluate("""() => {
+          const createGain = BaseAudioContext.prototype.createGain;
+          BaseAudioContext.prototype.createGain = function () {
+            const gain = createGain.call(this);
+            window.gains.push(gain);
+            return gain;
+          };
+        }""")
+        loudness = {}
         for name, notes in (("working", [392]), ("asking", [880, 659.25, 880])):
-            await page.evaluate("window.sounded = []")
+            await page.evaluate("window.sounded = [], window.gains = []")
             await server.broadcast({"type": "sound", "name": name})
             await page.wait_for_function("(count) => window.sounded.length >= count", arg=len(notes), timeout=5000)
             assert await page.evaluate("window.sounded") == pytest.approx(notes, abs=0.01)
+            loudness[name] = await page.evaluate("Math.max(...window.gains.map((gain) => gain.gain.value))")
+        assert 0 < loudness["working"] < loudness["asking"]
 
     asyncio.run(run_page(tmp_path, [], act, server))
 
