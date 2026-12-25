@@ -1361,6 +1361,17 @@ def test_a_refused_voices_stop_ends_a_reply_that_said_the_word_well_before_where
         reply="Press the button to stop the music. Then wait a moment. It takes a while.", at_s=24.0)
 
 
+def test_a_refused_voices_stop_that_a_long_first_sentence_said_pieces_ago_does_not_stop_it(tmp_path, clock):
+    def carried_on(server, seen, sent):
+        assert len(server.tts.rendered) > 2 and not any_of(seen, SPEAK_STOP)
+        assert any_of(seen, RESUME) and any_of(seen, UNRECOGNIZED)
+
+    said_over_an_only_my_voice_reply(
+        tmp_path, clock, "to stop", STRANGER, lambda server, s: any_of(s, RESUME) or any_of(s, SPEAK_STOP), carried_on,
+        reply="Press the button to stop the music, wait for the light on the front to go out, lift the lid by its "
+              "handle, take the disc out by its edges, and put it back in the sleeve it came in.", at_s=70.0)
+
+
 @pytest.mark.parametrize("mark", [ENROLLED, STRANGER], ids=["the-enrolled-voice", "another-voice"])
 def test_a_bare_stop_ends_a_reply_that_says_stop_whoever_says_it(tmp_path, clock, mark):
     def acted_on(server, seen):
