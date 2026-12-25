@@ -1,6 +1,6 @@
 import pytest
 
-from orb.audio import CODE_BLOCK, speakable, split_opening, split_sentences
+from orb.audio import CODE_BLOCK, JOINING_WORDS, speakable, split_opening, split_sentences
 
 
 def test_split_sentences_splits_on_terminators_and_newlines():
@@ -20,31 +20,57 @@ def words(first: int, last: int) -> str:
     return " ".join(f"w{n}" for n in range(first, last + 1))
 
 
+def sizes(sentence: str) -> list[int]:
+    return [len(piece.split()) for piece in split_opening(sentence)]
+
+
 def test_a_sentence_of_up_to_twenty_words_is_left_whole():
-    sentence = f"{words(1, 6)}, {words(7, 20)}."
-    assert split_opening(sentence) == [sentence]
+    sentence = f"{words(1, 6)}\u2014{words(7, 20)}, w21."
+    assert len(sentence.split()) == 20 and split_opening(sentence) == [sentence]
 
 
-@pytest.mark.parametrize("sentence, pieces", [
-    (f"{words(1, 5)}, {words(6, 9)}; {words(10, 24)}.", [f"{words(1, 5)}, {words(6, 9)};", f"{words(10, 24)}."]),
-    (f"{words(1, 15)}, {words(16, 26)}.", [f"{words(1, 15)},", f"{words(16, 26)}."]),
-    (f"{words(1, 8)} - {words(9, 24)}.", [f"{words(1, 8)} -", f"{words(9, 24)}."]),
-    (f"{words(1, 7)} because {words(8, 24)}.", [words(1, 7), f"because {words(8, 24)}."]),
-    (f"{words(1, 30)}.", [words(1, 12), f"{words(13, 30)}."]),
-    (f"Yes, {words(1, 30)}.", [f"Yes, {words(1, 11)}", f"{words(12, 30)}."]),
+@pytest.mark.parametrize("sentence, first", [
+    (f"{words(1, 6)}, {words(7, 9)}; {words(10, 24)}.", f"{words(1, 6)}, {words(7, 9)};"),
+    (f"{words(1, 7)}, {words(8, 9)} and {words(10, 24)}.", f"{words(1, 7)},"),
+    (f"{words(1, 7)} and {words(8, 9)} but {words(10, 24)}.", f"{words(1, 7)} and {words(8, 9)}"),
+    (f"{words(1, 30)}.", words(1, 12)),
+], ids=["last-punctuation", "punctuation-before-a-joining-word", "last-joining-word", "word-count"])
+def test_a_long_sentence_is_cut_at_punctuation_then_a_joining_word_then_a_word_count(sentence, first):
+    assert split_opening(sentence)[0] == first
+
+
+@pytest.mark.parametrize("mark", [",", ";", ":", " -", "\u2014", "\u2013", ',"', ",)"])
+def test_a_long_sentence_is_cut_after_a_mark_that_ends_a_clause(mark):
+    assert split_opening(f"{words(1, 8)}{mark} {words(9, 24)}.")[0] == words(1, 8) + mark
+
+
+def test_a_long_sentence_is_cut_at_a_dash_with_no_spaces_around_it():
+    assert split_opening(f"{words(1, 8)}\u2014{words(9, 24)}.") == [f"{words(1, 8)}\u2014", f"{words(9, 24)}."]
+
+
+def test_a_long_sentence_is_not_cut_after_an_abbreviation():
+    assert split_opening(f"{words(1, 8)} e.g. {words(9, 24)}.")[0] == f"{words(1, 8)} e.g. {words(9, 11)}"
+
+
+@pytest.mark.parametrize("word", sorted(JOINING_WORDS) + ["And"])
+def test_a_long_sentence_is_cut_before_a_joining_word(word):
+    assert split_opening(f"{words(1, 7)} {word} {words(8, 24)}.")[0] == words(1, 7)
+
+
+@pytest.mark.parametrize("sentence, expected", [
+    (f"{words(1, 100)}.", [12, 24, 48, 16]),
+    (f"{words(1, 6)}, {words(7, 60)}.", [6, 12, 24, 18]),
 ])
-def test_a_long_sentence_is_cut_at_punctuation_then_a_joining_word_then_a_word_count(sentence, pieces):
-    assert split_opening(sentence) == pieces
+def test_each_piece_is_at_most_twice_the_one_before(sentence, expected):
+    assert sizes(sentence) == expected and " ".join(split_opening(sentence)) == sentence
 
 
-def test_each_piece_of_a_very_long_sentence_may_be_twice_the_one_before():
-    pieces = split_opening(f"{words(1, 100)}.")
-    assert [len(piece.split()) for piece in pieces] == [12, 24, 48, 16]
-    assert " ".join(pieces) == f"{words(1, 100)}."
-
-
-def test_neither_side_of_a_cut_is_only_a_few_words():
-    assert split_opening(f"w1, {words(2, 19)}, {words(20, 21)}.") == [f"w1, {words(2, 12)}", f"{words(13, 19)}, {words(20, 21)}."]
+@pytest.mark.parametrize("sentence, expected", [
+    (f"{words(1, 5)}, {words(6, 24)}.", [12, 12]),
+    (f"{words(1, 6)}, {words(7, 18)}, {words(19, 23)}.", [6, 11, 6]),
+], ids=["start", "end"])
+def test_no_piece_is_under_six_words(sentence, expected):
+    assert sizes(sentence) == expected
 
 
 @pytest.mark.parametrize("text, spoken", [
