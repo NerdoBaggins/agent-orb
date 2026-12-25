@@ -46,4 +46,4 @@ button:disabled { opacity: 0.4; cursor: default; }
 [data-orb-send][aria-busy="true"]::after { content: " · waiting for the update"; }
 [data-orb-decided] { outline: 1px solid var(--orb-ok); outline-offset: -1px; }
 [data-orb-decided="against"] { outline-color: var(--orb-warn); }
-[data-orb-decided] [data-orb-option] { display: none; }
+[data-orb-decided] [data-orb-option] { display: none !important; }

@@ -189,7 +189,8 @@ a panel that still has its own code for it, replace that code with this markup.
 - One `data-orb-send` button serves the whole panel. Put it and the questions in the panel itself, not in a pop-out,
   which no update reaches. Questions may also be drawn by the page's script. Send leaves out a question
   that is no longer in the page, so a view that is off screen is hidden (`hidden`), never removed.
-- Send submits every pick in one request, and the picks stay locked until the panel reloads; the reply does not lift that.
+- Send submits every pick in one request, and the picks stay locked until the panel reloads; the reply does not lift that,
+  only a refused send does.
   Explain buttons still send at once.
 - Answer every Send by updating the panel in one write of its file, in the turn that processes it, even when the
   reply only asks a question back. On each decided item put `data-orb-decided` (`data-orb-decided="against"` for a
