@@ -18,6 +18,11 @@ that has one adds it under Unreleased.
   it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
 
+### Changed
+
+- A reply that opens with a long sentence starts being spoken sooner: without speech streaming, that sentence is now
+  rendered in shorter pieces ([#722](https://github.com/NerdoBaggins/agent-orb/issues/722)).
+
 ### Fixed
 
 - The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
