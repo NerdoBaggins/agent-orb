@@ -982,7 +982,7 @@ class OrbServer:
                 if found is None:
                     raise web.HTTPNotFound(text="not in the theme's folder")
                 return web.FileResponse(found, headers=guarded | {"Access-Control-Allow-Origin": "*"})
-            if path not in ("panel.js", "panel.css"):
+            if path not in ("panel.js", "choices.js", "panel.css"):
                 raise web.HTTPNotFound()
             return web.FileResponse(WEB / path, headers=guarded)
         page = open_pages.get(name)
@@ -998,7 +998,7 @@ class OrbServer:
     def inject_panel_api(self, html: str) -> str:
         base = self.shared_base
         tags = (f'<link rel="stylesheet" href="{base}panel.css">' + self.theme_tags(f"{base}theme/panels.css", "panels.css")
-                + f'<script src="{base}panel.js"></script>')
+                + f'<script src="{base}panel.js"></script><script src="{base}choices.js"></script>')
         match = re.search(r"<head[^>]*>", html, re.I)
         if match:
             return html[:match.end()] + tags + html[match.end():]
