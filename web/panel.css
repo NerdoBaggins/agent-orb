@@ -44,6 +44,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 [data-orb-option][aria-disabled="true"] { opacity: 0.6; cursor: default; }
 [data-orb-send][data-orb-count]::after { content: " (" attr(data-orb-count) ")"; }
 [data-orb-send][aria-busy="true"]::after { content: " · waiting for the update"; }
-[data-orb-decided] { border-color: var(--orb-ok); }
-[data-orb-decided="against"] { border-color: var(--orb-warn); }
-[data-orb-decided] [data-orb-option] { display: none !important; }
+[data-orb-decided] { outline: 1px solid var(--orb-ok); outline-offset: -1px; }
+[data-orb-decided="against"] { outline-color: var(--orb-warn); }
+[data-orb-decided] [data-orb-option] { display: none; }
