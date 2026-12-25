@@ -2,7 +2,7 @@ import importlib.util
 import json
 import re
 
-from orb import PLUGIN_ROOT, actions, audio, doctor, engines, feeds, logs, pages, wake
+from orb import PLUGIN_ROOT, actions, audio, call, doctor, engines, feeds, logs, pages, wake
 from orb.config import DEFAULTS, SIZE_MAX, SIZE_MIN
 from orb.server import WINDOW_GRACE_S
 
@@ -33,6 +33,11 @@ def test_the_readme_and_the_skill_state_the_window_grace_the_server_uses():
 
 def test_the_readme_states_how_long_a_first_sentence_is_before_it_is_rendered_in_pieces():
     assert f"first sentence of more than {audio.LONG_SENTENCE_WORDS} words" in flat(README)
+
+
+def test_the_readme_states_how_often_a_call_sounds_work_and_when_it_first_reminds():
+    assert f"after every {call.WORKING_EVERY_S:.0f} seconds in which the agent is working" in flat(README)
+    assert call.REMIND_AFTER_S == 60 and "you are reminded after a minute" in flat(README)
 
 
 def test_the_readme_states_the_feed_interval_floor_and_run_timeout_the_code_uses():
