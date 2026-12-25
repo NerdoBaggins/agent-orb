@@ -7,6 +7,13 @@ SAMPLE_RATE = 16_000
 TAP_S = 0.3
 
 
+LONG_SENTENCE_WORDS = 20
+OPENING_WORDS = 12
+PIECE_MIN_WORDS = 6
+PIECE_GROWTH = 2
+JOINING_WORDS = frozenset("and but or so because which while when where although though unless until whether".split())
+
+
 CODE_BLOCK = "There's a code block here; it's in the transcript."
 MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 
@@ -63,3 +70,28 @@ def split_sentences(text: str, min_words: int = 3) -> list[str]:
     if carry:
         merged.append(carry)
     return merged
+
+
+def split_opening(sentence: str) -> list[str]:
+    words = sentence.split()
+    if len(words) <= LONG_SENTENCE_WORDS:
+        return [sentence]
+    pieces: list[str] = []
+    limit = OPENING_WORDS
+    while len(words) > limit:
+        cut = _cut(words, limit)
+        pieces.append(" ".join(words[:cut]))
+        words = words[cut:]
+        limit = PIECE_GROWTH * cut
+    return [*pieces, " ".join(words)]
+
+
+def _cut(words: list[str], limit: int) -> int:
+    allowed = range(PIECE_MIN_WORDS, min(limit, len(words) - PIECE_MIN_WORDS) + 1)
+    clause_ends = [at for at in allowed if _ends_a_clause(words[at - 1])]
+    before_joining_words = [at for at in allowed if words[at].lower() in JOINING_WORDS]
+    return (clause_ends or before_joining_words or allowed)[-1]
+
+
+def _ends_a_clause(word: str) -> bool:
+    return word == "-" or word.rstrip("\"')]\u201d\u2019").endswith((",", ";", ":", ".", "!", "?", "\u2014", "\u2013"))
