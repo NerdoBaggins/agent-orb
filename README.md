@@ -461,10 +461,9 @@ session.
 
 ### Panels that ask you to choose
 
-A panel that marks up its questions as below leaves the picking and the sending to the orb, so all of them work the same.
-Click an option to pick it and click again to change or clear it; `Send` then submits every pick in one request and
-locks them until the agent updates the panel. If the send is refused, the lock lifts and your picks are still there. Picks
-you have not sent also survive a reload of the panel. A reload of the whole orb window, or closing the panel, drops them.
+Click an option to pick it and click again to change or clear it; `Send` submits every pick in one request and locks them
+until the panel reloads, which the agent's update does, or gives them back if the send is refused. Picks last through a
+reload of the panel. A reload of the whole orb window, or closing the panel, drops them.
 
 A page only marks up what it asks:
 
@@ -476,7 +475,7 @@ A page only marks up what it asks:
 | `data-orb-send` | one button | sends every pick |
 | `data-orb-decided` | a question's box | marks it decided and hides its options; `="against"` marks a choice against the recommendation |
 
-A panel saved earlier with its own code for this keeps running that code until you ask the agent to move it to this markup.
+A panel saved earlier with its own code for this keeps running that code until the agent next changes the panel.
 
 ### Pop-out modal
 
