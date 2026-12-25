@@ -169,22 +169,35 @@ After showing a panel, describe it in a sentence or two in spoken language.
 
 ### Panels that ask the user to choose
 
-A panel that puts questions or options to the user (decisions, picks, approvals) never sends a choice the moment it
-is clicked, since each send is a full agent turn the user waits on:
+A panel that puts questions or options to the user (decisions, picks, approvals) marks them up as below and writes no
+code of its own for the picks or the Send button; the orb does that part the same way in every panel. When you change
+a panel that still has its own code for it, replace that code with this markup.
 
-- Clicking an option only selects it on the page, shown as picked (distinct from unpicked options and from choices
-  already processed); clicking again changes or clears it.
-- One **Send** button, enabled once something is picked, submits every pick so far in one `orb.send`, naming each
-  question and the option chosen. Explain buttons still send at once, since they ask a question rather than record a
-  choice.
-- Pressing Send locks picking until the panel's update reloads it, which may be after the turn running now; the reply
-  resolving `orb.send` does not lift it. If `orb.send` is
-  rejected with an error (Stop drops a send still waiting), the lock lifts and the picks stay; after an `interrupted` rejection the agent may still have the picks, so the panel waits for its update.
+```html
+<div class="orb-card" data-orb-question="Which database?">
+  <h2>Which database?</h2>
+  <button data-orb-option="Postgres">Postgres (recommended)</button>
+  <button data-orb-option="SQLite">SQLite</button>
+  <button class="orb-speaker" onclick="orb.send('Explain the database choice to me')">explain</button>
+</div>
+<button data-orb-send>Send</button>
+```
+
+- `data-orb-question` is what you will read back, so make it unique in the panel and keep it the same across updates:
+  "Merge PR 12?", never "Approve?" on every item. `data-orb-option` is the option's name as you will read it; every
+  option is a `<button>`. Add `data-orb-many` to a question that takes several options.
+- One `data-orb-send` button serves the whole panel. Put it and the questions in the panel itself, not in a pop-out,
+  which no update reaches. Questions may also be drawn by the page's script. Send leaves out a question
+  that is no longer in the page, so a view that is off screen is hidden (`hidden`), never removed.
+- Send submits every pick in one request, and the picks stay locked until the panel reloads; the reply does not lift that,
+  only a refused send does.
+  Explain buttons still send at once.
 - Answer every Send by updating the panel in one write of its file, in the turn that processes it, even when the
-  reply only asks a question back: each decided item marked in `--orb-ok`
-  (`--orb-warn` for a choice against your recommendation), with a line saying what was chosen and when, its choice
-  controls hidden while its explain button stays, and undecided items left as they were. That reload ends the lock; a one-off panel is shown again under the same
-  name, a saved one reloads by itself.
+  reply only asks a question back. On each decided item put `data-orb-decided` (`data-orb-decided="against"` for a
+  choice against your recommendation) beside its `data-orb-question`, which marks it in `--orb-ok` (`--orb-warn`) and
+  hides its options, and add a line saying what was chosen and when. Its explain button stays, and undecided items are
+  left as they were. That reload ends the lock; a one-off panel is shown again under the same name, a saved one reloads
+  by itself.
 
 ## Widgets: the user's own boxes over the orb
 

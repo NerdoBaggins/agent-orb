@@ -91,3 +91,9 @@ def test_the_skin_guide_reaches_a_skins_own_files_only_through_env_url():
     guide = (PLUGIN_ROOT / "skins" / "README.md").read_text(encoding="utf-8")
     assert 'await import(env.url("vendor/three.module.js"))' in guide
     assert not re.search(r'["\']/skin/', guide)
+
+
+def test_the_skill_and_the_readme_name_every_choice_attribute_the_page_script_reads():
+    script = (PLUGIN_ROOT / "web" / "choices.js").read_text(encoding="utf-8")
+    read = set(re.findall(r"data-orb-[a-z]+", script)) - {"data-orb-count"}
+    assert read == set(re.findall(r"data-orb-[a-z]+", SKILL)) == set(re.findall(r"data-orb-[a-z]+", README))

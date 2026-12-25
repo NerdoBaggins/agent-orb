@@ -714,7 +714,7 @@
     frameOf(source) {
       for (const [kind, pages] of [["panel", orb.panels], ["widget", orb.widgets]]) {
         const found = [...pages.entries()].find(([, p]) => p.iframe && p.iframe.contentWindow === source);
-        if (found) return { kind, name: found[0], iframe: found[1].iframe, url: found[1].url };
+        if (found) return { kind, name: found[0], iframe: found[1].iframe, url: found[1].url, page: found[1] };
       }
       return popouts.frameOf(source);
     },
@@ -723,7 +723,14 @@
       if (!frame) return;
       if (frame.popout && ev.data?.loaded) { popouts.loaded(); return; }
       const m = (frame.popout ? ev.data?.relayed : ev.data) || {};
-      if (!["send", "speak", "stop", "action", "command", "key", "popout", "height"].includes(m.orb)) return;
+      if (!["send", "speak", "stop", "action", "command", "key", "popout", "height", "choices"].includes(m.orb)) return;
+      if (m.orb === "choices") {
+        const ownFolder = new URL(".", new URL(frame.url, location.href)).href;
+        if (!frame.page || !String(m.page).startsWith(ownFolder)) return;
+        if (m.kept) frame.page.choices = m.kept;
+        else if (frame.page.choices) ev.source.postMessage({ orb: "choices", kept: frame.page.choices }, "*");
+        return;
+      }
       if (m.orb === "stop") { endSpeech(); return; }
       if (m.orb === "height") { if (frame.popout) popouts.fit(m.height); return; }
       if (m.orb === "key") { if (m.code === "Escape") frame.popout ? popouts.escape() : escapeKey(); return; }

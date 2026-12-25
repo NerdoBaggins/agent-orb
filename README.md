@@ -459,6 +459,24 @@ session.
 | `orb.state`, `orb.on("state", fn)` | what the orb is doing: `idle`, `listening`, `transcribing`, `thinking`, `speaking` |
 | `orb.data`, `orb.on("data", fn)` | the latest output of the panel's feed (below) |
 
+### Panels that ask you to choose
+
+Click an option to pick it and click again to change or clear it; `Send` submits every pick in one request and locks them
+until the panel reloads, which the agent's update does, or gives them back if the send is refused. Picks last through a
+reload of the panel. A reload of the whole orb window, or closing the panel, drops them.
+
+A page only marks up what it asks:
+
+| Attribute | On | What |
+|---|---|---|
+| `data-orb-question="Which database?"` | the box around a question | names the question in the request; unique in the panel |
+| `data-orb-many` | the same box | lets several options be picked |
+| `data-orb-option="Postgres"` | a button in the box | an option, named so in the request |
+| `data-orb-send` | one button | sends every pick |
+| `data-orb-decided` | a question's box | marks it decided and hides its options; `="against"` marks a choice against the recommendation |
+
+A panel saved earlier with its own code for this keeps running that code until the agent next changes the panel.
+
 ### Pop-out modal
 
 A panel or widget that needs more room than it has calls `orb.popout("detail.html", data)` from a click or key press.
@@ -936,7 +954,7 @@ never installed into agent-orb itself.
 | `orb/` | the Python package: CLI, server, config, state, the engine runner and the shared engine host, Stop hook, interrupt adapters, doctor (tests beside the code) |
 | `channel/` | the Claude Code channel MCP server (Node, no dependencies) |
 | `copilot/` | the routes of the Copilot extension's door (Node, no dependencies) |
-| `web/` | the orb page, the push-to-talk worklet, the panel API and stylesheet |
+| `web/` | the orb page, the push-to-talk worklet, the panel API, its choice questions (`choices.js`) and stylesheet |
 | `engines/` | built-in speech engines, one folder each; `moonshine` and `kokoro` are the defaults (the `hearing` and `speech` menus in settings switch between installed engines), `fake` serves the tests |
 | `skins/` | orb skins; `pulse` is the default |
 | `themes/` | orb themes; `default` is the original look |

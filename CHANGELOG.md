@@ -18,6 +18,10 @@ that has one adds it under Unreleased.
   it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
 
+- Panels that ask you to choose share one way of doing it: you pick, change your mind, and send everything in one request.
+  A panel saved with code of its own for this keeps it until the agent next changes that panel
+  ([#728](https://github.com/NerdoBaggins/agent-orb/issues/728)).
+
 ### Fixed
 
 - The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
