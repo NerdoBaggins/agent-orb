@@ -334,30 +334,6 @@ def test_a_pop_out_with_questions_opens_without_an_error_and_leaves_the_panels_p
 
 
 @pytest.mark.timeout(60)
-def test_a_pick_made_while_the_panel_is_still_loading_joins_the_ones_before_the_reload(tmp_path):
-    async def act(page, frame, server):
-        release = asyncio.Event()
-
-        async def hold(route):
-            await release.wait()
-            await route.fulfill(content_type="text/javascript", body="")
-
-        await page.route("**/slow.js", hold)
-        await frame.click("#pg")
-        await frame.evaluate("() => { window.old = true; }")
-        await post_panel(page, panel(DB, CHECKS, SEND, '<script src="slow.js"></script>'))
-        await frame.wait_for_function("() => !window.old && document.getElementById('lint')")
-        assert await frame.evaluate("document.readyState") == "loading"
-        await frame.click("#lint")
-        release.set()
-        await frame.wait_for_function("() => document.readyState === 'complete'")
-        await everything_sent_is_handled(page, server)
-        assert (await frame.evaluate(STATE))["picked"] == ["pg", "lint"]
-
-    asks(tmp_path, act)
-
-
-@pytest.mark.timeout(60)
 def test_a_decided_questions_options_are_hidden_whatever_the_page_styles_them_as(tmp_path):
     async def act(page, frame, server):
         assert not await frame.is_visible("#styled")

@@ -114,7 +114,7 @@
       choices.recall(ev.data.kept);
       choices.save();
     });
-    tellOrb({});
+    root.addEventListener("DOMContentLoaded", () => tellOrb({}));
   }
 
   return { createChoices, bindChoices };
