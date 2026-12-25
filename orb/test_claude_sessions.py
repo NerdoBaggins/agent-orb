@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 import pytest
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 from orb import agents
 from orb.gate import first_prompt
 from orb.server import ClaudeLink
-from orb.state import record_session, state_dir
+from orb.state import record_permission, record_session, session_file, state_dir, turn_file, write_json
 
 GONE_PID = 2**31 - 1
 
@@ -133,3 +134,79 @@ def test_an_unreadable_git_file_is_no_checkout(tmp_path):
         assert agents.git_common_dir(tmp_path / "wt") is None
     finally:
         marker.chmod(0o600)
+
+
+NOON = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+BASH = {"command": "make", "description": "Build"}
+
+
+def called(call_id="c1", name="Bash", tool_input=BASH, at="2026-01-01T11:59:59+00:00"):
+    return {"type": "assistant", "timestamp": at,
+            "message": {"content": [{"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
+
+
+def result_of(call_id, at="2026-01-01T12:00:03+00:00"):
+    return {"type": "user", "timestamp": at, "message": {"content": [{"type": "tool_result", "tool_use_id": call_id}]}}
+
+
+INTERRUPT = {"type": "user", "timestamp": "2026-01-01T12:00:03+00:00",
+             "message": {"content": "[Request interrupted by user for tool use]"}}
+
+
+@pytest.fixture
+def asked_about(tmp_path):
+    home, repo, transcript = tmp_path / "home", tmp_path / "repo", tmp_path / "t.jsonl"
+
+    def ask(*entries, tool="Bash", tool_input=BASH, **payload):
+        state = state_dir(home, repo)
+        transcript.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
+        write_json(session_file(state), {"sessionId": "s1", "transcriptPath": str(transcript)})
+        record_permission({"hook_event_name": "PermissionRequest", "session_id": "s1", "tool_name": tool,
+                           "tool_input": tool_input, **payload}, repo, home, NOON, "claude")
+        return ClaudeLink(state)
+    return ask
+
+
+@pytest.mark.parametrize("entries", [
+    (called(),),
+    (called(), called("c2", tool_input={"command": "ls"}), result_of("c2")),
+    (called(), called("c2", name="PowerShell"), result_of("c2")),
+    (called("c0"), result_of("c0", "2026-01-01T11:59:00+00:00"), called()),
+], ids=["no-result", "another-commands-result", "another-tools-result", "the-same-commands-earlier-result"])
+def test_a_permission_prompt_waits_while_the_call_it_asked_about_has_no_result(asked_about, entries):
+    assert asked_about(*entries).asking().tool == "Bash"
+
+
+@pytest.mark.parametrize("ending", [result_of("c1"), INTERRUPT], ids=["result", "interrupt"])
+def test_a_permission_prompt_is_over_once_its_call_returns_or_is_interrupted(asked_about, ending):
+    assert asked_about(called(), ending).asking() is None
+
+
+def test_a_permission_prompt_is_over_once_its_turn_ends(asked_about):
+    link = asked_about(called())
+    write_json(turn_file(link.state, "claude"), {"sessionId": "s1", "busy": False, "at": "2026-01-01T12:00:05+00:00"})
+    assert link.asking() is None
+
+
+def test_a_call_and_its_prompt_match_whatever_order_and_types_their_input_has(asked_about):
+    link = asked_about(called(name="mcp__x__read", tool_input={"file_path": None, "url": "https://x.test/a"}), result_of("c1"),
+                       tool="mcp__x__read", tool_input={"url": "https://x.test/a", "file_path": None})
+    assert link.asking() is None
+
+
+@pytest.mark.parametrize("payload, by_subagent", [({}, False), ({"agent_id": "a1"}, True)])
+def test_a_permission_prompt_says_whether_a_subagent_put_it(asked_about, payload, by_subagent):
+    assert asked_about(called(), **payload).asking().by_subagent is by_subagent
+
+
+def test_another_sessions_permission_prompt_leaves_this_ones_waiting(asked_about, tmp_path):
+    link = asked_about(called())
+    record_permission({"hook_event_name": "PermissionRequest", "session_id": "s2", "tool_name": "Edit",
+                       "tool_input": {}}, tmp_path / "repo", tmp_path / "home", NOON, "claude")
+    assert link.asking().tool == "Bash"
+
+
+def test_a_session_that_took_over_the_repo_has_not_put_the_last_ones_prompt(asked_about):
+    link = asked_about(called())
+    write_json(session_file(link.state), {"sessionId": "s2", "transcriptPath": ""})
+    assert link.asking() is None

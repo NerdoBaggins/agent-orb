@@ -539,3 +539,7 @@ def test_stop_after_copilot_cleared_the_session_lets_go_without_aborting_the_new
     append(log, [user("m1"), START, said("m1", "", tools=1)])
     link.pending = {"log": log, "offset": 0, "message_id": "m1", "released": False, "session": "abc"}
     assert link.interrupt() is Stopped.RELEASED
+
+
+def test_a_copilot_session_is_never_said_to_be_asking(tmp_path):
+    assert CopilotLink(DOOR, home=tmp_path).asking() is None

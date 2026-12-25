@@ -63,6 +63,11 @@ class FakeLink:
     def waiting(self):
         return self.waiting_text
 
+    asking_now = None
+
+    def asking(self):
+        return self.asking_now
+
     def background_tasks(self):
         return self.tasks
 

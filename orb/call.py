@@ -8,6 +8,7 @@ import numpy as np
 
 from orb.audio import SAMPLE_RATE
 from orb.engines import Engine
+from orb.state import Ask
 from orb.wake import SPEECH_P
 
 WINDOW_SAMPLES = 480
@@ -17,6 +18,8 @@ SPEECH_FLOOR_DBFS = -70.0
 PROBE_QUIET_S = 0.3
 PROBE_AFTER_S = 0.8
 RESUME_QUIET_S = 0.15
+WORKING_EVERY_S = 8.0
+REMIND_AFTER_S = 60.0
 ECHO_HEARD_SHARE = 0.8
 ECHO_MIN_WORDS = 3
 ECHO_MATCH_PERCENT = 70
@@ -235,6 +238,56 @@ def voiceprint_notice(mic: str, enrolled_mics: set[str]) -> str | None:
 
 def quiet_enough_to_resume(quiet_s: float) -> bool:
     return quiet_s >= RESUME_QUIET_S
+
+
+class WorkingPulse:
+    def __init__(self, now: float):
+        self.quiet_since = now
+
+    def due(self, working_quietly: bool, now: float) -> bool:
+        due = working_quietly and round(now - self.quiet_since, 6) >= WORKING_EVERY_S
+        if due or not working_quietly:
+            self.quiet_since = now
+        return due
+
+
+class PromptNews(Enum):
+    ASKED = auto()
+    MAYBE_WAITING = auto()
+
+
+class PromptWatch:
+    def __init__(self):
+        self.told_of = None
+        self.wait_s = self.remind_at = 0.0
+
+    def news(self, ask: Ask | None, now: float) -> PromptNews | None:
+        if ask is None:
+            return None
+        if ask.at != self.told_of:
+            self.told_of, self.wait_s = ask.at, REMIND_AFTER_S
+            self.remind_at = now + self.wait_s
+            return PromptNews.ASKED
+        if ask.by_subagent or now < self.remind_at:
+            return None
+        self.wait_s *= 2
+        self.remind_at = now + self.wait_s
+        return PromptNews.MAYBE_WAITING
+
+
+RUN_A_COMMAND = ("asked for your permission to run a command", "need your permission to run a command")
+CHANGE_A_FILE = ("asked for your permission to change a file", "need your permission to change a file")
+USE_A_TOOL = ("asked for your permission to use a tool", "need your permission to use a tool")
+ASKS = {"AskUserQuestion": ("asked you a question", "have a question for you"),
+        "ExitPlanMode": ("asked you to approve a plan", "have a plan for you to approve"),
+        "Bash": RUN_A_COMMAND, "PowerShell": RUN_A_COMMAND,
+        "Edit": CHANGE_A_FILE, "Write": CHANGE_A_FILE, "NotebookEdit": CHANGE_A_FILE}
+
+
+def prompt_notice(news: PromptNews, agent: str, tool: str) -> str:
+    asked, maybe_waiting = ASKS.get(tool, USE_A_TOOL)
+    said = asked if news is PromptNews.ASKED else f"may still {maybe_waiting}"
+    return f"{agent} {said}. Check the screen."
 
 
 class IdleClock:

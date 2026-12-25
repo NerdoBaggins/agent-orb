@@ -19,7 +19,7 @@ from orb.call import ONSET_WINDOWS, Pair, Record
 from orb.calling import read_record, write_record
 from orb.config import load_for
 from orb.server import SilentRender
-from orb.state import config_root
+from orb.state import Ask, config_root
 from orb.test_server import (HOT, TOKEN, FakeCapture, FakeStt, FakeTts, FakeWakeEngine, InterruptibleLink, client_for, finish,
                              make, next_message, run, wait_for, wake_frame, waker_for)
 from orb.test_waking import write_voiceprints
@@ -4974,4 +4974,235 @@ def test_a_turn_that_ends_while_a_finished_sentence_is_being_judged_leaves_the_o
             finally:
                 release.set()
             await wait_for(lambda: len(server.link.sent) == 2, ENGINE_WAIT_S)
+    run(go())
+
+
+def sounded(name):
+    return message("sound", name=name)
+
+
+async def working_on_a_request(server, ws):
+    await ws.send_json({"type": "ask", "active": True, "text": "hi", "speak": False})
+    await wait_for(lambda: server.link.sent)
+
+
+def test_a_call_sounds_again_and_again_while_the_agent_works_and_stops_once_it_is_done(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await working_on_a_request(server, ws)
+
+            seen = await mic_open_for(server, ws, clock, 18.0)
+            assert len([m for m in seen if sounded("working")(m)]) == 2
+            assert server.state == "thinking"
+
+            await c.post("/reply", params={"token": TOKEN}, json={"req": server.link.sent[-1][1], "text": "Done."})
+            await wait_for(lambda: server.state == "idle")
+            seen = await mic_open_for(server, ws, clock, 18.0)
+            assert not any(sounded("working")(m) for m in seen)
+    run(go())
+
+
+def a_turn_typed_in_the_terminal_is_running(server):
+    server.session = {**server.session, "busy": True}
+
+
+def a_typed_command_is_running(server):
+    server.typed_command = "compact"
+
+
+def the_orbs_voice_is_off(server):
+    server.voice = False
+    a_turn_typed_in_the_terminal_is_running(server)
+
+
+@pytest.mark.parametrize("arrange, sounds", [
+    (a_turn_typed_in_the_terminal_is_running, True), (a_typed_command_is_running, True), (the_orbs_voice_is_off, False),
+    (lambda server: None, False),
+])
+def test_a_call_sounds_work_only_while_there_is_some_and_the_orb_is_not_silenced(tmp_path, clock, arrange, sounds):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            arrange(server)
+            seen = await mic_open_for(server, ws, clock, 10.0)
+            assert any(sounded("working")(m) for m in seen) is sounds
+    run(go())
+
+
+def test_no_work_is_sounded_over_the_user_speaking(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            a_turn_typed_in_the_terminal_is_running(server)
+            await the_user_speaking(server, c, ws, clock)
+            clock.advance(10.0)
+            await clock.checked(server)
+            seen = await round_trip(server, ws)
+            assert not any(sounded("working")(m) for m in seen)
+    run(go())
+
+
+def test_a_permission_prompt_in_a_call_is_chimed_shown_and_spoken_once_each(tmp_path, clock):
+    configure(tmp_path)
+    notice = "Fake Agent asked for your permission to run a command. Check the screen."
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await clock.checked(server)
+            await working_on_a_request(server, ws)
+
+            for asked_at in (1, 2):
+                server.link.asking_now = Ask("Bash", "digest", asked_at, False)
+                seen = await gather(ws, [], sounded("asking"), message("notice", text=notice), message("speak_end"))
+                await ws.send_json({"type": "played"})
+                await wait_for(lambda: server.state == "thinking")
+                await clock.checked(server)
+                seen += await round_trip(server, ws)
+                assert [sounded("asking")(m) for m in seen].count(True) == 1
+                assert [message("speak_start")(m) for m in seen].count(True) == 1
+                assert server.reply_sentences == ["Fake Agent asked for your permission to run a command.",
+                                                  "Check the screen."]
+    run(go())
+
+
+def test_an_unanswered_prompt_is_chimed_shown_and_spoken_again_after_a_minute(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await clock.checked(server)
+            await working_on_a_request(server, ws)
+            server.link.asking_now = Ask("Bash", "digest", 1, False)
+            await gather(ws, [], sounded("asking"), message("speak_end"))
+            await ws.send_json({"type": "played"})
+            await wait_for(lambda: server.state == "thinking")
+
+            seen = await mic_open_for(server, ws, clock, 58.0)
+            assert not any_of(seen, sounded("asking"))
+            clock.advance(3.0)
+            await gather(ws, [], sounded("asking"), message("speak_end"), message(
+                "notice", text="Fake Agent may still need your permission to run a command. Check the screen."))
+    run(go())
+
+
+def test_a_prompt_put_while_the_user_speaks_waits_until_they_stop(tmp_path, clock):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            await the_user_speaking(server, c, ws, clock)
+            server.link.asking_now = Ask("Bash", "digest", 1, False)
+            await clock.checked(server)
+            assert not any_of(await round_trip(server, ws), sounded("asking"))
+            assert server.state == "listening"
+
+            seen = await mic_open_for(server, ws, clock, 6.0)
+            await gather(ws, seen, sounded("asking"))
+    run(go())
+
+
+def test_a_prompt_already_waiting_when_a_call_starts_is_told(tmp_path):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        server.link.asking_now = Ask("AskUserQuestion", "digest", 1, False)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await ask_to_start(ws)
+            seen = await gather(ws, [], CALL_ON, message("speak_end"))
+            await ws.send_json({"type": "played"})
+            await gather(ws, seen, sounded("asking"), lambda m: message("notice")(m) and "question" in m["text"])
+    run(go())
+
+
+def a_reply_is_being_spoken(server, call):
+    server.state = "speaking"
+
+
+def a_reply_is_held_until_the_user_has_spoken(server, call):
+    server.speech_held = True
+
+
+def a_reply_has_not_finished_ending(server, call):
+    server.speaking = server.spawn(asyncio.sleep(60))
+
+
+def what_the_user_said_is_being_judged(server, call):
+    call.no_clip_pending.clear()
+
+
+@pytest.mark.parametrize("arrange", [
+    a_reply_is_being_spoken, a_reply_is_held_until_the_user_has_spoken, a_reply_has_not_finished_ending,
+    what_the_user_said_is_being_judged])
+def test_neither_the_tone_nor_a_prompt_is_sounded_over_a_reply_or_a_clip_being_judged(tmp_path, clock, arrange):
+    configure(tmp_path)
+
+    async def go():
+        server = server_for(tmp_path)
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            a_turn_typed_in_the_terminal_is_running(server)
+            arrange(server, server.call)
+            server.link.asking_now = Ask("Bash", "digest", 1, False)
+            clock.advance(10.0)
+            await clock.checked(server)
+            seen = await round_trip(server, ws)
+            assert not any_of(seen, sounded("asking")) and not any_of(seen, sounded("working"))
+            if server.speaking:
+                server.speaking.cancel()
+            server.speech_held = False
+            server.call.no_clip_pending.set()
+    run(go())
+
+
+def test_a_call_that_ends_while_the_prompt_is_looked_up_sounds_nothing_more(tmp_path, clock):
+    configure(tmp_path)
+    looking, release = threading.Event(), threading.Event()
+
+    async def go():
+        server = server_for(tmp_path)
+
+        def asking():
+            looking.set()
+            assert release.wait(ENGINE_WAIT_S)
+            return Ask("Bash", "digest", 1, False)
+
+        async with await client_for(server) as c:
+            ws, _ = await window(c)
+            await start_call(server, ws)
+            a_turn_typed_in_the_terminal_is_running(server)
+            server.link.asking = asking
+            await wait_for(looking.is_set)
+            watch = next(task for task in server.tasks if task.get_coro().__name__ == "watch_call")
+            clock.advance(10.0)
+            await server.end_call(server.call)
+            release.set()
+            await asyncio.wait_for(watch, ENGINE_WAIT_S)
+            seen = await round_trip(server, ws)
+            assert any_of(seen, END_SOUND)
+            assert not any_of(seen, sounded("asking")) and not any_of(seen, sounded("working"))
     run(go())

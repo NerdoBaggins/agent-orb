@@ -175,6 +175,7 @@ TURN_OPENS = frozenset({"UserPromptSubmit"})
 TURN_CLOSES = frozenset({"Stop", "StopFailure", "SessionStart", "SessionEnd"})
 COMPACTION = ("SessionStart", "compact")
 COMPACTION_BEGINS = "PreCompact"
+PERMISSION_ASKED = "PermissionRequest"
 HOOKS_VERSION_KEY = "hooksVersion"  # in the turn record: what the hooks.json that started the writing hook passed it
 COMPACTION_HOOKS_VERSION = 1  # the first hooks.json that registers PreCompact
 
@@ -250,6 +251,38 @@ def read_turn(state: Path, agent: str, session_id: str | None) -> Turn | None:
         return Turn(record["busy"], datetime.fromisoformat(record["at"]))
     except (KeyError, TypeError, ValueError):
         return None
+
+
+class Ask(NamedTuple):
+    tool: str
+    digest: str
+    at: datetime
+    by_subagent: bool
+
+
+def input_digest(tool_input: dict) -> str:
+    return hashlib.sha256(json.dumps(tool_input, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def permission_file(state: Path) -> Path:
+    return state / "permission.claude.json"
+
+
+def record_permission(payload: dict, project: Path, home: Path, at: datetime, agent: str) -> None:
+    state = state_dir(home, project)
+    if (agent != "claude" or payload.get("hook_event_name") != PERMISSION_ASKED
+            or payload["session_id"] != (read_json(session_file(state)) or {}).get("sessionId")):
+        return
+    write_json(permission_file(state),
+               {"tool": payload["tool_name"], "digest": input_digest(payload["tool_input"]), "at": at.isoformat(),
+                "sessionId": payload["session_id"], "bySubagent": "agent_id" in payload})
+
+
+def last_permission_prompt(state: Path, session_id: str | None) -> Ask | None:
+    record = read_json(permission_file(state))
+    if record is None or record["sessionId"] != session_id:
+        return None
+    return Ask(record["tool"], record["digest"], datetime.fromisoformat(record["at"]), record["bySubagent"])
 
 
 def read_json(path: Path) -> dict | None:

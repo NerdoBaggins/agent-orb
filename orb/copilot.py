@@ -387,6 +387,9 @@ class CopilotLink:
             return None
         return waiting_on(read_events(pending["log"], pending["context"]), pending["message_id"])
 
+    def asking(self) -> None:
+        return None
+
     def activity(self) -> dict:
         """The session as it stands in its event log, whoever typed what; only the log's tail is read."""
         if not self.session_id:
