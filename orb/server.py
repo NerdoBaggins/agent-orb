@@ -2216,9 +2216,9 @@ class OrbServer:
             async with self.streamed_render() if streamed else contextlib.nullcontext():
                 await tell({"type": "speak_start", "sentences": len(sentences)})
                 for index, sentence in enumerate(sentences):
-                    for part in [sentence] if index or streamed else split_opening(sentence):
-                        async with contextlib.aclosing(self.rendered(part, render, limit)) as pieces:
-                            async for samples, rate in pieces:
+                    for piece in [sentence] if index or streamed else split_opening(sentence):
+                        async with contextlib.aclosing(self.rendered(piece, render, limit)) as chunks:
+                            async for samples, rate in chunks:
                                 if not samples.size:
                                     continue
                                 seconds += samples.size / rate

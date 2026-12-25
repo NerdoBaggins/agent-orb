@@ -796,8 +796,8 @@ and the render fails, as `went quiet for 30 s after piece N`.
 
 Without streaming, the orb renders a sentence and plays it once the whole render has returned, so the wait before the
 first sound is the sentence's length times how long the engine takes per second of speech. To keep that wait short, a
-reply's first sentence of more than 20 words is rendered in pieces, cut at its punctuation where it can be: a short one
-first, then longer ones while the earlier ones play. You may hear a slight break in the intonation at a cut. With streaming, an engine
+reply's first sentence of more than 20 words is rendered in pieces. You may hear a slight break in the intonation at a
+cut, or a pause if the engine renders slowly. With streaming, an engine
 hands the orb the audio in pieces, and playback starts once a short lead of it is buffered (or once the reply is
 rendered, when it is shorter), so a piece that arrives late does not leave a gap.
 
