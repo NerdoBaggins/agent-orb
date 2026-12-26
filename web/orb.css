@@ -79,7 +79,7 @@ body.menu-open iframe { pointer-events: none; }
 .bar-link.ok { color: var(--orb-ok); }
 .bar-link.bad { color: var(--orb-warn); }
 .bar-speed input { flex: 1 1 auto; min-width: 0; accent-color: var(--orb-accent); }
-#speed-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+#speed-value, #volume-value, #size-value { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
 #status-lines {
   position: fixed; top: 48px; left: var(--orb-centre, 50%); transform: translateX(-50%); z-index: 20; pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
