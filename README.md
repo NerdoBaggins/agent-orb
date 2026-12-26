@@ -400,8 +400,7 @@ JSON, gives an allowed key the wrong type, or holds a credential-named key stops
 fixed.
 
 What you change in the orb window (the speed slider, the skin and its options, the voice toggle) goes to layer 4, so
-a choice made in one repo stays there. The volume slider and the call settings are kept in files
-of their own, for all your repos ([where things live](#where-your-things-live)).
+a choice made in one repo stays there.
 
 | Key | Default |
 |---|---|
