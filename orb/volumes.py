@@ -1,9 +1,12 @@
 import json
+import logging
 from pathlib import Path
 
 from orb.engine_wire import hold_lock
 from orb.finite import is_finite
 from orb.state import config_root, read_json, write_json
+
+log = logging.getLogger("orb")
 
 VOLUME_MIN, VOLUME_MAX, VOLUME_NORMAL = 0.5, 3.0, 1.0
 LOCK_WAIT_S = 2.0
@@ -33,6 +36,7 @@ def save_volume(home: Path, engine: str, voice: str, volume: float) -> None:
     path = volumes_path(home)
     lock = hold_lock(path.with_suffix(".lock"), LOCK_WAIT_S)
     if lock is None:
+        log.warning("the volume of %s was not saved: another orb kept %s locked", voice or engine, path.name)
         return
     with lock:
         saved = read_json(path) or {}

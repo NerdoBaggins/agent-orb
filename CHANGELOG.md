@@ -18,7 +18,7 @@ that has one adds it under Unreleased.
   it with `render.max_dpr` to draw a full-screen orb at the display's full ratio instead of upscaling it
   ([#719](https://github.com/NerdoBaggins/agent-orb/issues/719)).
 - A volume slider in the menu, next to speed, from 50% to 300%. It is remembered for each voice, in every repo, so a
-  quiet voice can be turned up once; the orb moves more with it
+  quiet voice can be turned up once
   ([#417](https://github.com/NerdoBaggins/agent-orb/issues/417)).
 
 ### Fixed
