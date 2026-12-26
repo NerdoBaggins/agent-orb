@@ -148,7 +148,7 @@ nothing. Click it to open the menu; click it again, click anywhere else or press
 | Widgets | ticks your installed widgets on or off; `Arrange widgets` moves and resizes them ([Widgets](#widgets)) |
 | Mute | mutes or unmutes speech (`M`, outside a call) |
 | Speed | the voice speed, from 0.7 to 1.6 |
-| Volume | how loud the current voice is, from 50% to 300%, remembered for each voice in `~/.config/orb/volumes.json`; the orb moves with what you hear, so turning up a quiet voice makes it move more |
+| Volume | how loud the current voice is, from 50% to 300%, remembered for each voice; turning up a very quiet voice also makes the orb move more |
 
 What you set once is under `Look and speech` in the settings panel:
 
@@ -164,8 +164,8 @@ What you set once is under `Look and speech` in the settings panel:
 
 The settings panel also has a `Calls (beta)` group, described in [Call mode](#call-mode).
 
-Everything you change in either place is saved for this repo only, except the volume, `answer only to my voice` and
-the echo test's result, which hold for every repo on this machine.
+Everything you change in either place is saved for this repo only, except the volume, `answer only to my voice`, the
+echo test's result and your voiceprints, which hold for every repo on this machine.
 
 ### Keyboard shortcuts
 
@@ -400,8 +400,8 @@ JSON, gives an allowed key the wrong type, or holds a credential-named key stops
 fixed.
 
 What you change in the orb window (the speed slider, the skin and its options, the voice toggle) goes to layer 4, so
-a choice made in one repo stays there. The volume slider is the exception: a quiet voice is quiet everywhere, so it
-is kept for each engine and voice in `~/.config/orb/volumes.json`, for all your repos.
+a choice made in one repo stays there. The volume slider and the call settings are kept in files
+of their own, for all your repos ([where things live](#where-your-things-live)).
 
 | Key | Default |
 |---|---|
