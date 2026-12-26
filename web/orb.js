@@ -96,6 +96,24 @@
     speedTimer = setTimeout(() => send({ type: "speed", value }), 150);
   });
 
+  function showVolume(value = 1) {
+    $("volume").value = value;
+    $("volume-value").textContent = `${Math.round(value * 100)}%`;
+    player.setVolume(value);
+  }
+
+  let volumeTimer = null;
+  function sendVolume() {
+    clearTimeout(volumeTimer);
+    send({ type: "volume", value: Number($("volume").value) });
+  }
+  $("volume").addEventListener("input", (ev) => {
+    showVolume(Number(ev.target.value));
+    clearTimeout(volumeTimer);
+    volumeTimer = setTimeout(sendVolume, 150);
+  });
+  $("volume").addEventListener("change", sendVolume);
+
   let sizeDragging = false;
   $("size").addEventListener("pointerdown", () => { sizeDragging = true; });
   addEventListener("pointerup", () => { sizeDragging = false; });
@@ -262,6 +280,7 @@
     (m) => callUi.apply(m.call),
     (m) => { orb.waiting = m.waiting || null; },
     (m) => showSpeed(m.speed ?? 1),
+    (m) => showVolume(m.volume),
     function engines(m) {
       showEngines(m.engines, m.tts_engines || [], m.stt_engines || []);
       showVoices(m.voices);
@@ -307,9 +326,14 @@
       updateMic();
       showEngines(m.engines, m.tts_engines, m.stt_engines);
       showVoices(m.voices);
+      showVolume(m.volume);
       showStream(m.stream);
     },
-    voices: (m) => showVoices(m.voices),
+    voices: (m) => {
+      showVoices(m.voices);
+      showVolume(m.volume);
+    },
+    volume: (m) => showVolume(m.value),
     skin: (m) => { if (!skin.info || m.name !== skin.info.name) location.reload(); },
     speed: (m) => showSpeed(m.value),
     skin_size: (m) => { if (!sizeDragging) showSize(m.value); },
@@ -348,7 +372,10 @@
       if (m.ref) { panelsBridge.reject(m.ref, m.text); explainer.ended(m.ref); typedBox.restore(m.ref); }
     },
     rendering: (m) => { orb.rendering = m.on; },
-    speak_start: () => player.start(),
+    speak_start: (m) => {
+      showVolume(m.volume);
+      player.start();
+    },
     speak_end: () => player.end(),
     speak_stop: () => player.stop(),
     speak_pause: () => player.hold(),
@@ -393,6 +420,8 @@
   const player = {
     ctx: null,
     analyser: null,
+    input: null,
+    volume: 1,
     nextAt: 0,
     sources: new Set(),
     ending: false,
@@ -404,8 +433,18 @@
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 256;
         this.analyser.connect(this.ctx.destination);
+        const limiter = this.ctx.createWaveShaper();
+        limiter.curve = limiterCurve();
+        limiter.connect(this.analyser);
+        this.input = this.ctx.createGain();
+        this.input.connect(limiter);
+        this.setVolume(this.volume);
       }
       if (this.ctx.state === "suspended" && !this.held) this.ctx.resume();
+    },
+    setVolume(value) {
+      this.volume = value;
+      if (this.input) this.input.gain.value = value / VOLUME_MAX;
     },
     start() {
       this.ensure();
@@ -418,7 +457,7 @@
       buffer.copyToChannel(samples, 0);
       const source = this.ctx.createBufferSource();
       source.buffer = buffer;
-      source.connect(this.analyser);
+      source.connect(this.input);
       const at = Math.max(this.ctx.currentTime, this.nextAt);
       source.start(at);
       this.beganAt = this.beganAt === null ? at : this.beganAt + at - this.nextAt;
@@ -2200,6 +2239,7 @@
     fillEngineSelect("tts", engines);
     fillEngineSelect("stt", engines);
     transcriptUi.canSay = !!engines.tts;
+    $("volume").disabled = !engines.tts;
     transcriptUi.syncSpeakers();
   }
   $("stt-select").addEventListener("change", (ev) => send({ type: "stt_engine", name: ev.target.value }));

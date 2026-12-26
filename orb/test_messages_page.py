@@ -3,10 +3,11 @@ import struct
 
 import pytest
 
-from orb.test_menu_page import show_widget, with_widget
+from orb.test_menu_page import open_menu, show_widget, with_widget
 from orb.test_panel_bridge import frame_at, run_page
 from orb.test_server import BACKGROUND, make, skinned
 from orb.test_server_widgets import installed_widget
+from orb.volumes import save_volume
 
 pytestmark = pytest.mark.browser
 
@@ -186,6 +187,139 @@ def test_a_speed_message_moves_the_slider_and_its_reading(tmp_path):
 
     asyncio.run(run_page(tmp_path, [], act, server))
     assert seen["speed"] == ("1.3", "1.30×")
+
+
+@pytest.mark.timeout(60)
+def test_a_volume_message_moves_the_slider_its_reading_and_the_players_gain(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, {"type": "volume", "value": 2.4})
+        seen["volume"] = (await page.input_value("#volume"), await page.text_content("#volume-value"))
+        seen["gain"] = await page.evaluate("() => { const p = window.orbPage.player; p.ensure(); return p.input.gain.value; }")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["volume"] == ("2.4", "240%")
+    assert seen["gain"] == pytest.approx(0.8)
+
+
+@pytest.mark.timeout(60)
+def test_turning_a_quiet_voice_up_raises_the_level_the_orb_moves_to(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        for volume in (1, 3):
+            await told(server, page, {"type": "volume", "value": volume})
+            await page.evaluate("""() => {
+                const player = window.orbPage.player;
+                player.start();
+                player.play(Float32Array.from({ length: 48000 }, (_, i) => 0.05 * Math.sin(i / 6)), 24000);
+            }""")
+            await page.wait_for_function("() => window.orbPage.player.level() > 0.02", timeout=5000)
+            await page.wait_for_timeout(200)
+            seen[volume] = await page.evaluate("() => window.orbPage.player.level()")
+            await page.evaluate("() => window.orbPage.player.stop()")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen[1] == pytest.approx(0.106, rel=0.1)
+    assert seen[3] == pytest.approx(3 * seen[1], rel=0.2)
+
+
+GAIN = "() => { const p = window.orbPage.player; p.ensure(); return p.input.gain.value; }"
+VOLUME_SHOWN = """() => [document.getElementById("volume").value, document.getElementById("volume-value").textContent]"""
+
+
+@pytest.mark.timeout(60)
+def test_dragging_the_volume_slider_saves_it_and_turns_the_player_up(tmp_path):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await open_menu(page)
+        await page.fill("#volume", "2.1")
+        seen["gain"] = await page.evaluate(GAIN)
+        async with asyncio.timeout(SETTLE_MS / 1000):
+            while server.volume != 2.1:
+                await asyncio.sleep(0.02)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["gain"] == pytest.approx(0.7)
+
+
+@pytest.mark.timeout(60)
+def test_a_voice_picked_right_after_the_slider_is_released_leaves_the_volume_with_the_voice_before(tmp_path):
+    server = make(tmp_path, voice=True)
+    server.voice_menu = {"voices": [{"id": "ann", "name": "Ann"}, {"id": "bob", "name": "Bob"}], "current": "ann"}
+    seen = {}
+
+    async def act(page):
+        await page.evaluate("""() => {
+          const set = (id, value, events) => {
+            const control = document.getElementById(id);
+            control.value = value;
+            for (const name of events) control.dispatchEvent(new Event(name, { bubbles: true }));
+          };
+          set("volume", "2.1", ["input", "change"]);
+          set("voice-select", "bob", ["change"]);
+        }""")
+        await page.wait_for_function("() => document.getElementById('volume').value === '1'", timeout=SETTLE_MS)
+        seen["bob"] = server.volume
+        await page.select_option("#voice-select", "ann", force=True)
+        await page.wait_for_function("() => document.getElementById('volume').value === '2.1'", timeout=SETTLE_MS)
+        seen["ann"] = server.volume
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"bob": 1.0, "ann": 2.1}
+
+
+@pytest.mark.timeout(60)
+def test_a_window_opened_on_a_saved_volume_shows_and_plays_it(tmp_path):
+    server = make(tmp_path, voice=True)
+    save_volume(tmp_path / "home", "fake", "", 2.4)
+    seen = {}
+
+    async def act(page):
+        seen["shown"] = await page.evaluate(VOLUME_SHOWN)
+        seen["gain"] = await page.evaluate(GAIN)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["shown"] == ["2.4", "240%"]
+    assert seen["gain"] == pytest.approx(0.8)
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("message", [
+    {"type": "voices", "voices": None, "volume": 1.8},
+    {"type": "speak_start", "sentences": 1, "volume": 1.8},
+])
+def test_a_message_carrying_the_voices_volume_moves_the_slider_and_the_gain(tmp_path, message):
+    server = make(tmp_path, voice=True)
+    seen = {}
+
+    async def act(page):
+        await told(server, page, message)
+        seen["shown"] = await page.evaluate(VOLUME_SHOWN)
+        seen["gain"] = await page.evaluate(GAIN)
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen["shown"] == ["1.8", "180%"]
+    assert seen["gain"] == pytest.approx(0.6)
+
+
+@pytest.mark.timeout(60)
+def test_the_volume_slider_is_off_while_there_is_no_speech_engine(tmp_path):
+    server = make(tmp_path)
+    seen = {}
+
+    async def act(page):
+        seen["without"] = await page.is_disabled("#volume")
+        await told(server, page, {**server.speech_message(), "engines": {"stt": None, "tts": {"name": "fake", "fallback_reason": None}}})
+        seen["with"] = await page.is_disabled("#volume")
+
+    asyncio.run(run_page(tmp_path, [], act, server))
+    assert seen == {"without": True, "with": False}
 
 
 @pytest.mark.timeout(60)

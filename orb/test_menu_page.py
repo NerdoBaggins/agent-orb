@@ -170,13 +170,13 @@ def test_the_open_menu_holds_the_header_the_open_rows_with_their_keys_and_the_vo
     async def act(page):
         await open_menu(page)
         seen["shown"] = [s for s in (".bar-title", "#repo", "#attach", "#bar-panels", "#releases-toggle", "#settings-toggle",
-                                     "#transcript-toggle", "#type-toggle", "#voice-toggle", "#speed") if await page.is_visible(f"#menu {s}")]
+                                     "#transcript-toggle", "#type-toggle", "#voice-toggle", "#speed", "#volume") if await page.is_visible(f"#menu {s}")]
         seen["keys"] = await page.locator("#menu kbd:visible").all_text_contents()
         seen["empty"] = [s for s in ("#menu-running", "#menu-widgets", "#panels-view", "#bar-unread", "#bar-wake") if await page.is_visible(s)]
 
     asyncio.run(run_page(tmp_path, [], act, make(tmp_path)))
     assert seen == {"shown": [".bar-title", "#repo", "#attach", "#bar-panels", "#releases-toggle", "#settings-toggle",
-                              "#transcript-toggle", "#type-toggle", "#voice-toggle", "#speed"],
+                              "#transcript-toggle", "#type-toggle", "#voice-toggle", "#speed", "#volume"],
                     "keys": ["R", "T", "↵", "M"], "empty": []}
 
 

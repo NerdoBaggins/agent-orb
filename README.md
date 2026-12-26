@@ -25,7 +25,7 @@ otherwise. An engine you add yourself may be a cloud service; see [Speech engine
 
 - **Push to talk**: hold the button, or Space with the window focused, and speak; the reply is read aloud.
 - **Local speech**: the built-in transcription and voice run on your machine. An engine you add yourself can change that.
-- **Voice and speed**: pick the speech engine and its voice in settings, set the speed with a slider in the menu; saved per repo.
+- **Voice, speed and volume**: pick the speech engine and its voice in settings, set the speed and volume with sliders in the menu. The engine, voice and speed are saved per repo, and the volume per voice for all your repos.
 - **Call mode** (beta): optional. Start a call and speak without holding anything, and on a tested mic and speaker talk over a reply to pause it (see [Call mode](#call-mode)).
 - **Mute and stop**: `M` silences replies without closing the orb (in a call it mutes the microphone, and the menu's `Mute` silences replies); `Escape` ends the speech or the agent's turn (during a call, only the speech; with a pop-out modal open, it closes that and leaves the turn running).
 - **Talk while it works**: status, repeat and "what did I miss?" are answered at once; anything else waits for the turn to end.
@@ -148,6 +148,7 @@ nothing. Click it to open the menu; click it again, click anywhere else or press
 | Widgets | ticks your installed widgets on or off; `Arrange widgets` moves and resizes them ([Widgets](#widgets)) |
 | Mute | mutes or unmutes speech (`M`, outside a call) |
 | Speed | the voice speed, from 0.7 to 1.6 |
+| Volume | how loud the current voice is, from 50% to 300%, remembered for each voice in `~/.config/orb/volumes.json`; the orb moves with what you hear, so turning up a quiet voice makes it move more |
 
 What you set once is under `Look and speech` in the settings panel:
 
@@ -163,8 +164,8 @@ What you set once is under `Look and speech` in the settings panel:
 
 The settings panel also has a `Calls (beta)` group, described in [Call mode](#call-mode).
 
-Everything you change in either place is saved for this repo only, except `answer only to my voice` and the echo test's
-result, which hold for every repo on this machine.
+Everything you change in either place is saved for this repo only, except the volume, `answer only to my voice` and
+the echo test's result, which hold for every repo on this machine.
 
 ### Keyboard shortcuts
 
@@ -312,7 +313,9 @@ passage twice. It passes, or says that the microphone still heard the orb (headp
 microphone does not hear even the first reading, it asks whether you heard it in headphones: `Yes, in headphones`
 passes the pair, and `No` means the speaker was too quiet to tell (turn it up and run it again). The result is kept
 for that microphone and speaker pair. Without a pass, a call still works but listens only between replies: what you say while the orb speaks is not
-heard, and the call says so when it starts. Run the test again after changing what is plugged in or how loud it is.
+heard, and the call says so when it starts. Run the test again after changing what is plugged in or how loud it is,
+including turning a voice up with the volume slider. The test reads with the current voice at its current volume, so run
+it with your loudest one.
 
 **Who it answers.** Anyone in the room can give the agent prompts during a call unless `answer only to my voice` is
 on. The first call asks: `Only my voice` or `Anyone`. Your voice has to be enrolled first: the first call's question
@@ -344,6 +347,7 @@ optional extra folders you name in your config, for example a synced folder shar
 | Themes | — | `~/.config/orb/themes/<name>/` | `theme_dirs` | `default` |
 | Speech engines | — | `~/.config/voice-engines/<kind>/<name>/`, shared with other tools | — | `moonshine`, `kokoro`, `silero`, `resemblyzer` |
 | Settings | `~/.config/orb/repos/<repo id>/config.json` | `~/.config/orb/config.json` | — | the defaults in [Config](#config) |
+| Voice volumes | — | `~/.config/orb/volumes.json` | — | — |
 | Voiceprints, one for each microphone | — | `~/.config/orb/voiceprint/<engine>.json`, readable by you only | — | — |
 | Calls: whether to answer only your voice, and which mic and speaker pairs passed the echo test | — | `~/.config/orb/call.json` | — | — |
 
@@ -396,7 +400,8 @@ JSON, gives an allowed key the wrong type, or holds a credential-named key stops
 fixed.
 
 What you change in the orb window (the speed slider, the skin and its options, the voice toggle) goes to layer 4, so
-a choice made in one repo stays there.
+a choice made in one repo stays there. The volume slider is the exception: a quiet voice is quiet everywhere, so it
+is kept for each engine and voice in `~/.config/orb/volumes.json`, for all your repos.
 
 | Key | Default |
 |---|---|

@@ -45,6 +45,7 @@ from orb.call import (ECHO_HEARD, ECHO_PAIR_CHANGED, ECHO_PASSAGE, ECHO_TOO_QUIE
                       heard_enough, loudest_speech, prompts_while_silent, refused_over_a_reply, reply_carries_on,
                       start_notice, verdict, voiceprint_notice, words_of)
 from orb.engines import EngineError, Stt, Tts, Voiceprint, start
+from orb.volumes import VOLUME_NORMAL, save_volume, voice_key, volume_for
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
 from orb.feed import claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
@@ -1121,7 +1122,7 @@ class OrbServer:
         await asyncio.to_thread(save_for_repo, self.home, self.repo_root, update)
         self.config["tts"][engine] = {**(self.config["tts"].get(engine) or {}), "voice": voice_id}
         self.voice_menu = self.menu_of(menu["voices"])
-        await self.broadcast({"type": "voices", "voices": self.voice_menu})
+        await self.broadcast({"type": "voices", "voices": self.voice_menu, "volume": self.volume})
 
     async def set_tts_stream(self, on: bool) -> None:
         if self.tts is None or on == self.config["tts"].get("stream", False):
@@ -1150,7 +1151,7 @@ class OrbServer:
         return "; ".join(self.load_failures[kind] for kind in sorted(self.load_failures)) or None
 
     def speech_message(self) -> dict:
-        return {"type": "engines", "engines": self.engines_snapshot(), "voices": self.voice_menu, "stream": self.stream_state(), "voice": bool(self.stt and self.tts),
+        return {"type": "engines", "engines": self.engines_snapshot(), "voices": self.voice_menu, "volume": self.volume, "stream": self.stream_state(), "voice": bool(self.stt and self.tts),
                 "loading": self.loading, "speech_off": self.speech_off, **self.engine_names()}
 
     def engine_names(self) -> dict:
@@ -1349,7 +1350,7 @@ class OrbServer:
         return {"type": "snapshot", "state": self.state, "attached": self.attached, "agent": self.link.name,
                 "attach_text": self.link.describe(self.attached), "attach_note": self.link.note(self.attached), "label_place": self.config["label_place"], "tab_order": self.config["tab_order"], "repo": str(self.repo_root),
                 "engines": self.engines_snapshot(), "capture": self.capture_snapshot(), **self.engine_names(),
-                "voices": self.voice_menu, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
+                "voices": self.voice_menu, "volume": self.volume, "stream": self.stream_state(), "loading": self.loading, "speech_off": self.speech_off,
                 "render": self.config["render"], "rendering": self.rendering,
                 "voice": bool(self.stt and self.tts), "speak": self.voice, "said": self.said, "mute_key": self.config["mute_key"], "panels_key": self.config["panels_key"], "wake": self.wake_snapshot(), "enrolling": self.enroll_snapshot(), "ptt_key": self.config["ptt_key"], "speed": self.speed, "background": self.background, "waiting": self.waiting, "session": self.session,
                 "skin": self.skin.describe() | {"base": self.asset_base("skin"), "values": self.skin_values, "size": size_for(self.config["skin_sizes"], self.skin.name)}, "skin_key": self.config["skin_key"],
@@ -1986,6 +1987,23 @@ class OrbServer:
         await asyncio.to_thread(save_speed, self.home, self.repo_root, self.agent, speed)
         await self.broadcast({"type": "speed", "value": speed})
 
+    def voice_spoken(self) -> tuple[str, str] | None:
+        if self.tts is None:
+            return None
+        configured = self.config["tts"].get(self.tts.name, {}).get("voice")
+        return self.tts.name, voice_key(configured, self.voice_menu and self.voice_menu["current"])
+
+    @property
+    def volume(self) -> float:
+        spoken = self.voice_spoken()
+        return volume_for(self.home, *spoken) if spoken else VOLUME_NORMAL
+
+    async def set_volume(self, value: float) -> None:
+        spoken = self.voice_spoken()
+        if spoken and math.isfinite(value):
+            await asyncio.to_thread(save_volume, self.home, *spoken, value)
+        await self.broadcast({"type": "volume", "value": self.volume})
+
     async def set_voice(self, on: bool) -> None:
         """Muting stops speech at once; while muted no reply is rendered, so a cloud engine is called only for a clicked speaker. Kept in
         the user's config for this repo."""
@@ -2214,7 +2232,7 @@ class OrbServer:
 
         try:
             async with self.streamed_render() if streamed else contextlib.nullcontext():
-                await tell({"type": "speak_start", "sentences": len(sentences)})
+                await tell({"type": "speak_start", "sentences": len(sentences), "volume": self.volume})
                 for sentence in sentences:
                     async with contextlib.aclosing(self.rendered(sentence, render, limit)) as pieces:
                         async for samples, rate in pieces:
@@ -3166,6 +3184,11 @@ class OrbServer:
         elif kind == "speed":
             try:
                 await self.set_speed(float(message.get("value")))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        elif kind == "volume":
+            try:
+                await self.set_volume(float(message.get("value")))
             except (TypeError, ValueError, OverflowError):
                 pass
         elif kind == "label_place":

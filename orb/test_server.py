@@ -27,6 +27,7 @@ from orb.config import DEFAULTS, load_for, private_config_path
 from orb.engines import EngineError, Tts, start, unreported
 from orb.server import SERVER_STATES, OrbServer, audio_frame, page_sender, render_factor_text, start_capture, voice_menu
 from orb.test_engines import eventually, requests_sent
+from orb.volumes import save_volume, volumes_path
 from orb.skins import STATES as SKIN_STATES
 
 TOKEN = "t0k3n-abc"
@@ -1124,7 +1125,7 @@ def test_reply_is_rendered_per_sentence_and_streamed_then_idle_after_played(tmp_
             await c.post("/reply", params={"token": TOKEN}, json={"req": req, "text": "First sentence here. Second sentence there."})
             assert (await ws.receive_json())["type"] == "reply"
             assert ((m := await ws.receive_json())["type"], m["state"]) == ("state", "speaking")
-            assert (await ws.receive_json()) == {"type": "speak_start", "sentences": 2}
+            assert (await ws.receive_json()) == {"type": "speak_start", "sentences": 2, "volume": 1.0}
             frames = [await ws.receive_bytes(), await ws.receive_bytes()]
             assert all(struct.unpack("<I", f[:4])[0] == 8000 for f in frames)
             assert (await ws.receive_json()) == {"type": "speak_end"}
@@ -1188,7 +1189,7 @@ def test_a_streamed_sentence_reaches_the_window_piece_by_piece_before_its_render
             await ws.receive_json()
             with caplog.at_level("INFO", logger="orb"):
                 speaking = asyncio.create_task(server.speak("one two three four"))
-                await messages_until(ws, {"type": "speak_start", "sentences": 1})
+                await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
                 first, second = await next_message(ws), await next_message(ws)
                 assert not speaking.done() and not release.exists()
                 release.write_text("go")
@@ -1209,7 +1210,7 @@ def test_a_streamed_render_that_ends_with_empty_audio_sends_the_window_no_empty_
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             frames = [m for m in await messages_until(ws, {"type": "speak_end"}) if isinstance(m, bytes)]
             await ws.send_json({"type": "played"})
             await speaking
@@ -1227,7 +1228,7 @@ def test_a_streamed_reply_sends_the_window_nothing_until_a_lead_of_audio_is_buff
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             with pytest.raises(asyncio.TimeoutError):
                 await ws.receive(timeout=0.5)
             release.write_text("go")
@@ -1280,7 +1281,7 @@ def first_after_logged(tmp_path, caplog, held_until, **hold):
             await ws.receive_json()
             with caplog.at_level("INFO", logger="orb"):
                 speaking = asyncio.create_task(server.speak("one two three four"))
-                await messages_until(ws, {"type": "speak_start", "sentences": 1})
+                await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
                 await asyncio.sleep(0.6)
                 release.write_text("go")
                 await messages_until(ws, {"type": "speak_end"})
@@ -1352,7 +1353,7 @@ def test_windows_are_told_a_streamed_render_started_before_speech_starts_and_end
             seen = [m for m in await messages_until(ws, {"type": "speak_end"}) if isinstance(m, dict) and m["type"] != "state"]
             await ws.send_json({"type": "played"})
             await speaking
-            assert seen == [{"type": "rendering", "on": True}, {"type": "speak_start", "sentences": 1},
+            assert seen == [{"type": "rendering", "on": True}, {"type": "speak_start", "sentences": 1, "volume": 1.0},
                             {"type": "rendering", "on": False}, {"type": "speak_end"}]
         server.tts.close()
     run(go())
@@ -1367,7 +1368,7 @@ def test_windows_are_told_a_stopped_streamed_render_ended_before_speech_stops(tm
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             server.speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             await server.stop_speaking()
             release.write_text("go")
             assert await messages_until(ws, {"type": "speak_stop"}) == [{"type": "rendering", "on": False}, {"type": "speak_stop"}]
@@ -1406,7 +1407,7 @@ def test_stop_while_audio_is_held_back_sends_the_window_none_of_it(tmp_path):
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             server.speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             await asyncio.sleep(0.5)
             await server.stop_speaking()
             release.write_text("go")
@@ -1432,7 +1433,7 @@ def test_a_stopped_streamed_reply_logs_the_render_factor_of_the_audio_it_rendere
             await ws.receive_json()
             with caplog.at_level("INFO", logger="orb"):
                 server.speaking = asyncio.create_task(server.speak("one two three four"))
-                await messages_until(ws, {"type": "speak_start", "sentences": 1})
+                await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
                 await asyncio.sleep(0.3)
                 held.write_text("go")
                 await asyncio.sleep(0.3)
@@ -1457,7 +1458,7 @@ def test_a_reply_stopped_while_its_next_piece_renders_logs_the_render_time_up_to
             await ws.receive_json()
             with caplog.at_level("INFO", logger="orb"):
                 server.speaking = asyncio.create_task(server.speak("one two three four"))
-                await messages_until(ws, {"type": "speak_start", "sentences": 1})
+                await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
                 await asyncio.sleep(1.0)
                 await server.stop_speaking()
             held.write_text("go")
@@ -1476,7 +1477,7 @@ def test_a_window_that_connects_while_a_streamed_render_runs_is_told_it_runs_and
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             during = (await (await c.ws_connect("/ws", params={"token": TOKEN})).receive_json())["rendering"]
             release.write_text("go")
             await messages_until(ws, {"type": "speak_end"})
@@ -1573,7 +1574,7 @@ def test_speech_stopped_between_pieces_leaves_the_engine_answering_the_next_rend
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             await next_message(ws)
             speaking.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -1595,7 +1596,7 @@ def test_pieces_still_arriving_after_the_window_has_closed_are_dropped_without_a
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             await next_message(ws)
             speaking.cancel()
     run(go())
@@ -1971,7 +1972,7 @@ def test_switching_the_voice_loads_the_engine_saves_it_for_this_repo_and_tells_e
             message = await ws.receive_json()
             assert message == {"type": "engines", "engines": {"stt": {"name": "fake", "fallback_reason": None},
                                                               "tts": {"name": "other", "fallback_reason": None}},
-                               "voices": None, "stream": {"on": False, "offered": False, "reason": "the other engine does not stream speech"},
+                               "voices": None, "volume": 1.0, "stream": {"on": False, "offered": False, "reason": "the other engine does not stream speech"},
                                "voice": True, "loading": {}, "speech_off": None,
                                "tts_engines": engines.available("tts", server.home), "stt_engines": engines.available("stt", server.home)}
             assert old.closed and server.tts.name == "other"
@@ -3191,14 +3192,14 @@ def test_a_reply_after_one_stopped_mid_render_starts_without_waiting_for_the_sto
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             stopped = asyncio.create_task(server.speak("one two three four"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             await next_message(ws)
             stopped.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await stopped
             asked = time.monotonic()
             nxt = asyncio.create_task(server.speak("five six"))
-            await messages_until(ws, {"type": "speak_start", "sentences": 1})
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 1.0})
             frame = await next_message(ws)
             waited = time.monotonic() - asked
             nxt.cancel()
@@ -3276,7 +3277,7 @@ def test_streaming_switched_on_mid_reply_leaves_the_rest_of_that_reply_unstreame
             ws = await c.ws_connect("/ws", params={"token": TOKEN})
             await ws.receive_json()
             speaking = asyncio.create_task(server.speak("The first sentence is here and it is long enough. The second sentence follows it and is also long."))
-            seen = await messages_until(ws, {"type": "speak_start", "sentences": 2})
+            seen = await messages_until(ws, {"type": "speak_start", "sentences": 2, "volume": 1.0})
             await server.set_tts_stream(True)
             seen += await messages_until(ws, {"type": "speak_end"})
             speaking.cancel()
@@ -3330,4 +3331,63 @@ def test_a_tab_order_that_is_not_a_list_of_names_is_ignored(tmp_path, order):
             await ws.send_json({"type": "label_place", "place": "under-orb"})
             assert (await ws.receive_json())["type"] == "label_place"
             assert server.snapshot()["tab_order"] == []
+    run(go())
+
+
+@pytest.mark.timeout(60)
+def test_the_volume_is_kept_for_each_voice_and_told_to_every_window(tmp_path):
+    user_tts_engine(tmp_path, "other")
+    (tmp_path / "home" / ".config" / "orb").mkdir(parents=True)
+    (tmp_path / "home" / ".config" / "orb" / "config.json").write_text(
+        json.dumps({"tts": {"engine": "other", "other": {"voices": ["ann", "bob"]}}}), encoding="utf-8")
+
+    async def go():
+        server = make(tmp_path, voice=True)
+        await server.set_tts_engine("other")
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            assert (await ws.receive_json())["volume"] == 1.0
+            await ws.send_json({"type": "volume", "value": 2.5})
+            assert (await ws.receive_json()) == {"type": "volume", "value": 2.5}
+            await ws.send_json({"type": "tts_voice", "id": "bob"})
+            assert (await ws.receive_json())["volume"] == 1.0
+            await ws.send_json({"type": "volume", "value": 0.8})
+            assert (await ws.receive_json()) == {"type": "volume", "value": 0.8}
+            await ws.send_json({"type": "tts_voice", "id": "ann"})
+            assert (await ws.receive_json())["volume"] == 2.5
+        assert json.loads(volumes_path(tmp_path / "home").read_text(encoding="utf-8")) == {"other": {"ann": 2.5, "bob": 0.8}}
+        server.tts.close()
+    run(go())
+
+
+def test_the_volume_is_clamped_and_what_is_not_a_number_is_ignored(tmp_path):
+    async def go():
+        server = make(tmp_path, voice=True)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            await ws.receive_json()
+            for value in ("loud", 10**400):
+                await ws.send_json({"type": "volume", "value": value})
+            for sent, kept in ((9, 3.0), (0, 0.5), ("nan", 0.5)):
+                await ws.send_json({"type": "volume", "value": sent})
+                assert (await ws.receive_json(timeout=5)) == {"type": "volume", "value": kept}
+    run(go())
+
+
+def test_without_a_speech_engine_the_volume_is_normal_and_nothing_is_saved(tmp_path):
+    server = make(tmp_path)
+    run(server.set_volume(2.0))
+    assert server.volume == 1.0 and not volumes_path(tmp_path / "home").exists()
+
+
+@pytest.mark.timeout(60)
+def test_a_reply_carries_the_volume_another_orb_saved_since_this_one_started(tmp_path):
+    async def go():
+        server = make(tmp_path, voice=True)
+        async with await client_for(server) as c:
+            ws = await c.ws_connect("/ws", params={"token": TOKEN})
+            assert (await ws.receive_json())["volume"] == 1.0
+            save_volume(tmp_path / "home", "fake", "", 2.5)
+            await server.speak_text("hello")
+            await messages_until(ws, {"type": "speak_start", "sentences": 1, "volume": 2.5})
     run(go())
