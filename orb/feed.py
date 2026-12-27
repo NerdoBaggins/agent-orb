@@ -38,7 +38,7 @@ def _is_tool_result(entry: dict) -> bool:
 
 def _typed(entry: dict) -> tuple[str, bool] | None:
     """The words a user entry carries and whether the orb sent them, or None for everything that is not a person
-    speaking: tool results, skill bodies, compaction summaries, command echoes, background-task notices."""
+    speaking: tool results, skill bodies, command echoes, background-task notices."""
     if entry.get("type") != "user" or entry.get("isSidechain") or _is_tool_result(entry):
         return None
     origin = entry.get("origin") or {}
