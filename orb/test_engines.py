@@ -1168,13 +1168,15 @@ def test_an_engine_is_still_ended_when_what_its_launcher_started_cannot_be_liste
 
 def test_reaping_waits_for_each_pid_it_is_given_to_be_gone(tmp_path):
     process = start("tts", {"engine": "fake"}, tmp_path)
-    lingering = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-    threading.Timer(0.3, lambda: (lingering.kill(), lingering.wait())).start()
+    lingering = [subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) for _ in range(2)]
+    for victim, after in zip(lingering, (0.3, 0.9)):
+        threading.Timer(after, lambda victim=victim: (victim.kill(), victim.wait())).start()
     try:
-        process.reap([lingering.pid], time.monotonic() + 5.0)
-        assert not pid_alive(lingering.pid)
+        process.reap([victim.pid for victim in lingering], time.monotonic() + 5.0)
+        assert all(not pid_alive(victim.pid) for victim in lingering)
     finally:
-        lingering.kill()
+        for victim in lingering:
+            victim.kill()
         process.close()
 
 
