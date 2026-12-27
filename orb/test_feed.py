@@ -2,7 +2,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 
 from orb.feed import (INTERRUPTED, NOTIFICATION_TURN_GRACE_S, ORB_TAG, RESULT_LIMIT, claude_busy, claude_doing, claude_feed, command_ran_since,
-                      copilot_busy, copilot_compacted, copilot_feed, interrupted_since, turn_ended_since, turn_since, unread)
+                      copilot_busy, copilot_compacted, copilot_feed, interrupted_since, transcript_turn_since, turn_ended_since, turn_since, unread)
 from orb.gate import CHANNEL_SERVER
 
 
@@ -199,6 +199,22 @@ def test_a_long_result_is_cut_to_the_limit():
 def test_a_turn_began_at_the_newest_thing_a_person_typed():
     feed = [{"id": 1, "kind": "you", "ts": "t1"}, {"id": 2, "kind": "reply", "ts": "t2"}, {"id": 3, "kind": "you", "ts": "t3"}, {"id": 4, "kind": "step", "ts": "t4"}]
     assert turn_since(feed) == "t3" and turn_since(feed[1:2]) is None
+
+
+def test_a_compaction_summary_is_not_something_a_person_typed():
+    summary = {**user("This session is being continued"), "isCompactSummary": True}
+    assert claude_feed([summary]) == []
+
+
+def test_a_turn_a_background_task_opened_began_when_its_notice_arrived():
+    earlier = [{**user("go", HUMAN), "timestamp": "t1"}, assistant([{"type": "text", "text": "ok"}]), TURN_DONE]
+    notice = {**user("<task-notification>done</task-notification>", {"kind": "task-notification"}), "timestamp": "t2"}
+    assert transcript_turn_since(earlier + [notice, assistant([call()], stop="tool_use")]) == "t2"
+
+
+def test_a_transcript_with_no_turn_has_no_turn_start():
+    assert transcript_turn_since(None) is None
+    assert transcript_turn_since([TURN_DONE]) is None
 
 
 def test_doing_names_the_call_that_has_no_result_yet():

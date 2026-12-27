@@ -129,11 +129,11 @@ def is_meta_noise(entry: dict) -> bool:
 
 
 def _opens_turn(entry: dict) -> bool:
-    """A `user` entry that is not a tool result, skill injection or local command echo, or a `queued_command`
+    """A `user` entry that is not a tool result, skill injection, compaction summary or local command echo, or a `queued_command`
     attachment (a message that arrived mid-turn)."""
     if entry.get("type") == "attachment":
         return (entry.get("attachment") or {}).get("type") == "queued_command"
-    if entry.get("type") != "user" or _is_tool_result(entry):
+    if entry.get("type") != "user" or _is_tool_result(entry) or entry.get("isCompactSummary"):
         return False
     if is_meta_noise(entry) or entry.get("sourceToolAssistantUUID"):
         return False

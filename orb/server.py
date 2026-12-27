@@ -48,7 +48,7 @@ from orb.engines import EngineError, Stt, Tts, Voiceprint, start
 from orb.volumes import VOLUME_NORMAL, save_volume, voice_key, volume_for
 from orb.wake import ENROLL_PHRASES, voiceprint_from
 from orb.background import claude_running_tasks, of_this_process, same
-from orb.feed import answered_since, claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, turn_since, unread, undelivered_final
+from orb.feed import answered_since, claude_busy, claude_doing, claude_feed, command_ran_since, interrupted_since, newest_final, transcript_turn_since, unread, undelivered_final
 from orb.gate import custom_title, first_prompt, read_transcript_from
 from orb.state import Ask, last_permission_prompt, compaction_began_since, session_records_compaction, copilot_channel_file, port_file, read_json, read_turn, server_file, session_file, state_dir, write_json
 
@@ -117,7 +117,7 @@ class ClaudeLink:
         self.transcript: list[dict] | None = None
         self.signature = None
         self.offset = 0
-        self.shown = None  # (signature, feed, doing) as last built, so a poll that finds no new write builds nothing
+        self.shown = None
         self.reading = threading.Lock()
 
     def refresh(self) -> None:
@@ -156,9 +156,10 @@ class ClaudeLink:
     def activity(self) -> dict:
         self.refresh()
         if self.shown is None or self.shown[0] != self.signature:
-            self.shown = (self.signature, claude_feed(self.transcript), claude_doing(self.transcript))
-        _, feed, doing = self.shown
-        return {"busy": self.busy(), "doing": doing, "feed": feed, "since": turn_since(feed),
+            self.shown = (self.signature, claude_feed(self.transcript), claude_doing(self.transcript),
+                          transcript_turn_since(self.transcript))
+        _, feed, doing, since = self.shown
+        return {"busy": self.busy(), "doing": doing, "feed": feed, "since": since,
                 "session": self.signature and self.signature[0]}
 
     def busy(self) -> bool:
