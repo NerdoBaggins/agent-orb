@@ -174,7 +174,9 @@ def test_macos_passes_each_part_to_the_script_as_an_argument_not_as_source(monke
     monkeypatch.setattr(terminal.subprocess, "run", run)
     assert send_line(Target(41019, "claude"), parts) is True
     (args,) = scripts
-    assert args[-3:] == ["/dev/ttys006", *parts] and parts[1] not in args[2] and args[2] == terminal.LINE_SCRIPTS[app]
+    assert args[-3:] == ["/dev/ttys006", *parts] and parts[1] not in args[2]
+    writes, types_keys = "write text" in args[2], "keystroke" in args[2]
+    assert (writes, types_keys) == {"iTerm": (True, False), "Terminal": (False, True)}[app]
 
 
 @pytest.mark.parametrize("hangs, says", [("osascript", "osascript did not finish within 15 s; part of the input may"),
