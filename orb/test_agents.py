@@ -39,6 +39,26 @@ def test_read_channel_ignores_a_record_whose_process_is_gone(tmp_path, monkeypat
     assert read_channel(tmp_path).port == 1
 
 
+def test_live_record_ignores_a_record_with_a_non_integer_pid_or_port(tmp_path, monkeypatch):
+    from orb.agents import live_record
+    keys = ("port", "secret", "pid", "repoRoot")
+    monkeypatch.setattr("orb.agents.pid_alive", lambda pid: pid == 1)
+    for bad_pid in ('Infinity', '"abc"', 'true', '1.5', 'null', '-1', '70000'):
+        channel_file(tmp_path).write_text('{"port": 1, "secret": "s", "pid": ' + bad_pid + ', "repoRoot": "/"}', encoding="utf-8")
+        assert live_record(channel_file(tmp_path), keys) is None, bad_pid
+    for bad_port in ('"1"', 'true', 'null', '0', '65536'):
+        channel_file(tmp_path).write_text('{"port": ' + bad_port + ', "secret": "s", "pid": 1, "repoRoot": "/"}', encoding="utf-8")
+        assert live_record(channel_file(tmp_path), keys) is None, bad_port
+    channel_file(tmp_path).write_text('{"port": 1, "secret": "s", "pid": 1, "repoRoot": "/"}', encoding="utf-8")
+    assert live_record(channel_file(tmp_path), keys) == {"port": 1, "secret": "s", "pid": 1, "repoRoot": "/"}
+
+
+def test_read_channel_ignores_a_record_whose_port_is_null(tmp_path, monkeypatch):
+    monkeypatch.setattr("orb.agents.pid_alive", lambda pid: True)
+    channel_file(tmp_path).write_text('{"port": null, "secret": "s", "pid": 1, "repoRoot": "/"}', encoding="utf-8")
+    assert read_channel(tmp_path) is None
+
+
 def test_the_attach_probe_sends_the_channel_secret_and_is_refused_without_it():
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer

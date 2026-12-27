@@ -44,7 +44,12 @@ class ChannelInfo:
 
 def live_record(path: Path, keys: tuple[str, ...]) -> dict | None:
     record = read_json(path)
-    if not record or not all(k in record for k in keys) or not pid_alive(int(record["pid"])):
+    if not record or not all(k in record for k in keys):
+        return None
+    pid, port = record.get("pid"), record.get("port")
+    if type(pid) is not int or not pid_alive(pid):
+        return None
+    if type(port) is not int or not 0 < port < 65536:
         return None
     return record
 
