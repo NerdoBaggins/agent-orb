@@ -20,6 +20,10 @@ that has one adds it under Unreleased.
 
 ### Fixed
 
+- `orb open` opens the window again when the running server's window count changes while it looks, where it could say
+  "already open" and open nothing ([#656](https://github.com/NerdoBaggins/agent-orb/issues/656)).
+- On Linux, a file named like a browser in the folder you run `orb open` from no longer counts as an installed browser
+  ([#277](https://github.com/NerdoBaggins/agent-orb/issues/277)).
 - The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
   through the orb ([#741](https://github.com/NerdoBaggins/agent-orb/issues/741)).
 - A panel that asks you to choose now says when each choice was processed, and keeps its explain button on items
