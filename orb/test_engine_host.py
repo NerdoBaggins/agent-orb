@@ -426,6 +426,13 @@ def test_a_malformed_call_is_an_error(host, message):
     assert "error" in host.handle(session, {"op": "call", **message})
 
 
+@pytest.mark.parametrize("op", ["call", "stream"])
+@pytest.mark.parametrize("timeout", [float("inf"), float("nan"), 1e300, True])
+def test_a_call_timeout_that_is_not_finite_or_is_over_the_ceiling_is_refused(host, op, timeout):
+    session, _ = join(host)
+    assert "error" in host.handle(session, {"op": op, "request": {"op": "x"}, "timeout": timeout})
+
+
 def test_an_engine_error_is_passed_on_and_the_attachment_stays_while_the_engine_lives(host, starter):
     session, _ = join(host)
     processes(starter)[0].fail = "bad clip"
