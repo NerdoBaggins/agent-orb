@@ -9,8 +9,8 @@ import pytest
 from orb import agents
 from orb.agents import Stopped
 from orb.feed import ORB_TAG
-from orb.copilot import (CopilotLink, cancelled, live_sessions, open_work, read_events, reply_to, request_running, session_name,
-                         SessionMoved, turn_failure, waiting_on)
+from orb.copilot import (CopilotLink, cancelled, live_sessions, open_work, read_complete, read_events, reply_to,
+                         request_running, session_name, SessionMoved, turn_failure, waiting_on)
 from orb.copilot import Door
 
 DOOR = Path("copilot-channel.json")
@@ -74,6 +74,17 @@ def test_read_events_starts_at_the_offset_and_skips_a_half_written_line(tmp_path
     with log.open("a", encoding="utf-8") as f:
         f.write(json.dumps(user("m1")) + "\n" + '{"type": "assistant.mes')
     assert read_events(log, offset) == [user("m1")]
+
+
+def test_a_failed_read_keeps_the_offset_so_the_log_is_not_appended_again(tmp_path):
+    log = tmp_path / "events.jsonl"
+    log.write_text(json.dumps(user("m1")) + "\n", encoding="utf-8")
+    offset = log.stat().st_size
+    log.unlink()
+    assert read_events(log, offset) == []
+    assert read_complete(log, offset) == ([], offset)
+    log.write_text(json.dumps(user("m1")) + "\n" + json.dumps(user("m2")) + "\n", encoding="utf-8")
+    assert read_events(log, offset) == [user("m2")]
 
 
 def link_with_log(tmp_path, monkeypatch, events_after_send, calls):
