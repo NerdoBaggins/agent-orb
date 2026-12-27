@@ -24,6 +24,18 @@ def test_missing_browser_is_reported_with_what_was_looked_for(monkeypatch):
     assert "chrome.exe" in str(e.value) and "Edge" not in str(e.value)
 
 
+def test_a_bare_browser_name_in_the_working_folder_does_not_count_as_installed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "chromium-browser").write_text("")
+    monkeypatch.setattr(browser.shutil, "which", lambda name: None)
+    assert browser._available(["chromium-browser"], "linux") is False
+
+
+def test_a_bare_browser_name_is_found_on_the_path_by_which(monkeypatch):
+    monkeypatch.setattr(browser.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert browser._available(["google-chrome"], "linux") is True
+
+
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP = 8, 512
 
 

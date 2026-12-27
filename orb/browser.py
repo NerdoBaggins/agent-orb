@@ -30,7 +30,9 @@ def _available(prefix: list[str], platform: str) -> bool:
     if platform == "darwin":
         name = prefix[2]
         return any(Path(d, f"{name}.app").exists() for d in ("/Applications", str(Path.home() / "Applications")))
-    return Path(prefix[0]).exists() or shutil.which(prefix[0]) is not None
+    if platform == "win32":
+        return Path(prefix[0]).exists()
+    return shutil.which(prefix[0]) is not None
 
 
 class NoBrowser(RuntimeError):
