@@ -21,6 +21,7 @@ from pathlib import Path
 
 from orb import PLUGIN_ROOT, engine_wire, engines, logs, loopback
 from orb.engine_registry import GRACE_S, HOST_IDLE_S, Key, Registry, make_key
+from orb.finite import is_finite
 from orb.engines import CALL_TIMEOUT_S, EXIT_WAIT_S, REAP_WAIT_S, EngineError, EngineExited, EngineQueueTimeout, EngineTimeout
 
 log = logging.getLogger("orb")
@@ -29,6 +30,7 @@ TICK_S = 1.0
 FIRST_MESSAGE_TIMEOUT_S = 5.0
 FIRST_MESSAGE_MAX_BYTES = 1024
 LOCK_WAIT_S = 3.0
+MAX_CALL_TIMEOUT_S = 3600.0
 BLOCKING_OPS = ("ready", "call", "stream", "stop")
 HOST_STOP_REPLY_S = EXIT_WAIT_S + 5.0
 STOP_REPLY_SENT_WAIT_S = 2.0
@@ -228,8 +230,8 @@ class Host:
     def serve(self, session: Session, message: dict, ask: Callable[..., dict]) -> dict | None:
         received = time.monotonic()
         request, timeout = message.get("request"), message.get("timeout", CALL_TIMEOUT_S)
-        if not isinstance(request, dict) or not isinstance(timeout, (int, float)) or timeout <= 0:
-            raise ValueError("call needs a request object and a positive timeout")
+        if not isinstance(request, dict) or not is_finite(timeout) or not 0 < timeout <= MAX_CALL_TIMEOUT_S:
+            raise ValueError(f"call needs a request object and a finite timeout of at most {MAX_CALL_TIMEOUT_S:g} seconds")
         with self.lock:
             key = session.key
             slot = session.slot if key is not None else None
