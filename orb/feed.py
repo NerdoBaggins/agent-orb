@@ -38,7 +38,7 @@ def _is_tool_result(entry: dict) -> bool:
 
 def _typed(entry: dict) -> tuple[str, bool] | None:
     """The words a user entry carries and whether the orb sent them, or None for everything that is not a person
-    speaking: tool results, skill bodies, command echoes, background-task notices."""
+    speaking: tool results, skill bodies, compaction summaries, command echoes, background-task notices."""
     if entry.get("type") != "user" or entry.get("isSidechain") or _is_tool_result(entry):
         return None
     origin = entry.get("origin") or {}
@@ -48,7 +48,7 @@ def _typed(entry: dict) -> tuple[str, bool] | None:
             return None
         body = CHANNEL_BODY.search(text)
         return ((body.group(1) if body else text).strip(), True) if text else None
-    if origin.get("kind") not in (None, "human") or entry.get("isMeta") or not text:
+    if origin.get("kind") not in (None, "human") or entry.get("isMeta") or entry.get("isCompactSummary") or not text:
         return None
     if text.startswith(INTERRUPTED):
         return None
@@ -323,6 +323,11 @@ def copilot_busy(events: list[dict] | None) -> bool:
 def turn_since(feed: list[dict]) -> str | None:
     """When the turn now running began: the newest thing a person typed, whether in the terminal or the orb."""
     return next((item.get("ts") for item in reversed(feed) if item["kind"] == "you"), None)
+
+
+def transcript_turn_since(entries: list[dict] | None) -> str | None:
+    opener = next(reversed(openers(entries or [])), None)
+    return opener.get("timestamp") if opener else None
 
 
 def unread(feed: list[dict], seen_id) -> list[dict]:

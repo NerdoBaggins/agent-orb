@@ -39,6 +39,10 @@ that has one adds it under Unreleased.
   "already open" and open nothing ([#656](https://github.com/NerdoBaggins/agent-orb/issues/656)).
 - On Linux, a file named like a browser in the folder you run `orb open` from no longer counts as an installed browser
   ([#277](https://github.com/NerdoBaggins/agent-orb/issues/277)).
+- A reply is spoken when Claude Code compacts its conversation while working on it, where it was lost, and the transcript
+  no longer shows the summary as something you typed ([#798](https://github.com/NerdoBaggins/agent-orb/issues/798)).
+- The time beside "working" counts from the start of the running turn when a finished background task or another
+  session started it ([#744](https://github.com/NerdoBaggins/agent-orb/issues/744)).
 - The reply to a message from another Claude session is now spoken, even when the turn before it was one you asked for
   through the orb ([#741](https://github.com/NerdoBaggins/agent-orb/issues/741)).
 - A panel that asks you to choose now says when each choice was processed, and keeps its explain button on items

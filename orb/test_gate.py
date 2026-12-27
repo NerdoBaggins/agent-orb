@@ -101,6 +101,14 @@ def test_local_command_echo_is_not_a_user_turn():
     assert answered([channel_turn(), assistant(), echo, cmd], PENDING) == "r7"
 
 
+def test_a_compaction_in_the_middle_of_an_orb_turn_leaves_the_reply_to_the_orb():
+    summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": "This session is being continued"}}
+    step = assistant("looking")
+    step["message"]["stop_reason"] = "tool_use"
+    boundary = {"type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": "auto"}}
+    assert answered([channel_turn(), step, tool_result(), boundary, summary, ended()], PENDING) == "r7"
+
+
 def test_a_missing_transcript_stays_silent(tmp_path):
     assert answered(entries_of(str(tmp_path / "nope.jsonl")), PENDING) is None
     assert answered(entries_of(None), PENDING) is None

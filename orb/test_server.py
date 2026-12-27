@@ -336,6 +336,20 @@ def test_claude_link_reads_the_rename_the_hooks_recorded(tmp_path, monkeypatch):
     assert link.describe(True) == "Attached: Claude Code · Kitchen-Laptop"
 
 
+def test_the_session_is_working_since_the_notice_that_started_the_turn(tmp_path):
+    from orb.server import ClaudeLink
+    from orb.state import record_session, state_dir
+
+    typed = {"type": "user", "timestamp": "2026-12-26T09:00:00Z", "message": {"content": "go"}}
+    done = {"type": "system", "subtype": "turn_duration"}
+    notice = {"type": "user", "timestamp": "2026-12-26T12:00:00Z", "origin": {"kind": "task-notification"},
+              "message": {"content": "<task-notification>done</task-notification>"}}
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text("".join(json.dumps(entry) + "\n" for entry in (typed, done, notice)), encoding="utf-8")
+    assert record_session({"transcript_path": str(transcript)}, tmp_path / "repo", tmp_path / "home")
+    assert ClaudeLink(state_dir(tmp_path / "home", tmp_path / "repo")).activity()["since"] == "2026-12-26T12:00:00Z"
+
+
 def test_an_ended_request_settles_without_a_reply_and_the_next_one_is_sent(tmp_path):
     async def go():
         server = make(tmp_path)
