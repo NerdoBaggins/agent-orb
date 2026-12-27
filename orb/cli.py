@@ -149,11 +149,12 @@ def cmd_open(args) -> int:
 
     previous = read_json(server_file(state, agent))
     running = running_server(previous)
-    if running and open_windows(running) == 0 and not expect_window(running):
+    windows = open_windows(running) if running else 1
+    if running and windows == 0 and not expect_window(running):
         print("the orb server with no window stopped before a new one could reach it; starting another")
         running = None
     if running:
-        if open_windows(running) == 0:
+        if windows == 0:
             try:
                 opened = browser.open_app_window(window_url(state, agent, running), browser.profile_dir(home))
             except browser.NoBrowser as e:

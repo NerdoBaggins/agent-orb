@@ -224,6 +224,17 @@ def test_orb_open_tells_a_server_with_no_window_that_one_is_coming_before_it_ope
     assert order == ["told", "opened"] and "reopened it" in capsys.readouterr().out
 
 
+def test_orb_open_counts_the_windows_of_a_running_server_only_once(tmp_path, monkeypatch, capsys):
+    counts = iter([0, 1])
+    running = {"port": 4321, "token": "s3cret-token", "pid": 1}
+    monkeypatch.setattr(cli, "running_server", lambda previous: running)
+    monkeypatch.setattr(cli, "open_windows", lambda server: next(counts))
+    monkeypatch.setattr(cli, "expect_window", lambda server: True)
+    monkeypatch.setattr(cli.browser, "open_app_window", lambda url, profile: "Chrome")
+    assert cli.main(["open", "--agent", "claude", "--repo", str(tmp_path / "repo"), "--home", str(tmp_path / "home")]) == 0
+    assert "reopened it" in capsys.readouterr().out
+
+
 def test_orb_open_starts_a_new_server_when_the_one_with_no_window_is_gone_before_it_hears_of_one(tmp_path, monkeypatch, capsys):
     started, running = [], {"port": 4321, "token": "s3cret-token", "pid": 1}
     monkeypatch.setattr(cli, "running_server", lambda previous: running)
