@@ -538,6 +538,16 @@ def test_a_claude_code_whose_interim_wording_changed_fails_naming_the_lost_wordi
     assert not check.ok and repr(dropped) in check.detail
 
 
+def test_a_claude_code_that_dropped_both_wording_markers_fails_naming_both(tmp_path):
+    body = INTERIM_WORDING
+    for marker in background.WILL_NOTIFY_AGAIN:
+        body = body.replace(marker.encode(), b"reworded")
+    (tmp_path / "claude").write_bytes(body)
+    check = doctor.check_notice_wording(claude_at(tmp_path / "claude"))
+    assert not check.ok
+    assert " or ".join(repr(m) for m in background.WILL_NOTIFY_AGAIN) in check.detail
+
+
 def test_a_claude_on_path_that_is_a_launcher_script_fails_saying_it_is_not_claude_code(tmp_path):
     (tmp_path / "claude").write_bytes(b'#!/bin/sh\nexec /opt/claude/bin/claude "$@"\n')
     check = doctor.check_notice_wording(claude_at(tmp_path / "claude"))
